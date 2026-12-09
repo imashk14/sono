@@ -8,10 +8,17 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
@@ -71,6 +78,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.ui.NavDisplay
+import androidx.navigationevent.NavigationEvent
 import dev.imashk.sono.core.data.preferences.AppThemeMode
 import dev.imashk.sono.core.data.preferences.SongSortOrder
 import dev.imashk.sono.core.ui.components.QueueBottomSheet
@@ -445,14 +453,35 @@ fun SonoAppContent(
                 .fillMaxSize()
                 .background(MaterialTheme.colorScheme.surface),
         ) {
-            if (useExpandedDrawer && navState.showBottomBar) {
+            androidx.compose.animation.AnimatedVisibility(
+                visible = useExpandedDrawer && navState.showBottomBar,
+                enter = expandHorizontally(
+                    animationSpec = SonoMotion.spatialDefault(),
+                    expandFrom = Alignment.Start,
+                ) + fadeIn(tween(220, easing = SonoMotion.EmphasizedDecelerateEasing)),
+                exit = shrinkHorizontally(
+                    animationSpec = SonoMotion.spatialDefault(),
+                    shrinkTowards = Alignment.Start,
+                ) + fadeOut(tween(150, easing = SonoMotion.EmphasizedAccelerateEasing)),
+            ) {
                 SonoNavigationDrawerContent(
                     selectedTab = navState.currentTab,
                     isPlaying = uiState.playback.isPlaying,
                     onTabSelected = { tab -> navState.selectTab(tab) },
                     onNowPlayingClick = { navState.navigate(SonoRoute.NowPlaying) },
                 )
-            } else if (useNavigationRail && navState.showBottomBar) {
+            }
+            androidx.compose.animation.AnimatedVisibility(
+                visible = !useExpandedDrawer && useNavigationRail && navState.showBottomBar,
+                enter = expandHorizontally(
+                    animationSpec = SonoMotion.spatialDefault(),
+                    expandFrom = Alignment.Start,
+                ) + fadeIn(tween(220, easing = SonoMotion.EmphasizedDecelerateEasing)),
+                exit = shrinkHorizontally(
+                    animationSpec = SonoMotion.spatialDefault(),
+                    shrinkTowards = Alignment.Start,
+                ) + fadeOut(tween(150, easing = SonoMotion.EmphasizedAccelerateEasing)),
+            ) {
                 SonoNavigationRail(
                     selectedTab = navState.currentTab,
                     isPlaying = uiState.playback.isPlaying,
@@ -472,20 +501,59 @@ fun SonoAppContent(
                     transitionSpec = {
                         ContentTransform(
                             targetContentEnter = fadeIn(
-                                animationSpec = tween(250, easing = SonoMotion.EmphasizedDecelerateEasing),
+                                animationSpec = tween(
+                                    durationMillis = 210,
+                                    delayMillis = 60,
+                                    easing = SonoMotion.EmphasizedDecelerateEasing,
+                                ),
+                            ) + scaleIn(
+                                initialScale = 0.98f,
+                                animationSpec = tween(
+                                    durationMillis = 260,
+                                    easing = SonoMotion.EmphasizedDecelerateEasing,
+                                ),
                             ),
                             initialContentExit = fadeOut(
-                                animationSpec = tween(180, easing = SonoMotion.EmphasizedAccelerateEasing),
+                                animationSpec = tween(90, easing = SonoMotion.EmphasizedAccelerateEasing),
                             ),
                         )
                     },
                     popTransitionSpec = {
                         ContentTransform(
                             targetContentEnter = fadeIn(
-                                animationSpec = tween(250, easing = SonoMotion.EmphasizedDecelerateEasing),
+                                animationSpec = tween(
+                                    durationMillis = 210,
+                                    delayMillis = 60,
+                                    easing = SonoMotion.EmphasizedDecelerateEasing,
+                                ),
+                            ) + scaleIn(
+                                initialScale = 0.98f,
+                                animationSpec = tween(
+                                    durationMillis = 260,
+                                    easing = SonoMotion.EmphasizedDecelerateEasing,
+                                ),
                             ),
                             initialContentExit = fadeOut(
-                                animationSpec = tween(180, easing = SonoMotion.EmphasizedAccelerateEasing),
+                                animationSpec = tween(90, easing = SonoMotion.EmphasizedAccelerateEasing),
+                            ),
+                        )
+                    },
+                    predictivePopTransitionSpec = { swipeEdge ->
+                        val slideSign = if (swipeEdge == NavigationEvent.EDGE_RIGHT) -1f else 1f
+                        ContentTransform(
+                            targetContentEnter = fadeIn(
+                                animationSpec = tween(220, easing = LinearEasing),
+                            ) + scaleIn(
+                                initialScale = 0.97f,
+                                animationSpec = tween(280, easing = LinearEasing),
+                            ),
+                            initialContentExit = slideOutHorizontally(
+                                animationSpec = tween(280, easing = LinearEasing),
+                            ) { fullWidth -> (fullWidth * 0.12f * slideSign).toInt() } + scaleOut(
+                                targetScale = 0.94f,
+                                animationSpec = tween(280, easing = LinearEasing),
+                            ) + fadeOut(
+                                animationSpec = tween(240, delayMillis = 40, easing = LinearEasing),
                             ),
                         )
                     },
@@ -521,8 +589,15 @@ fun SonoAppContent(
                             )
                         }
 
-                        entry<SonoRoute.AlbumDetail> { route ->
-                            uiState.albums.find { it.albumKey == route.albumKey }?.let { album ->
+                        entry<SonoRoute.AlbumDetail>(
+                            metadata = detailRouteTransitions(),
+                        ) { route ->
+                            val liveAlbum = uiState.albums.find { it.albumKey == route.albumKey }
+                            var lastAlbum by remember(route.albumKey) { mutableStateOf(liveAlbum) }
+                            if (liveAlbum != null) {
+                                lastAlbum = liveAlbum
+                            }
+                            lastAlbum?.let { album ->
                                 val albumTracks = uiState.tracksForAlbum(album.albumKey)
                                 AlbumDetailScreen(
                                     album = album,
@@ -545,8 +620,15 @@ fun SonoAppContent(
                             }
                         }
 
-                        entry<SonoRoute.ArtistDetail> { route ->
-                            uiState.artists.find { it.name == route.artistName }?.let { artist ->
+                        entry<SonoRoute.ArtistDetail>(
+                            metadata = detailRouteTransitions(),
+                        ) { route ->
+                            val liveArtist = uiState.artists.find { it.name == route.artistName }
+                            var lastArtist by remember(route.artistName) { mutableStateOf(liveArtist) }
+                            if (liveArtist != null) {
+                                lastArtist = liveArtist
+                            }
+                            lastArtist?.let { artist ->
                                 val artistTracks = uiState.tracksForArtist(artist.name)
                                 val artistTrackIdSet = artist.trackIds.toSet()
                                 val artistAlbums = uiState.albums.filter { album ->
@@ -591,8 +673,15 @@ fun SonoAppContent(
                             )
                         }
 
-                        entry<SonoRoute.PlaylistDetail> { route ->
-                            uiState.playlists.find { it.id == route.playlistId }?.let { playlist ->
+                        entry<SonoRoute.PlaylistDetail>(
+                            metadata = detailRouteTransitions(),
+                        ) { route ->
+                            val livePlaylist = uiState.playlists.find { it.id == route.playlistId }
+                            var lastPlaylist by remember(route.playlistId) { mutableStateOf(livePlaylist) }
+                            if (livePlaylist != null) {
+                                lastPlaylist = livePlaylist
+                            }
+                            lastPlaylist?.let { playlist ->
                                 PlaylistDetailScreen(
                                     playlist = playlist,
                                     availableTracks = uiState.tracks,
@@ -627,20 +716,48 @@ fun SonoAppContent(
 
                         entry<SonoRoute.NowPlaying>(
                             metadata = NavDisplay.transitionSpec {
-                                slideInVertically(
-                                    animationSpec = tween(350, easing = SonoMotion.EmphasizedDecelerateEasing),
-                                ) { it } + fadeIn(
-                                    tween(250, easing = SonoMotion.EmphasizedDecelerateEasing),
-                                ) togetherWith fadeOut(
-                                    tween(200, easing = SonoMotion.EmphasizedAccelerateEasing),
+                                (
+                                    slideInVertically(
+                                        animationSpec = tween(360, easing = SonoMotion.EmphasizedDecelerateEasing),
+                                    ) { it } + fadeIn(
+                                        tween(220, easing = SonoMotion.EmphasizedDecelerateEasing),
+                                    )
+                                ) togetherWith (
+                                    scaleOut(
+                                        targetScale = 0.96f,
+                                        animationSpec = tween(320, easing = SonoMotion.EmphasizedAccelerateEasing),
+                                    ) + fadeOut(
+                                        tween(260, easing = SonoMotion.EmphasizedAccelerateEasing),
+                                    )
                                 )
                             } + NavDisplay.popTransitionSpec {
-                                fadeIn(
-                                    tween(200, easing = SonoMotion.EmphasizedDecelerateEasing),
+                                (
+                                    scaleIn(
+                                        initialScale = 0.96f,
+                                        animationSpec = tween(280, easing = SonoMotion.EmphasizedDecelerateEasing),
+                                    ) + fadeIn(
+                                        tween(220, easing = SonoMotion.EmphasizedDecelerateEasing),
+                                    )
                                 ) togetherWith slideOutVertically(
-                                    animationSpec = tween(250, easing = SonoMotion.EmphasizedAccelerateEasing),
-                                ) { it } + fadeOut(
-                                    tween(200, easing = SonoMotion.EmphasizedAccelerateEasing),
+                                    animationSpec = tween(300, easing = SonoMotion.EmphasizedAccelerateEasing),
+                                ) { it }
+                            } + NavDisplay.predictivePopTransitionSpec {
+                                (
+                                    scaleIn(
+                                        initialScale = 0.96f,
+                                        animationSpec = tween(280, easing = LinearEasing),
+                                    ) + fadeIn(
+                                        tween(220, easing = LinearEasing),
+                                    )
+                                ) togetherWith (
+                                    slideOutVertically(
+                                        animationSpec = tween(280, easing = LinearEasing),
+                                    ) { (it * 0.32f).toInt() } + scaleOut(
+                                        targetScale = 0.92f,
+                                        animationSpec = tween(280, easing = LinearEasing),
+                                    ) + fadeOut(
+                                        tween(240, delayMillis = 40, easing = LinearEasing),
+                                    )
                                 )
                             },
                         ) {
@@ -965,6 +1082,70 @@ private fun AddToPlaylistPickerSheet(
         }
     }
 }
+
+private fun detailRouteTransitions(): Map<String, Any> =
+    NavDisplay.transitionSpec {
+        (
+            slideInHorizontally(
+                animationSpec = tween(320, easing = SonoMotion.EmphasizedDecelerateEasing),
+            ) { fullWidth -> (fullWidth * 0.14f).toInt() } + fadeIn(
+                animationSpec = tween(
+                    durationMillis = 220,
+                    delayMillis = 40,
+                    easing = SonoMotion.EmphasizedDecelerateEasing,
+                ),
+            )
+        ) togetherWith (
+            slideOutHorizontally(
+                animationSpec = tween(320, easing = SonoMotion.EmphasizedAccelerateEasing),
+            ) { fullWidth -> -(fullWidth * 0.06f).toInt() } + fadeOut(
+                animationSpec = tween(140, easing = SonoMotion.EmphasizedAccelerateEasing),
+            )
+        )
+    } + NavDisplay.popTransitionSpec {
+        (
+            slideInHorizontally(
+                animationSpec = tween(300, easing = SonoMotion.EmphasizedDecelerateEasing),
+            ) { fullWidth -> -(fullWidth * 0.06f).toInt() } + fadeIn(
+                animationSpec = tween(160, easing = LinearEasing),
+            )
+        ) togetherWith (
+            slideOutHorizontally(
+                animationSpec = tween(280, easing = SonoMotion.EmphasizedAccelerateEasing),
+            ) { fullWidth -> (fullWidth * 0.18f).toInt() } + fadeOut(
+                animationSpec = tween(
+                    durationMillis = 220,
+                    delayMillis = 30,
+                    easing = SonoMotion.EmphasizedAccelerateEasing,
+                ),
+            )
+        )
+    } + NavDisplay.predictivePopTransitionSpec { swipeEdge ->
+        val slideSign = if (swipeEdge == NavigationEvent.EDGE_RIGHT) -1f else 1f
+        (
+            slideInHorizontally(
+                animationSpec = tween(300, easing = LinearEasing),
+            ) { fullWidth -> -(fullWidth * 0.05f * slideSign).toInt() } + scaleIn(
+                initialScale = 0.97f,
+                animationSpec = tween(300, easing = LinearEasing),
+            ) + fadeIn(
+                animationSpec = tween(180, easing = LinearEasing),
+            )
+        ) togetherWith (
+            slideOutHorizontally(
+                animationSpec = tween(300, easing = LinearEasing),
+            ) { fullWidth -> (fullWidth * 0.18f * slideSign).toInt() } + scaleOut(
+                targetScale = 0.92f,
+                animationSpec = tween(300, easing = LinearEasing),
+            ) + fadeOut(
+                animationSpec = tween(
+                    durationMillis = 260,
+                    delayMillis = 40,
+                    easing = LinearEasing,
+                ),
+            )
+        )
+    }
 
 @Preview(showBackground = true, widthDp = 390, heightDp = 844)
 @Composable

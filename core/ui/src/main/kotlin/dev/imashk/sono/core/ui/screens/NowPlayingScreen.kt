@@ -1,8 +1,14 @@
 package dev.imashk.sono.core.ui.screens
 
-import androidx.compose.animation.Crossfade
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -114,12 +120,12 @@ fun NowPlayingScreen(
     val surfaceColor = MaterialTheme.colorScheme.surface
     val ambientGlow by animateColorAsState(
         targetValue = extractedColors.ambientGlow,
-        animationSpec = SonoMotion.effectsDefault(),
+        animationSpec = SonoMotion.ambientColor(),
         label = "nowPlayingAmbientGlow",
     )
     val radialAccent by animateColorAsState(
         targetValue = extractedColors.radialAccent,
-        animationSpec = SonoMotion.effectsDefault(),
+        animationSpec = SonoMotion.ambientColor(),
         label = "nowPlayingRadialAccent",
     )
     val midBackdropColor = lerp(surfaceColor, ambientGlow, 0.36f)
@@ -452,8 +458,25 @@ private fun NowPlayingArtworkOrLyrics(
     onSeekTo: (Long) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Crossfade(
+    AnimatedContent(
         targetState = showLyrics,
+        transitionSpec = {
+            (
+                fadeIn(
+                    tween(220, delayMillis = 50, easing = SonoMotion.EmphasizedDecelerateEasing),
+                ) + scaleIn(
+                    initialScale = 0.96f,
+                    animationSpec = tween(260, easing = SonoMotion.EmphasizedDecelerateEasing),
+                )
+            ) togetherWith (
+                fadeOut(
+                    tween(140, easing = SonoMotion.EmphasizedAccelerateEasing),
+                ) + scaleOut(
+                    targetScale = 0.98f,
+                    animationSpec = tween(140, easing = SonoMotion.EmphasizedAccelerateEasing),
+                )
+            )
+        },
         label = "artworkOrLyrics",
         modifier = modifier,
     ) { lyricsVisible ->

@@ -1,8 +1,13 @@
 package dev.imashk.sono.core.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Box
@@ -33,6 +38,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import dev.imashk.sono.core.ui.theme.SonoMotion
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -109,27 +115,45 @@ fun FastScrollbar(
                     )
                 },
         ) {
+            val thumbWidth by animateDpAsState(
+                targetValue = if (isDragging) 8.dp else 5.dp,
+                animationSpec = SonoMotion.spatialFast(),
+                label = "fastScrollbarThumbWidth",
+            )
+            val thumbColor by animateColorAsState(
+                targetValue = if (isDragging) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.42f)
+                },
+                animationSpec = SonoMotion.effectsDefault(),
+                label = "fastScrollbarThumbColor",
+            )
             Box(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .padding(end = 4.dp)
                     .offset { IntOffset(x = 0, y = thumbOffsetY) }
-                    .size(width = if (isDragging) 8.dp else 5.dp, height = 44.dp)
+                    .size(width = thumbWidth, height = 44.dp)
                     .clip(CircleShape)
-                    .background(
-                        if (isDragging) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.42f)
-                        },
-                    ),
+                    .background(thumbColor),
             )
         }
 
         AnimatedVisibility(
             visible = isDragging && currentLabel.isNotEmpty(),
-            enter = fadeIn(),
-            exit = fadeOut(),
+            enter = fadeIn(
+                tween(150, easing = SonoMotion.EmphasizedDecelerateEasing),
+            ) + scaleIn(
+                initialScale = 0.75f,
+                animationSpec = SonoMotion.spatialFast(),
+            ),
+            exit = fadeOut(
+                tween(120, easing = SonoMotion.EmphasizedAccelerateEasing),
+            ) + scaleOut(
+                targetScale = 0.75f,
+                animationSpec = tween(120, easing = SonoMotion.EmphasizedAccelerateEasing),
+            ),
             modifier = Modifier
                 .align(Alignment.TopEnd)
                 .offset { IntOffset(x = with(density) { (-42).dp.roundToPx() }, y = (thumbOffsetY - 6).coerceAtLeast(0)) },

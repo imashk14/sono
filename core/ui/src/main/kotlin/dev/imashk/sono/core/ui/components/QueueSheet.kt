@@ -1,5 +1,6 @@
 package dev.imashk.sono.core.ui.components
 
+import androidx.compose.animation.core.animate
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -31,8 +32,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -50,6 +53,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import dev.imashk.sono.core.ui.model.UiTrack
+import dev.imashk.sono.core.ui.theme.SonoMotion
 import dev.imashk.sono.core.ui.theme.SonoSpacing
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -139,6 +143,15 @@ fun QueueBottomSheet(
                     modifier = Modifier.padding(vertical = SonoSpacing.xl),
                 )
             } else {
+                val itemKeys = remember(queueTracks) {
+                    val counts = HashMap<Long, Int>(queueTracks.size)
+                    queueTracks.map { track ->
+                        val occurrence = counts.getOrDefault(track.id, 0)
+                        counts[track.id] = occurrence + 1
+                        "${track.id}#$occurrence"
+                    }
+                }
+
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -146,12 +159,26 @@ fun QueueBottomSheet(
                 ) {
                     itemsIndexed(
                         items = queueTracks,
-                        key = { index, track -> "${track.id}_$index" },
+                        key = { index, _ -> itemKeys[index] },
                     ) { index, track ->
+                        val itemKey = itemKeys[index]
                         val isCurrent = index == currentIndex
                         val latestIndex by rememberUpdatedState(index)
                         val latestCount by rememberUpdatedState(queueTracks.size)
+                        var isDragging by remember { mutableStateOf(false) }
                         var dragOffsetY by remember { mutableFloatStateOf(0f) }
+
+                        LaunchedEffect(isDragging) {
+                            if (!isDragging && dragOffsetY != 0f) {
+                                animate(
+                                    initialValue = dragOffsetY,
+                                    targetValue = 0f,
+                                    animationSpec = SonoMotion.spatialFast(),
+                                ) { value, _ ->
+                                    dragOffsetY = value
+                                }
+                            }
+                        }
 
                         val reorderActions = buildList {
                             if (index > 0) {
@@ -182,7 +209,8 @@ fun QueueBottomSheet(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .defaultMinSize(minHeight = 56.dp)
-                                .zIndex(if (dragOffsetY != 0f) 1f else 0f)
+                                .animateItem(placementSpec = SonoMotion.spatialFast())
+                                .zIndex(if (isDragging || dragOffsetY != 0f) 1f else 0f)
                                 .graphicsLayer { translationY = dragOffsetY }
                                 .clip(MaterialTheme.shapes.medium)
                                 .semantics {
@@ -201,10 +229,11 @@ fun QueueBottomSheet(
                                 Box(
                                     modifier = Modifier
                                         .size(48.dp)
-                                        .pointerInput(track.id, itemHeightPx) {
+                                        .pointerInput(itemKey, itemHeightPx) {
                                             detectVerticalDragGestures(
-                                                onDragEnd = { dragOffsetY = 0f },
-                                                onDragCancel = { dragOffsetY = 0f },
+                                                onDragStart = { isDragging = true },
+                                                onDragEnd = { isDragging = false },
+                                                onDragCancel = { isDragging = false },
                                                 onVerticalDrag = { change, dragAmount ->
                                                     change.consume()
                                                     dragOffsetY += dragAmount

@@ -92,6 +92,7 @@ import dev.imashk.sono.core.ui.model.UiPlaylist
 import dev.imashk.sono.core.ui.model.UiPlaylistEntry
 import dev.imashk.sono.core.ui.model.UiTrack
 import dev.imashk.sono.core.ui.theme.LocalSonoBottomPadding
+import dev.imashk.sono.core.ui.theme.SonoMotion
 import dev.imashk.sono.core.ui.theme.SonoSpacing
 import dev.imashk.sono.core.ui.theme.SonoTheme
 
@@ -513,6 +514,15 @@ fun PlaylistDetailScreen(
     var showDeleteDialog by remember { mutableStateOf(false) }
     var showAddTracksSheet by remember { mutableStateOf(false) }
 
+    val entryKeys = remember(playlist.entries) {
+        val counts = HashMap<Long, Int>(playlist.entries.size)
+        playlist.entries.map { entry ->
+            val occurrence = counts.getOrDefault(entry.entryId, 0)
+            counts[entry.entryId] = occurrence + 1
+            "${entry.entryId}#$occurrence"
+        }
+    }
+
     val resolvedTrackCount = playlist.trackIds.size
     val subtitleText = buildString {
         append(if (resolvedTrackCount == 1) "1 song" else "$resolvedTrackCount songs")
@@ -639,7 +649,7 @@ fun PlaylistDetailScreen(
                         } else {
                             itemsIndexed(
                                 items = playlist.entries,
-                                key = { index, entry -> "${entry.entryId}_${entry.relativePath}_$index" },
+                                key = { index, _ -> entryKeys[index] },
                             ) { index, entry ->
                                 PlaylistEntryRow(
                                     entry = entry,
@@ -651,8 +661,10 @@ fun PlaylistDetailScreen(
                                     onMoveUp = { onMoveEntry(index, index - 1) },
                                     onMoveDown = { onMoveEntry(index, index + 1) },
                                     onRemove = { onRemoveEntry(entry.entryId, index) },
+                                    modifier = Modifier
+                                        .animateItem(placementSpec = SonoMotion.spatialFast())
+                                        .padding(bottom = SonoSpacing.sm),
                                 )
-                                Spacer(modifier = Modifier.height(SonoSpacing.sm))
                             }
                         }
                     }
@@ -768,7 +780,7 @@ fun PlaylistDetailScreen(
                 } else {
                     itemsIndexed(
                         items = playlist.entries,
-                        key = { index, entry -> "${entry.entryId}_${entry.relativePath}_$index" },
+                        key = { index, _ -> entryKeys[index] },
                     ) { index, entry ->
                         PlaylistEntryRow(
                             entry = entry,
@@ -780,8 +792,10 @@ fun PlaylistDetailScreen(
                             onMoveUp = { onMoveEntry(index, index - 1) },
                             onMoveDown = { onMoveEntry(index, index + 1) },
                             onRemove = { onRemoveEntry(entry.entryId, index) },
+                            modifier = Modifier
+                                .animateItem(placementSpec = SonoMotion.spatialFast())
+                                .padding(bottom = SonoSpacing.sm),
                         )
-                        Spacer(modifier = Modifier.height(SonoSpacing.sm))
                     }
                 }
             }
@@ -938,9 +952,10 @@ private fun PlaylistEntryRow(
     onMoveUp: () -> Unit,
     onMoveDown: () -> Unit,
     onRemove: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(modifier = Modifier.weight(1f)) {

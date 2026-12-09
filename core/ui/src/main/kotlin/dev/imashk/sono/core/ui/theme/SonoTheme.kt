@@ -31,7 +31,6 @@ object SonoSpacing {
     val lg: Dp = 16.dp
     val xl: Dp = 24.dp
     val xxl: Dp = 32.dp
-    val xxxl: Dp = 48.dp
     val maxContentWidth: Dp = 960.dp
 }
 
@@ -48,6 +47,12 @@ object SonoMotion {
 
     fun <T> effectsDefault(): FiniteAnimationSpec<T> =
         spring(dampingRatio = 1.0f, stiffness = 1600f)
+
+    fun <T> ambientColor(): FiniteAnimationSpec<T> =
+        androidx.compose.animation.core.tween(
+            durationMillis = 550,
+            easing = EmphasizedEasing,
+        )
 }
 
 val LocalSonoBottomPadding = compositionLocalOf { 16.dp }
