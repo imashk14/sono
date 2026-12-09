@@ -8,6 +8,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
@@ -23,12 +28,88 @@ import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.unit.Dp
+import androidx.palette.graphics.Palette
+import coil3.SingletonImageLoader
 import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
+import coil3.request.SuccessResult
+import coil3.request.allowHardware
+import coil3.toBitmap
 import dev.imashk.sono.core.ui.model.OrbitalArtworkPalette
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
+
+data class ExtractedArtworkColors(
+    val ambientGlow: Color,
+    val radialAccent: Color,
+)
+
+@Composable
+fun rememberExtractedArtworkColors(
+    artworkModel: Any?,
+    fallback: OrbitalArtworkPalette,
+): ExtractedArtworkColors {
+    val context = LocalContext.current
+    val isInspection = LocalInspectionMode.current
+    var extracted by remember(artworkModel, fallback) {
+        mutableStateOf(
+            ExtractedArtworkColors(
+                ambientGlow = fallback.ambientGlow,
+                radialAccent = fallback.planet,
+            ),
+        )
+    }
+
+    LaunchedEffect(artworkModel, fallback, isInspection) {
+        if (artworkModel == null || isInspection) {
+            extracted = ExtractedArtworkColors(
+                ambientGlow = fallback.ambientGlow,
+                radialAccent = fallback.planet,
+            )
+            return@LaunchedEffect
+        }
+        val colors = withContext(Dispatchers.Default) {
+            runCatching {
+                val loader = SingletonImageLoader.get(context)
+                val request = ImageRequest.Builder(context)
+                    .data(artworkModel)
+                    .allowHardware(false)
+                    .size(128)
+                    .build()
+                val result = loader.execute(request) as? SuccessResult ?: return@runCatching null
+                val bitmap = result.image.toBitmap()
+                val palette = Palette.from(bitmap).generate()
+                val ambientInt = palette.getMutedColor(
+                    palette.getLightMutedColor(
+                        palette.getDominantColor(0),
+                    ),
+                )
+                val accentInt = palette.getVibrantColor(
+                    palette.getDominantColor(ambientInt),
+                )
+                if (ambientInt == 0 && accentInt == 0) {
+                    null
+                } else {
+                    ExtractedArtworkColors(
+                        ambientGlow = if (ambientInt != 0) Color(ambientInt) else fallback.ambientGlow,
+                        radialAccent = if (accentInt != 0) Color(accentInt) else fallback.planet,
+                    )
+                }
+            }.getOrNull()
+        }
+        if (colors != null) {
+            extracted = colors
+        }
+    }
+
+    return extracted
+}
 
 @Composable
 fun TrackArtwork(

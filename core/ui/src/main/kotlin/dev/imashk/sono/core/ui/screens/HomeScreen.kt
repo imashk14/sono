@@ -29,6 +29,7 @@ import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -69,6 +70,8 @@ fun HomeScreen(
     onRescanClick: () -> Unit,
     onChangeFolderClick: () -> Unit,
     modifier: Modifier = Modifier,
+    onTrackLongClick: (Long) -> Unit = {},
+    onOpenSettingsClick: () -> Unit = {},
 ) {
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -138,6 +141,13 @@ fun HomeScreen(
                             Icon(
                                 imageVector = Icons.Rounded.FolderOpen,
                                 contentDescription = "Change music folder",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        IconButton(onClick = onOpenSettingsClick) {
+                            Icon(
+                                imageVector = Icons.Rounded.Tune,
+                                contentDescription = "Appearance and settings",
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
@@ -214,6 +224,7 @@ fun HomeScreen(
                     track = track,
                     isCurrentTrack = track.id == uiState.playback.currentTrack?.id,
                     onClick = { onTrackClick(track.id) },
+                    onLongClick = { onTrackLongClick(track.id) },
                 )
                 Spacer(modifier = Modifier.height(6.dp))
             }

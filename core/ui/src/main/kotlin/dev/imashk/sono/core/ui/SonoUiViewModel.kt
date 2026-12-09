@@ -3,6 +3,9 @@ package dev.imashk.sono.core.ui
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dev.imashk.sono.core.data.preferences.AppThemeMode
+import dev.imashk.sono.core.data.preferences.SongSortOrder
+import dev.imashk.sono.core.data.preferences.ThemePreferences
 import dev.imashk.sono.core.data.preferences.UserPreferencesRepository
 import dev.imashk.sono.core.data.repository.LibraryRepository
 import dev.imashk.sono.core.media.PlayerConnection
@@ -11,10 +14,12 @@ import dev.imashk.sono.core.model.LibraryScanState
 import dev.imashk.sono.core.model.Playlist
 import dev.imashk.sono.core.model.Track
 import dev.imashk.sono.core.ui.coil.TrackCoverRequest
+import dev.imashk.sono.core.ui.model.LibraryGrouping
 import dev.imashk.sono.core.ui.model.PlaybackUiState
 import dev.imashk.sono.core.ui.model.SonoArtworkPalettes
 import dev.imashk.sono.core.ui.model.SonoUiState
 import dev.imashk.sono.core.ui.model.UiPlaylist
+import dev.imashk.sono.core.ui.model.UiPlaylistEntry
 import dev.imashk.sono.core.ui.model.UiTrack
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -27,9 +32,10 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
-private data class LocalUiFilterState(
+private data class LocalUiState(
     val searchQuery: String = "",
     val favoriteTrackIds: Set<Long> = emptySet(),
+    val statusMessage: String? = null,
 )
 
 @HiltViewModel
@@ -39,8 +45,9 @@ class SonoUiViewModel @Inject constructor(
     private val playerConnection: PlayerConnection,
 ) : ViewModel() {
 
-    private val localFilterState = MutableStateFlow(LocalUiFilterState())
-    private var latestDomainTracks: List<Track> = emptyList()
+    private val localUiState = MutableStateFlow(LocalUiState())
+    private var latestSortedDomainTracks: List<Track> = emptyList()
+    private var latestDomainPlaylists: List<Playlist> = emptyList()
     private var latestRecentIds: List<Long> = emptyList()
     private var lastRecordedTrackId: Long? = null
 
@@ -49,10 +56,13 @@ class SonoUiViewModel @Inject constructor(
         libraryRepository.tracks,
         libraryRepository.playlists,
         libraryRepository.scanState,
+        libraryRepository.conflictFiles,
         libraryRepository.folderArtUris,
         userPreferencesRepository.recentTrackIds,
+        userPreferencesRepository.themePreferences,
+        userPreferencesRepository.songSortOrder,
         playerConnection.playerState,
-        localFilterState,
+        localUiState,
     ) { values ->
         val treeUri = values[0] as String?
         @Suppress("UNCHECKED_CAST")
@@ -61,27 +71,53 @@ class SonoUiViewModel @Inject constructor(
         val domainPlaylists = values[2] as List<Playlist>
         val scanState = values[3] as LibraryScanState
         @Suppress("UNCHECKED_CAST")
-        val folderArtUris = values[4] as Map<String, String>
+        val liveConflicts = values[4] as List<String>
         @Suppress("UNCHECKED_CAST")
-        val persistedRecentIds = values[5] as List<Long>
-        val playerState = values[6] as SonoPlayerState
-        val localFilter = values[7] as LocalUiFilterState
+        val folderArtUris = values[5] as Map<String, String>
+        @Suppress("UNCHECKED_CAST")
+        val persistedRecentIds = values[6] as List<Long>
+        val themePreferences = values[7] as ThemePreferences
+        val songSortOrder = values[8] as SongSortOrder
+        val playerState = values[9] as SonoPlayerState
+        val localState = values[10] as LocalUiState
 
-        latestDomainTracks = domainTracks
+        val sortedTracks = LibraryGrouping.sortTracks(domainTracks, songSortOrder)
+        latestSortedDomainTracks = sortedTracks
+        latestDomainPlaylists = domainPlaylists
         latestRecentIds = persistedRecentIds
 
-        val uiTracks = domainTracks.map { track ->
+        val uiTracks = sortedTracks.map { track ->
             track.toUiTrack(folderArtUri = folderArtUris[track.folderPath])
         }
+        val uiTracksById = uiTracks.associateBy { it.id }
+
+        val uiAlbums = LibraryGrouping.groupAlbums(sortedTracks, uiTracksById)
+        val uiArtists = LibraryGrouping.groupArtists(sortedTracks, uiTracksById)
+
         val uiPlaylists = domainPlaylists.map { playlist ->
+            val uiEntries = playlist.entries.map { entry ->
+                val resolvedUiTrack = entry.track?.let { uiTracksById[it.id] }
+                val fallbackTitle = entry.extinfTitle?.takeIf { it.isNotBlank() }
+                    ?: entry.rawRelativePath.substringAfterLast('/').substringBeforeLast('.')
+                UiPlaylistEntry(
+                    entryId = entry.id,
+                    position = entry.position,
+                    title = resolvedUiTrack?.title ?: fallbackTitle,
+                    relativePath = entry.rawRelativePath,
+                    track = resolvedUiTrack,
+                )
+            }
             UiPlaylist(
                 id = playlist.id,
                 name = playlist.name,
-                trackIds = emptyList(),
+                trackIds = playlist.trackIds,
+                entries = uiEntries,
+                unresolvedCount = playlist.unresolvedCount,
+                artworkModel = uiEntries.firstNotNullOfOrNull { it.track?.artworkModel },
             )
         }
 
-        val currentTrack = uiTracks.find { it.id == playerState.currentTrackId }
+        val currentTrack = uiTracksById[playerState.currentTrackId]
             ?: uiTracks.firstOrNull()
         val positionMs = if (playerState.currentTrackId != null) {
             playerState.positionMs.coerceIn(0L, currentTrack?.durationMs ?: Long.MAX_VALUE)
@@ -89,20 +125,35 @@ class SonoUiViewModel @Inject constructor(
             0L
         }
 
+        val mergedScanState = if (liveConflicts != scanState.conflictFiles) {
+            scanState.copy(conflictFiles = liveConflicts)
+        } else {
+            scanState
+        }
+
         SonoUiState(
             isPreferencesLoaded = true,
             musicTreeUri = treeUri,
             tracks = uiTracks,
+            albums = uiAlbums,
+            artists = uiArtists,
             recentTrackIds = persistedRecentIds,
             playlists = uiPlaylists,
             playback = PlaybackUiState(
                 currentTrack = currentTrack,
                 positionMs = positionMs,
                 isPlaying = playerState.isPlaying,
+                queueTrackIds = playerState.queueTrackIds,
+                currentQueueIndex = playerState.currentIndex,
+                shuffleEnabled = playerState.shuffleEnabled,
+                repeatMode = playerState.repeatMode,
             ),
-            favoriteTrackIds = localFilter.favoriteTrackIds,
-            searchQuery = localFilter.searchQuery,
-            scanState = scanState,
+            favoriteTrackIds = localState.favoriteTrackIds,
+            searchQuery = localState.searchQuery,
+            songSortOrder = songSortOrder,
+            themePreferences = themePreferences,
+            scanState = mergedScanState,
+            statusMessage = localState.statusMessage,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -150,33 +201,208 @@ class SonoUiViewModel @Inject constructor(
         }
     }
 
+    fun forceRescanLibrary() {
+        viewModelScope.launch {
+            libraryRepository.syncLibrary(forceFullRescan = true)
+        }
+    }
+
+    fun refreshPlaylists() {
+        viewModelScope.launch {
+            libraryRepository.syncPlaylistsNow()
+        }
+    }
+
+    fun setThemeMode(mode: AppThemeMode) {
+        viewModelScope.launch {
+            userPreferencesRepository.setThemeMode(mode)
+        }
+    }
+
+    fun setDynamicColor(enabled: Boolean) {
+        viewModelScope.launch {
+            userPreferencesRepository.setDynamicColor(enabled)
+        }
+    }
+
+    fun setAmoledBlack(enabled: Boolean) {
+        viewModelScope.launch {
+            userPreferencesRepository.setAmoledBlack(enabled)
+        }
+    }
+
+    fun setSongSortOrder(order: SongSortOrder) {
+        viewModelScope.launch {
+            userPreferencesRepository.setSongSortOrder(order)
+        }
+    }
+
     fun onSearchQueryChange(query: String) {
-        localFilterState.update { it.copy(searchQuery = query) }
+        localUiState.update { it.copy(searchQuery = query) }
+    }
+
+    fun clearStatusMessage() {
+        localUiState.update { it.copy(statusMessage = null) }
     }
 
     fun selectTrack(trackId: Long) {
-        val tracks = latestDomainTracks
+        val tracks = latestSortedDomainTracks
         val target = tracks.find { it.id == trackId } ?: return
-        val previousId = playerConnection.playerState.value.currentTrackId
-        if (previousId != null && previousId != target.id) {
-            recordRecentTrack(previousId, excludingId = target.id)
-        }
-        lastRecordedTrackId = target.id
-        playerConnection.playTrack(track = target, queue = tracks)
+        playTrackWithQueue(target = target, queue = tracks)
     }
 
-    fun playPlaylist(playlistId: Long) {
-        val firstTrackId = uiState.value.playlists
-            .find { it.id == playlistId }
-            ?.trackIds
-            ?.firstOrNull() ?: return
-        selectTrack(firstTrackId)
+    fun playAlbum(
+        albumKey: String,
+        shuffle: Boolean = false,
+        startTrackId: Long? = null,
+    ) {
+        val albumTracks = latestSortedDomainTracks
+            .filter { it.albumKey == albumKey }
+            .sortedWith(
+                compareBy<Track> { it.discNumber }
+                    .thenBy { it.trackNumber }
+                    .thenBy(String.CASE_INSENSITIVE_ORDER) { it.title },
+            )
+        if (albumTracks.isEmpty()) return
+        if (shuffle) {
+            playerConnection.shuffleAndPlay(albumTracks)
+        } else {
+            val target = startTrackId?.let { id -> albumTracks.find { it.id == id } }
+                ?: albumTracks.first()
+            playTrackWithQueue(target = target, queue = albumTracks)
+        }
+    }
+
+    fun playArtist(
+        artistName: String,
+        shuffle: Boolean = false,
+        startTrackId: Long? = null,
+    ) {
+        val artistTracks = latestSortedDomainTracks
+            .filter { track ->
+                if (track.artists.isNotEmpty()) {
+                    track.artists.any { it.trim() == artistName }
+                } else {
+                    track.artistsDisplay.trim() == artistName
+                }
+            }
+            .sortedWith(
+                compareBy<Track, String>(String.CASE_INSENSITIVE_ORDER) { it.albumTitle }
+                    .thenBy { it.discNumber }
+                    .thenBy { it.trackNumber }
+                    .thenBy(String.CASE_INSENSITIVE_ORDER) { it.title },
+            )
+        if (artistTracks.isEmpty()) return
+        if (shuffle) {
+            playerConnection.shuffleAndPlay(artistTracks)
+        } else {
+            val target = startTrackId?.let { id -> artistTracks.find { it.id == id } }
+                ?: artistTracks.first()
+            playTrackWithQueue(target = target, queue = artistTracks)
+        }
+    }
+
+    fun playFolderTracks(trackIds: List<Long>, startTrackId: Long) {
+        val byId = latestSortedDomainTracks.associateBy { it.id }
+        val queue = trackIds.mapNotNull { byId[it] }
+        if (queue.isEmpty()) return
+        val target = queue.find { it.id == startTrackId } ?: queue.first()
+        playTrackWithQueue(target = target, queue = queue)
+    }
+
+    fun playPlaylist(playlistId: Long, startTrackId: Long? = null) {
+        val playlist = latestDomainPlaylists.find { it.id == playlistId } ?: return
+        val playlistTracks = playlist.entries.mapNotNull { it.track }
+        if (playlistTracks.isEmpty()) return
+        val target = startTrackId?.let { id -> playlistTracks.find { it.id == id } }
+            ?: playlistTracks.first()
+        playTrackWithQueue(target = target, queue = playlistTracks)
+    }
+
+    fun createPlaylist(name: String, initialTrackId: Long? = null) {
+        viewModelScope.launch {
+            val initialTracks = initialTrackId?.let { id ->
+                latestSortedDomainTracks.find { it.id == id }?.let(::listOf)
+            } ?: emptyList()
+
+            libraryRepository.createPlaylist(name = name, initialTracks = initialTracks)
+                .onSuccess {
+                    val cleanName = name.trim().ifEmpty { "Playlist" }
+                    showStatus("Created \"$cleanName\"")
+                }
+                .onFailure { error ->
+                    showStatus(error.message ?: "Failed to create playlist")
+                }
+        }
+    }
+
+    fun addTrackToPlaylist(playlistId: Long, trackId: Long) {
+        val track = latestSortedDomainTracks.find { it.id == trackId } ?: return
+        val playlistName = latestDomainPlaylists.find { it.id == playlistId }?.name ?: "playlist"
+        viewModelScope.launch {
+            libraryRepository.addTracksToPlaylist(playlistId = playlistId, tracks = listOf(track))
+                .onSuccess {
+                    showStatus("Added to \"$playlistName\"")
+                }
+                .onFailure { error ->
+                    showStatus(error.message ?: "Failed to update playlist")
+                }
+        }
+    }
+
+    fun removePlaylistEntry(playlistId: Long, entryId: Long, position: Int) {
+        viewModelScope.launch {
+            libraryRepository.removePlaylistEntry(
+                playlistId = playlistId,
+                entryId = entryId,
+                position = position,
+            ).onFailure { error ->
+                showStatus(error.message ?: "Failed to remove track")
+            }
+        }
+    }
+
+    fun movePlaylistEntry(playlistId: Long, fromPosition: Int, toPosition: Int) {
+        viewModelScope.launch {
+            libraryRepository.movePlaylistEntry(
+                playlistId = playlistId,
+                fromPosition = fromPosition,
+                toPosition = toPosition,
+            ).onFailure { error ->
+                showStatus(error.message ?: "Failed to reorder playlist")
+            }
+        }
+    }
+
+    fun renamePlaylist(playlistId: Long, newName: String) {
+        viewModelScope.launch {
+            libraryRepository.renamePlaylist(playlistId = playlistId, newName = newName)
+                .onSuccess {
+                    showStatus("Renamed playlist")
+                }
+                .onFailure { error ->
+                    showStatus(error.message ?: "Failed to rename playlist")
+                }
+        }
+    }
+
+    fun deletePlaylist(playlistId: Long) {
+        val playlistName = latestDomainPlaylists.find { it.id == playlistId }?.name ?: "playlist"
+        viewModelScope.launch {
+            libraryRepository.deletePlaylist(playlistId = playlistId)
+                .onSuccess {
+                    showStatus("Deleted \"$playlistName\"")
+                }
+                .onFailure { error ->
+                    showStatus(error.message ?: "Failed to delete playlist")
+                }
+        }
     }
 
     fun togglePlayPause() {
         val playerState = playerConnection.playerState.value
         if (playerState.queueTrackIds.isEmpty()) {
-            val tracks = latestDomainTracks
+            val tracks = latestSortedDomainTracks
             val currentId = uiState.value.playback.currentTrack?.id
             val startIndex = tracks.indexOfFirst { it.id == currentId }.coerceAtLeast(0)
             if (tracks.isNotEmpty()) {
@@ -199,8 +425,8 @@ class SonoUiViewModel @Inject constructor(
 
     fun skipNext() {
         val playerState = playerConnection.playerState.value
-        if (playerState.queueTrackIds.isEmpty() && latestDomainTracks.isNotEmpty()) {
-            playerConnection.playTracks(latestDomainTracks, startIndex = 0, autoPlay = true)
+        if (playerState.queueTrackIds.isEmpty() && latestSortedDomainTracks.isNotEmpty()) {
+            playerConnection.playTracks(latestSortedDomainTracks, startIndex = 0, autoPlay = true)
             return
         }
         playerConnection.skipToNext()
@@ -208,15 +434,47 @@ class SonoUiViewModel @Inject constructor(
 
     fun skipPrevious() {
         val playerState = playerConnection.playerState.value
-        if (playerState.queueTrackIds.isEmpty() && latestDomainTracks.isNotEmpty()) {
-            playerConnection.playTracks(latestDomainTracks, startIndex = 0, autoPlay = true)
+        if (playerState.queueTrackIds.isEmpty() && latestSortedDomainTracks.isNotEmpty()) {
+            playerConnection.playTracks(latestSortedDomainTracks, startIndex = 0, autoPlay = true)
             return
         }
         playerConnection.skipToPrevious()
     }
 
+    fun toggleShuffle() {
+        playerConnection.toggleShuffle()
+    }
+
+    fun cycleRepeatMode() {
+        playerConnection.cycleRepeatMode()
+    }
+
+    fun jumpToQueueIndex(index: Int) {
+        playerConnection.jumpToQueueIndex(index)
+    }
+
+    fun moveQueueItem(fromIndex: Int, toIndex: Int) {
+        playerConnection.moveQueueItem(fromIndex, toIndex)
+    }
+
+    fun removeQueueItem(index: Int) {
+        playerConnection.removeQueueItem(index)
+    }
+
+    fun playNext(trackId: Long) {
+        val track = latestSortedDomainTracks.find { it.id == trackId } ?: return
+        playerConnection.playNext(track)
+        showStatus("Playing \"${track.title}\" next")
+    }
+
+    fun addToQueue(trackId: Long) {
+        val track = latestSortedDomainTracks.find { it.id == trackId } ?: return
+        playerConnection.addToQueue(track)
+        showStatus("Added \"${track.title}\" to queue")
+    }
+
     fun toggleFavorite(trackId: Long) {
-        localFilterState.update { local ->
+        localUiState.update { local ->
             val updated = if (trackId in local.favoriteTrackIds) {
                 local.favoriteTrackIds - trackId
             } else {
@@ -224,6 +482,22 @@ class SonoUiViewModel @Inject constructor(
             }
             local.copy(favoriteTrackIds = updated)
         }
+    }
+
+    private fun playTrackWithQueue(
+        target: Track,
+        queue: List<Track>,
+    ) {
+        val previousId = playerConnection.playerState.value.currentTrackId
+        if (previousId != null && previousId != target.id) {
+            recordRecentTrack(previousId, excludingId = target.id)
+        }
+        lastRecordedTrackId = target.id
+        playerConnection.playTrack(track = target, queue = queue)
+    }
+
+    private fun showStatus(message: String) {
+        localUiState.update { it.copy(statusMessage = message) }
     }
 
     private fun recordRecentTrack(
@@ -258,5 +532,9 @@ class SonoUiViewModel @Inject constructor(
         } else {
             null
         },
+        folderPath = folderPath,
+        trackNumber = trackNumber,
+        discNumber = discNumber,
+        releaseYear = releaseYear,
     )
 }

@@ -14,6 +14,7 @@ import dev.imashk.sono.core.database.entity.ArtistEntity
 import dev.imashk.sono.core.database.entity.ArtistRole
 import dev.imashk.sono.core.database.entity.GenreEntity
 import dev.imashk.sono.core.database.entity.PlaylistEntity
+import dev.imashk.sono.core.database.entity.PlaylistEntryEntity
 import dev.imashk.sono.core.database.entity.TrackArtistCrossRef
 import dev.imashk.sono.core.database.entity.TrackEntity
 import dev.imashk.sono.core.database.entity.TrackGenreCrossRef
@@ -29,6 +30,27 @@ data class TrackCacheKey(
     val lastModified: Long,
     @ColumnInfo(name = "file_size")
     val fileSize: Long,
+)
+
+data class TrackPathLookup(
+    val id: Long,
+    @ColumnInfo(name = "relative_path")
+    val relativePath: String,
+)
+
+data class PlaylistCacheKey(
+    val id: Long,
+    @ColumnInfo(name = "relative_path")
+    val relativePath: String,
+    @ColumnInfo(name = "document_uri")
+    val documentUri: String,
+    val name: String,
+    @ColumnInfo(name = "last_modified")
+    val lastModified: Long,
+    @ColumnInfo(name = "file_size")
+    val fileSize: Long,
+    @ColumnInfo(name = "content_hash")
+    val contentHash: String,
 )
 
 data class TrackWithRelations(
@@ -56,11 +78,34 @@ data class TrackWithRelations(
     val genres: List<GenreEntity>,
 )
 
+data class PlaylistWithEntries(
+    @Embedded
+    val playlist: PlaylistEntity,
+    @Relation(
+        parentColumn = "id",
+        entityColumn = "playlist_id",
+    )
+    val entries: List<PlaylistEntryEntity>,
+)
+
 data class TrackUpsertPayload(
     val entity: TrackEntity,
     val trackArtists: List<String>,
     val albumArtists: List<String>,
     val genres: List<String>,
+)
+
+data class PlaylistUpsertPayload(
+    val entity: PlaylistEntity,
+    val entries: List<PlaylistEntryEntity>,
+)
+
+data class PlaylistMetadataUpdate(
+    val id: Long,
+    val documentUri: String,
+    val name: String,
+    val lastModified: Long,
+    val fileSize: Long,
 )
 
 @Dao
@@ -75,6 +120,25 @@ interface LibraryDao {
 
     @Query("SELECT * FROM playlists ORDER BY name COLLATE NOCASE ASC")
     fun observeAllPlaylists(): Flow<List<PlaylistEntity>>
+
+    @Transaction
+    @Query("SELECT * FROM playlists ORDER BY name COLLATE NOCASE ASC")
+    fun observeAllPlaylistsWithEntries(): Flow<List<PlaylistWithEntries>>
+
+    @Query("SELECT * FROM playlists WHERE id = :playlistId LIMIT 1")
+    suspend fun getPlaylistById(playlistId: Long): PlaylistEntity?
+
+    @Query("SELECT * FROM playlist_entries WHERE playlist_id = :playlistId ORDER BY position ASC")
+    suspend fun getPlaylistEntries(playlistId: Long): List<PlaylistEntryEntity>
+
+    @Query("SELECT * FROM playlist_entries")
+    suspend fun getAllPlaylistEntries(): List<PlaylistEntryEntity>
+
+    @Query("SELECT id, relative_path, document_uri, name, last_modified, file_size, content_hash FROM playlists")
+    suspend fun getAllPlaylistCacheKeys(): List<PlaylistCacheKey>
+
+    @Query("SELECT id, relative_path FROM tracks")
+    suspend fun getAllTrackPathLookups(): List<TrackPathLookup>
 
     @Query("SELECT COUNT(*) FROM tracks")
     fun observeTrackCount(): Flow<Int>
@@ -204,5 +268,99 @@ interface LibraryDao {
     private suspend fun resolveGenreId(name: String): Long {
         val insertedId = insertGenreIgnore(GenreEntity(name = name))
         return if (insertedId != -1L) insertedId else checkNotNull(findGenreIdByName(name))
+    }
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertPlaylist(playlist: PlaylistEntity): Long
+
+    @Update
+    suspend fun updatePlaylist(playlist: PlaylistEntity)
+
+    @Query("UPDATE playlists SET document_uri = :documentUri, name = :name, last_modified = :lastModified, file_size = :fileSize WHERE id = :id")
+    suspend fun updatePlaylistMetadata(
+        id: Long,
+        documentUri: String,
+        name: String,
+        lastModified: Long,
+        fileSize: Long,
+    )
+
+    @Query("DELETE FROM playlists WHERE id IN (:ids)")
+    suspend fun deletePlaylistsByIds(ids: List<Long>)
+
+    @Query("DELETE FROM playlists WHERE id = :playlistId")
+    suspend fun deletePlaylistById(playlistId: Long)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertPlaylistEntries(entries: List<PlaylistEntryEntity>)
+
+    @Query("DELETE FROM playlist_entries WHERE playlist_id = :playlistId")
+    suspend fun deleteEntriesForPlaylist(playlistId: Long)
+
+    @Query("UPDATE playlist_entries SET track_id = :trackId WHERE id = :entryId")
+    suspend fun updatePlaylistEntryTrackId(entryId: Long, trackId: Long?)
+
+    @Transaction
+    suspend fun applyPlaylistSync(
+        upserts: List<PlaylistUpsertPayload>,
+        metadataUpdates: List<PlaylistMetadataUpdate>,
+        deleteIds: List<Long>,
+    ) {
+        for (update in metadataUpdates) {
+            updatePlaylistMetadata(
+                id = update.id,
+                documentUri = update.documentUri,
+                name = update.name,
+                lastModified = update.lastModified,
+                fileSize = update.fileSize,
+            )
+        }
+
+        for (payload in upserts) {
+            replacePlaylistState(
+                playlist = payload.entity,
+                entries = payload.entries,
+            )
+        }
+
+        if (deleteIds.isNotEmpty()) {
+            deleteIds.chunked(500).forEach { batch ->
+                deletePlaylistsByIds(batch)
+            }
+        }
+    }
+
+    @Transaction
+    suspend fun replacePlaylistState(
+        playlist: PlaylistEntity,
+        entries: List<PlaylistEntryEntity>,
+    ): Long {
+        val playlistId = if (playlist.id == 0L) {
+            insertPlaylist(playlist)
+        } else {
+            updatePlaylist(playlist)
+            deleteEntriesForPlaylist(playlist.id)
+            playlist.id
+        }
+
+        if (entries.isNotEmpty()) {
+            insertPlaylistEntries(
+                entries.mapIndexed { index, entry ->
+                    entry.copy(
+                        id = 0L,
+                        playlistId = playlistId,
+                        position = index,
+                    )
+                },
+            )
+        }
+        return playlistId
+    }
+
+    @Transaction
+    suspend fun applyEntryTrackRelinks(relinks: Map<Long, Long?>) {
+        for ((entryId, trackId) in relinks) {
+            updatePlaylistEntryTrackId(entryId = entryId, trackId = trackId)
+        }
     }
 }

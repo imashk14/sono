@@ -1,6 +1,7 @@
 package dev.imashk.sono.core.ui
 
 import android.Manifest
+import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
@@ -15,10 +16,36 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
+import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -29,21 +56,33 @@ import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.ui.NavDisplay
+import dev.imashk.sono.core.data.preferences.AppThemeMode
+import dev.imashk.sono.core.data.preferences.SongSortOrder
+import dev.imashk.sono.core.ui.components.QueueBottomSheet
+import dev.imashk.sono.core.ui.components.SettingsBottomSheet
 import dev.imashk.sono.core.ui.components.SonoFloatingBottomBar
 import dev.imashk.sono.core.ui.components.SonoTopLevelTab
 import dev.imashk.sono.core.ui.model.SonoSampleData
 import dev.imashk.sono.core.ui.model.SonoUiState
+import dev.imashk.sono.core.ui.model.UiPlaylist
+import dev.imashk.sono.core.ui.screens.AlbumDetailScreen
+import dev.imashk.sono.core.ui.screens.ArtistDetailScreen
 import dev.imashk.sono.core.ui.screens.HomeScreen
 import dev.imashk.sono.core.ui.screens.NowPlayingScreen
 import dev.imashk.sono.core.ui.screens.OnboardingScreen
 import dev.imashk.sono.core.ui.screens.PlaylistDetailScreen
+import dev.imashk.sono.core.ui.screens.PlaylistNameDialog
 import dev.imashk.sono.core.ui.screens.PlaylistsScreen
 import dev.imashk.sono.core.ui.screens.SongsScreen
 import dev.imashk.sono.core.ui.theme.SonoTheme
@@ -63,6 +102,12 @@ sealed interface SonoRoute : NavKey {
     data class PlaylistDetail(val playlistId: Long) : SonoRoute
 
     @Serializable
+    data class AlbumDetail(val albumKey: String) : SonoRoute
+
+    @Serializable
+    data class ArtistDetail(val artistName: String) : SonoRoute
+
+    @Serializable
     data object NowPlaying : SonoRoute
 }
 
@@ -76,7 +121,11 @@ private fun SonoRoute.toTopLevelTab(): SonoTopLevelTab? = when (this) {
     SonoRoute.Home -> SonoTopLevelTab.Home
     SonoRoute.Songs -> SonoTopLevelTab.Songs
     SonoRoute.Playlists -> SonoTopLevelTab.Playlists
-    is SonoRoute.PlaylistDetail, SonoRoute.NowPlaying -> null
+    is SonoRoute.PlaylistDetail,
+    is SonoRoute.AlbumDetail,
+    is SonoRoute.ArtistDetail,
+    SonoRoute.NowPlaying,
+    -> null
 }
 
 private class SonoNavigationState(
@@ -148,6 +197,22 @@ fun SonoAppShell(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val view = LocalView.current
+
+    val darkTheme = when (uiState.themePreferences.themeMode) {
+        AppThemeMode.SYSTEM -> isSystemInDarkTheme()
+        AppThemeMode.LIGHT -> false
+        AppThemeMode.DARK -> true
+    }
+
+    if (!view.isInEditMode) {
+        SideEffect {
+            val window = (view.context as? Activity)?.window ?: return@SideEffect
+            val controller = WindowCompat.getInsetsController(window, view)
+            controller.isAppearanceLightStatusBars = !darkTheme
+            controller.isAppearanceLightNavigationBars = !darkTheme
+        }
+    }
 
     var hasRequestedNotificationPermission by rememberSaveable { mutableStateOf(false) }
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
@@ -187,53 +252,119 @@ fun SonoAppShell(
         }
     }
 
-    when {
-        !uiState.isPreferencesLoaded -> {
-            Box(
-                modifier = modifier
-                    .fillMaxSize()
-                    .background(MaterialTheme.colorScheme.surface),
-            )
-        }
+    SonoTheme(
+        darkTheme = darkTheme,
+        dynamicColor = uiState.themePreferences.dynamicColor,
+        amoledBlack = uiState.themePreferences.amoledBlack,
+    ) {
+        when {
+            !uiState.isPreferencesLoaded -> {
+                Box(
+                    modifier = modifier
+                        .fillMaxSize()
+                        .background(MaterialTheme.colorScheme.surface),
+                )
+            }
 
-        !uiState.hasMusicFolder -> {
-            OnboardingScreen(
-                onPickFolderClick = { folderPickerLauncher.launch(null) },
-                modifier = modifier,
-            )
-        }
+            !uiState.hasMusicFolder -> {
+                OnboardingScreen(
+                    onPickFolderClick = { folderPickerLauncher.launch(null) },
+                    modifier = modifier,
+                )
+            }
 
-        else -> {
-            SonoAppContent(
-                uiState = uiState,
-                onSearchQueryChange = viewModel::onSearchQueryChange,
-                onTrackClick = { trackId ->
-                    ensureNotificationPermissionIfNeeded()
-                    viewModel.selectTrack(trackId)
-                },
-                onPlayPlaylist = { playlistId ->
-                    ensureNotificationPermissionIfNeeded()
-                    viewModel.playPlaylist(playlistId)
-                },
-                onTogglePlayPause = {
-                    ensureNotificationPermissionIfNeeded()
-                    viewModel.togglePlayPause()
-                },
-                onSeekTo = viewModel::seekTo,
-                onSkipPrevious = viewModel::skipPrevious,
-                onSkipNext = viewModel::skipNext,
-                onToggleFavorite = {
-                    val currentId = uiState.playback.currentTrack?.id ?: return@SonoAppContent
-                    viewModel.toggleFavorite(currentId)
-                },
-                onRescanClick = viewModel::rescanLibrary,
-                onChangeFolderClick = { folderPickerLauncher.launch(null) },
-                modifier = modifier,
-            )
+            else -> {
+                val snackbarHostState = remember { SnackbarHostState() }
+                LaunchedEffect(uiState.statusMessage) {
+                    val message = uiState.statusMessage ?: return@LaunchedEffect
+                    snackbarHostState.showSnackbar(message)
+                    viewModel.clearStatusMessage()
+                }
+
+                SonoAppContent(
+                    uiState = uiState,
+                    snackbarHostState = snackbarHostState,
+                    onSearchQueryChange = viewModel::onSearchQueryChange,
+                    onTrackClick = { trackId ->
+                        ensureNotificationPermissionIfNeeded()
+                        viewModel.selectTrack(trackId)
+                    },
+                    onPlayPlaylist = { playlistId ->
+                        ensureNotificationPermissionIfNeeded()
+                        viewModel.playPlaylist(playlistId)
+                    },
+                    onPlayPlaylistTrack = { playlistId, trackId ->
+                        ensureNotificationPermissionIfNeeded()
+                        viewModel.playPlaylist(playlistId = playlistId, startTrackId = trackId)
+                    },
+                    onPlayAlbum = { albumKey, shuffle, startTrackId ->
+                        ensureNotificationPermissionIfNeeded()
+                        viewModel.playAlbum(
+                            albumKey = albumKey,
+                            shuffle = shuffle,
+                            startTrackId = startTrackId,
+                        )
+                    },
+                    onPlayArtist = { artistName, shuffle, startTrackId ->
+                        ensureNotificationPermissionIfNeeded()
+                        viewModel.playArtist(
+                            artistName = artistName,
+                            shuffle = shuffle,
+                            startTrackId = startTrackId,
+                        )
+                    },
+                    onFolderTrackClick = { trackIds, startTrackId ->
+                        ensureNotificationPermissionIfNeeded()
+                        viewModel.playFolderTracks(trackIds = trackIds, startTrackId = startTrackId)
+                    },
+                    onTogglePlayPause = {
+                        ensureNotificationPermissionIfNeeded()
+                        viewModel.togglePlayPause()
+                    },
+                    onSeekTo = viewModel::seekTo,
+                    onSkipPrevious = viewModel::skipPrevious,
+                    onSkipNext = viewModel::skipNext,
+                    onToggleFavorite = {
+                        val currentId = uiState.playback.currentTrack?.id ?: return@SonoAppContent
+                        viewModel.toggleFavorite(currentId)
+                    },
+                    onToggleShuffle = viewModel::toggleShuffle,
+                    onCycleRepeat = viewModel::cycleRepeatMode,
+                    onJumpToQueueIndex = viewModel::jumpToQueueIndex,
+                    onMoveQueueItem = viewModel::moveQueueItem,
+                    onRemoveQueueItem = viewModel::removeQueueItem,
+                    onPlayNext = { trackId ->
+                        ensureNotificationPermissionIfNeeded()
+                        viewModel.playNext(trackId)
+                    },
+                    onAddToQueue = { trackId ->
+                        ensureNotificationPermissionIfNeeded()
+                        viewModel.addToQueue(trackId)
+                    },
+                    onRescanClick = viewModel::rescanLibrary,
+                    onForceRescanClick = viewModel::forceRescanLibrary,
+                    onChangeFolderClick = { folderPickerLauncher.launch(null) },
+                    onRefreshPlaylists = viewModel::refreshPlaylists,
+                    onCreatePlaylist = { name, initialTrackId ->
+                        viewModel.createPlaylist(name = name, initialTrackId = initialTrackId)
+                    },
+                    onAddTrackToPlaylist = viewModel::addTrackToPlaylist,
+                    onRemovePlaylistEntry = viewModel::removePlaylistEntry,
+                    onMovePlaylistEntry = viewModel::movePlaylistEntry,
+                    onRenamePlaylist = viewModel::renamePlaylist,
+                    onDeletePlaylist = viewModel::deletePlaylist,
+                    onThemeModeChange = viewModel::setThemeMode,
+                    onDynamicColorChange = viewModel::setDynamicColor,
+                    onAmoledBlackChange = viewModel::setAmoledBlack,
+                    onSortOrderChange = viewModel::setSongSortOrder,
+                    modifier = modifier,
+                )
+            }
         }
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SonoAppContent(
     uiState: SonoUiState,
@@ -248,8 +379,38 @@ fun SonoAppContent(
     onRescanClick: () -> Unit,
     onChangeFolderClick: () -> Unit,
     modifier: Modifier = Modifier,
+    snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
+    onPlayPlaylistTrack: (Long, Long) -> Unit = { _, trackId -> onTrackClick(trackId) },
+    onPlayAlbum: (String, Boolean, Long?) -> Unit = { _, _, trackId -> trackId?.let(onTrackClick) },
+    onPlayArtist: (String, Boolean, Long?) -> Unit = { _, _, trackId -> trackId?.let(onTrackClick) },
+    onFolderTrackClick: (List<Long>, Long) -> Unit = { _, trackId -> onTrackClick(trackId) },
+    onToggleShuffle: () -> Unit = {},
+    onCycleRepeat: () -> Unit = {},
+    onJumpToQueueIndex: (Int) -> Unit = {},
+    onMoveQueueItem: (Int, Int) -> Unit = { _, _ -> },
+    onRemoveQueueItem: (Int) -> Unit = {},
+    onPlayNext: (Long) -> Unit = {},
+    onAddToQueue: (Long) -> Unit = {},
+    onForceRescanClick: () -> Unit = onRescanClick,
+    onRefreshPlaylists: () -> Unit = {},
+    onCreatePlaylist: (String, Long?) -> Unit = { _, _ -> },
+    onAddTrackToPlaylist: (Long, Long) -> Unit = { _, _ -> },
+    onRemovePlaylistEntry: (Long, Long, Int) -> Unit = { _, _, _ -> },
+    onMovePlaylistEntry: (Long, Int, Int) -> Unit = { _, _, _ -> },
+    onRenamePlaylist: (Long, String) -> Unit = { _, _ -> },
+    onDeletePlaylist: (Long) -> Unit = {},
+    onThemeModeChange: (AppThemeMode) -> Unit = {},
+    onDynamicColorChange: (Boolean) -> Unit = {},
+    onAmoledBlackChange: (Boolean) -> Unit = {},
+    onSortOrderChange: (SongSortOrder) -> Unit = {},
 ) {
     val navState = remember { SonoNavigationState(SonoRoute.Home) }
+    var pendingTrackActionId by remember { mutableStateOf<Long?>(null) }
+    var pendingPlaylistTrackId by remember { mutableStateOf<Long?>(null) }
+    var createPlaylistInitialTrackId by remember { mutableStateOf<Long?>(null) }
+    var showCreatePlaylistForTrackDialog by remember { mutableStateOf(false) }
+    var showQueueSheet by remember { mutableStateOf(false) }
+    var showSettingsSheet by remember { mutableStateOf(false) }
 
     Box(modifier = modifier.fillMaxSize()) {
         NavDisplay(
@@ -277,6 +438,8 @@ fun SonoAppContent(
                         onTrackClick = onTrackClick,
                         onRescanClick = onRescanClick,
                         onChangeFolderClick = onChangeFolderClick,
+                        onTrackLongClick = { trackId -> pendingTrackActionId = trackId },
+                        onOpenSettingsClick = { showSettingsSheet = true },
                     )
                 }
 
@@ -285,7 +448,72 @@ fun SonoAppContent(
                         uiState = uiState,
                         onSearchQueryChange = onSearchQueryChange,
                         onTrackClick = onTrackClick,
+                        onTrackLongClick = { trackId -> pendingTrackActionId = trackId },
+                        onAlbumClick = { albumKey ->
+                            navState.navigate(SonoRoute.AlbumDetail(albumKey))
+                        },
+                        onArtistClick = { artistName ->
+                            navState.navigate(SonoRoute.ArtistDetail(artistName))
+                        },
+                        onSortOrderChange = onSortOrderChange,
+                        onFolderTrackClick = onFolderTrackClick,
                     )
+                }
+
+                entry<SonoRoute.AlbumDetail> { route ->
+                    uiState.albums.find { it.albumKey == route.albumKey }?.let { album ->
+                        val albumTracks = uiState.tracksForAlbum(album.albumKey)
+                        AlbumDetailScreen(
+                            album = album,
+                            tracks = albumTracks,
+                            currentTrackId = uiState.playback.currentTrack?.id,
+                            onBackClick = { navState.navigateBack() },
+                            onPlayAllClick = {
+                                onPlayAlbum(album.albumKey, false, null)
+                                navState.navigate(SonoRoute.NowPlaying)
+                            },
+                            onShuffleClick = {
+                                onPlayAlbum(album.albumKey, true, null)
+                                navState.navigate(SonoRoute.NowPlaying)
+                            },
+                            onTrackClick = { trackId ->
+                                onPlayAlbum(album.albumKey, false, trackId)
+                            },
+                            onTrackLongClick = { trackId -> pendingTrackActionId = trackId },
+                        )
+                    }
+                }
+
+                entry<SonoRoute.ArtistDetail> { route ->
+                    uiState.artists.find { it.name == route.artistName }?.let { artist ->
+                        val artistTracks = uiState.tracksForArtist(artist.name)
+                        val artistTrackIdSet = artist.trackIds.toSet()
+                        val artistAlbums = uiState.albums.filter { album ->
+                            album.trackIds.any { it in artistTrackIdSet }
+                        }
+                        ArtistDetailScreen(
+                            artist = artist,
+                            albums = artistAlbums,
+                            tracks = artistTracks,
+                            currentTrackId = uiState.playback.currentTrack?.id,
+                            onBackClick = { navState.navigateBack() },
+                            onPlayAllClick = {
+                                onPlayArtist(artist.name, false, null)
+                                navState.navigate(SonoRoute.NowPlaying)
+                            },
+                            onShuffleClick = {
+                                onPlayArtist(artist.name, true, null)
+                                navState.navigate(SonoRoute.NowPlaying)
+                            },
+                            onAlbumClick = { albumKey ->
+                                navState.navigate(SonoRoute.AlbumDetail(albumKey))
+                            },
+                            onTrackClick = { trackId ->
+                                onPlayArtist(artist.name, false, trackId)
+                            },
+                            onTrackLongClick = { trackId -> pendingTrackActionId = trackId },
+                        )
+                    }
                 }
 
                 entry<SonoRoute.Playlists> {
@@ -295,6 +523,8 @@ fun SonoAppContent(
                         onPlaylistClick = { playlistId ->
                             navState.navigate(SonoRoute.PlaylistDetail(playlistId))
                         },
+                        onCreatePlaylist = { name -> onCreatePlaylist(name, null) },
+                        onRefreshPlaylists = onRefreshPlaylists,
                     )
                 }
 
@@ -302,14 +532,32 @@ fun SonoAppContent(
                     uiState.playlists.find { it.id == route.playlistId }?.let { playlist ->
                         PlaylistDetailScreen(
                             playlist = playlist,
-                            tracks = uiState.tracksForPlaylist(playlist.id),
+                            availableTracks = uiState.tracks,
                             currentTrackId = uiState.playback.currentTrack?.id,
                             onBackClick = { navState.navigateBack() },
                             onPlayAllClick = {
                                 onPlayPlaylist(playlist.id)
                                 navState.navigate(SonoRoute.NowPlaying)
                             },
-                            onTrackClick = onTrackClick,
+                            onTrackClick = { trackId ->
+                                onPlayPlaylistTrack(playlist.id, trackId)
+                            },
+                            onAddTrack = { trackId ->
+                                onAddTrackToPlaylist(playlist.id, trackId)
+                            },
+                            onRemoveEntry = { entryId, position ->
+                                onRemovePlaylistEntry(playlist.id, entryId, position)
+                            },
+                            onMoveEntry = { fromPos, toPos ->
+                                onMovePlaylistEntry(playlist.id, fromPos, toPos)
+                            },
+                            onRenamePlaylist = { newName ->
+                                onRenamePlaylist(playlist.id, newName)
+                            },
+                            onDeletePlaylist = {
+                                onDeletePlaylist(playlist.id)
+                                navState.navigateBack()
+                            },
                         )
                     }
                 }
@@ -334,10 +582,30 @@ fun SonoAppContent(
                         onTogglePlayPause = onTogglePlayPause,
                         onSkipPrevious = onSkipPrevious,
                         onSkipNext = onSkipNext,
+                        onToggleShuffle = onToggleShuffle,
+                        onCycleRepeat = onCycleRepeat,
+                        onOpenQueue = { showQueueSheet = true },
+                        onAddToPlaylist = {
+                            uiState.playback.currentTrack?.id?.let { trackId ->
+                                pendingPlaylistTrackId = trackId
+                            }
+                        },
                     )
                 }
             },
             modifier = Modifier.fillMaxSize(),
+        )
+
+        SnackbarHost(
+            hostState = snackbarHostState,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(
+                    bottom = if (navState.showBottomBar) 88.dp else 16.dp,
+                    start = 16.dp,
+                    end = 16.dp,
+                ),
         )
 
         AnimatedVisibility(
@@ -352,6 +620,285 @@ fun SonoAppContent(
                 onTabSelected = { tab -> navState.selectTab(tab) },
                 onNowPlayingClick = { navState.navigate(SonoRoute.NowPlaying) },
             )
+        }
+    }
+
+    val actionTrackId = pendingTrackActionId
+    if (actionTrackId != null) {
+        val track = uiState.tracks.find { it.id == actionTrackId }
+        if (track != null) {
+            ModalBottomSheet(
+                onDismissRequest = { pendingTrackActionId = null },
+            ) {
+                TrackActionsSheet(
+                    title = track.title,
+                    subtitle = track.artist,
+                    onPlayNext = {
+                        pendingTrackActionId = null
+                        onPlayNext(actionTrackId)
+                    },
+                    onAddToQueue = {
+                        pendingTrackActionId = null
+                        onAddToQueue(actionTrackId)
+                    },
+                    onAddToPlaylist = {
+                        pendingTrackActionId = null
+                        pendingPlaylistTrackId = actionTrackId
+                    },
+                )
+            }
+        } else {
+            pendingTrackActionId = null
+        }
+    }
+
+    val targetTrackId = pendingPlaylistTrackId
+    if (targetTrackId != null) {
+        val trackTitle = uiState.tracks.find { it.id == targetTrackId }?.title ?: "Song"
+        ModalBottomSheet(
+            onDismissRequest = { pendingPlaylistTrackId = null },
+        ) {
+            AddToPlaylistPickerSheet(
+                trackTitle = trackTitle,
+                playlists = uiState.playlists,
+                onSelectPlaylist = { playlistId ->
+                    onAddTrackToPlaylist(playlistId, targetTrackId)
+                    pendingPlaylistTrackId = null
+                },
+                onCreateNewPlaylist = {
+                    createPlaylistInitialTrackId = targetTrackId
+                    pendingPlaylistTrackId = null
+                    showCreatePlaylistForTrackDialog = true
+                },
+            )
+        }
+    }
+
+    if (showCreatePlaylistForTrackDialog) {
+        PlaylistNameDialog(
+            title = "New playlist",
+            confirmLabel = "Create",
+            initialValue = "",
+            onDismiss = {
+                showCreatePlaylistForTrackDialog = false
+                createPlaylistInitialTrackId = null
+            },
+            onConfirm = { name ->
+                val initialId = createPlaylistInitialTrackId
+                showCreatePlaylistForTrackDialog = false
+                createPlaylistInitialTrackId = null
+                onCreatePlaylist(name, initialId)
+            },
+        )
+    }
+
+    if (showQueueSheet) {
+        val tracksById = remember(uiState.tracks) { uiState.tracks.associateBy { it.id } }
+        val queueTracks = remember(uiState.playback.queueTrackIds, tracksById, uiState.playback.currentTrack) {
+            val resolved = uiState.playback.queueTrackIds.mapNotNull { tracksById[it] }
+            if (resolved.isNotEmpty()) {
+                resolved
+            } else {
+                listOfNotNull(uiState.playback.currentTrack)
+            }
+        }
+        QueueBottomSheet(
+            queueTracks = queueTracks,
+            currentIndex = uiState.playback.currentQueueIndex,
+            shuffleEnabled = uiState.playback.shuffleEnabled,
+            repeatMode = uiState.playback.repeatMode,
+            onDismiss = { showQueueSheet = false },
+            onJumpToIndex = onJumpToQueueIndex,
+            onMoveItem = onMoveQueueItem,
+            onRemoveItem = onRemoveQueueItem,
+            onToggleShuffle = onToggleShuffle,
+            onCycleRepeat = onCycleRepeat,
+        )
+    }
+
+    if (showSettingsSheet) {
+        SettingsBottomSheet(
+            themePreferences = uiState.themePreferences,
+            isScanning = uiState.scanState.isScanning,
+            onDismiss = { showSettingsSheet = false },
+            onThemeModeChange = onThemeModeChange,
+            onDynamicColorChange = onDynamicColorChange,
+            onAmoledBlackChange = onAmoledBlackChange,
+            onForceRescanClick = onForceRescanClick,
+            onChangeFolderClick = onChangeFolderClick,
+        )
+    }
+}
+
+@Composable
+private fun TrackActionsSheet(
+    title: String,
+    subtitle: String,
+    onPlayNext: () -> Unit,
+    onAddToQueue: () -> Unit,
+    onAddToPlaylist: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 24.dp)
+            .padding(bottom = 28.dp),
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            text = subtitle,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(modifier = Modifier.height(14.dp))
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onPlayNext)
+                .padding(vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.SkipNext,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(modifier = Modifier.width(16.dp))
+            Text(
+                text = "Play next",
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onAddToQueue)
+                .padding(vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(modifier = Modifier.width(16.dp))
+            Text(
+                text = "Add to queue",
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onAddToPlaylist)
+                .padding(vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.PlaylistAdd,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(modifier = Modifier.width(16.dp))
+            Text(
+                text = "Add to playlist",
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+        }
+    }
+}
+
+@Composable
+private fun AddToPlaylistPickerSheet(
+    trackTitle: String,
+    playlists: List<UiPlaylist>,
+    onSelectPlaylist: (Long) -> Unit,
+    onCreateNewPlaylist: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp)
+            .padding(bottom = 24.dp),
+    ) {
+        Text(
+            text = "Add \"$trackTitle\" to playlist",
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(modifier = Modifier.height(12.dp))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onCreateNewPlaylist)
+                .padding(vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Add,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+            )
+            Spacer(modifier = Modifier.width(14.dp))
+            Text(
+                text = "Create new playlist",
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.primary,
+            )
+        }
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height((playlists.size.coerceAtLeast(1) * 52).coerceAtMost(280).dp),
+        ) {
+            items(
+                items = playlists,
+                key = { it.id },
+            ) { playlist ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onSelectPlaylist(playlist.id) }
+                        .padding(vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.PlaylistPlay,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(modifier = Modifier.width(14.dp))
+                    Text(
+                        text = playlist.name,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = "${playlist.trackIds.size}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
         }
     }
 }

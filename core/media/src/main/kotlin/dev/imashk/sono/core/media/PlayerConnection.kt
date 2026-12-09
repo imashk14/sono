@@ -27,6 +27,7 @@ import kotlin.time.Duration.Companion.milliseconds
 data class SonoPlayerState(
     val isConnected: Boolean = false,
     val currentTrackId: Long? = null,
+    val currentIndex: Int = 0,
     val queueTrackIds: List<Long> = emptyList(),
     val isPlaying: Boolean = false,
     val positionMs: Long = 0L,
@@ -199,6 +200,79 @@ class PlayerConnection @Inject constructor(
         syncFromPlayer(controller)
     }
 
+    fun shuffleAndPlay(tracks: List<Track>) {
+        if (tracks.isEmpty()) return
+        withController { controller ->
+            val folderArts = libraryRepository.folderArtUris.value
+            val items = tracks.map { track ->
+                MediaItemMapper.toMediaItem(track, folderArts[track.folderPath])
+            }
+            controller.shuffleModeEnabled = true
+            controller.setMediaItems(items, (0 until items.size).random(), 0L)
+            controller.prepare()
+            controller.play()
+            syncFromPlayer(controller)
+        }
+    }
+
+    fun jumpToQueueIndex(index: Int) {
+        val controller = mediaController ?: return
+        if (index !in 0 until controller.mediaItemCount) return
+        controller.seekTo(index, 0L)
+        if (controller.playbackState == Player.STATE_IDLE) {
+            controller.prepare()
+        }
+        controller.play()
+        syncFromPlayer(controller)
+    }
+
+    fun moveQueueItem(fromIndex: Int, toIndex: Int) {
+        val controller = mediaController ?: return
+        val count = controller.mediaItemCount
+        if (fromIndex !in 0 until count || toIndex !in 0 until count || fromIndex == toIndex) return
+        controller.moveMediaItem(fromIndex, toIndex)
+        syncFromPlayer(controller)
+    }
+
+    fun removeQueueItem(index: Int) {
+        val controller = mediaController ?: return
+        if (index !in 0 until controller.mediaItemCount) return
+        controller.removeMediaItem(index)
+        syncFromPlayer(controller)
+    }
+
+    fun playNext(track: Track) {
+        withController { controller ->
+            val folderArt = libraryRepository.folderArtUris.value[track.folderPath]
+            val item = MediaItemMapper.toMediaItem(track, folderArt)
+            if (controller.mediaItemCount == 0) {
+                controller.setMediaItems(listOf(item), 0, 0L)
+                controller.prepare()
+                controller.play()
+            } else {
+                val insertIndex = (controller.currentMediaItemIndex + 1)
+                    .coerceIn(0, controller.mediaItemCount)
+                controller.addMediaItem(insertIndex, item)
+            }
+            syncFromPlayer(controller)
+        }
+    }
+
+    fun addToQueue(track: Track) {
+        withController { controller ->
+            val folderArt = libraryRepository.folderArtUris.value[track.folderPath]
+            val item = MediaItemMapper.toMediaItem(track, folderArt)
+            if (controller.mediaItemCount == 0) {
+                controller.setMediaItems(listOf(item), 0, 0L)
+                controller.prepare()
+                controller.play()
+            } else {
+                controller.addMediaItem(item)
+            }
+            syncFromPlayer(controller)
+        }
+    }
+
     private fun syncFromPlayer(player: Player) {
         val count = player.mediaItemCount
         val queueIds = buildList(count) {
@@ -212,6 +286,7 @@ class PlayerConnection @Inject constructor(
         _playerState.value = SonoPlayerState(
             isConnected = true,
             currentTrackId = currentId,
+            currentIndex = player.currentMediaItemIndex.coerceAtLeast(0),
             queueTrackIds = queueIds,
             isPlaying = player.isPlaying,
             positionMs = player.currentPosition.coerceAtLeast(0L),

@@ -21,14 +21,20 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Repeat
+import androidx.compose.material.icons.rounded.RepeatOne
+import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -52,6 +58,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import dev.imashk.sono.core.ui.components.TrackArtwork
+import dev.imashk.sono.core.ui.components.rememberExtractedArtworkColors
 import dev.imashk.sono.core.ui.model.PlaybackUiState
 import dev.imashk.sono.core.ui.model.SonoArtworkPalettes
 import dev.imashk.sono.core.ui.model.SonoSampleData
@@ -70,13 +77,25 @@ fun NowPlayingScreen(
     onSkipPrevious: () -> Unit,
     onSkipNext: () -> Unit,
     modifier: Modifier = Modifier,
+    onToggleShuffle: () -> Unit = {},
+    onCycleRepeat: () -> Unit = {},
+    onOpenQueue: () -> Unit = {},
+    onAddToPlaylist: () -> Unit = {},
 ) {
     val track = playback.currentTrack
     val palette = track?.artworkPalette ?: SonoArtworkPalettes.MidnightSignal
+    val extractedColors = rememberExtractedArtworkColors(
+        artworkModel = track?.artworkModel,
+        fallback = palette,
+    )
     val surfaceColor = MaterialTheme.colorScheme.surface
     val ambientGlow by animateColorAsState(
-        targetValue = palette.ambientGlow,
+        targetValue = extractedColors.ambientGlow,
         label = "nowPlayingAmbientGlow",
+    )
+    val radialAccent by animateColorAsState(
+        targetValue = extractedColors.radialAccent,
+        label = "nowPlayingRadialAccent",
     )
     val midBackdropColor = lerp(surfaceColor, ambientGlow, 0.36f)
     val softTopWash = lerp(surfaceColor, ambientGlow, 0.14f)
@@ -112,7 +131,7 @@ fun NowPlayingScreen(
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            palette.planet.copy(alpha = 0.22f),
+                            radialAccent.copy(alpha = 0.22f),
                             Color.Transparent,
                         ),
                         center = Offset(size.width * 0.5f, size.height * 0.52f),
@@ -190,7 +209,7 @@ fun NowPlayingScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(26.dp))
+            Spacer(modifier = Modifier.height(22.dp))
 
             TrackArtwork(
                 palette = palette,
@@ -298,7 +317,7 @@ fun NowPlayingScreen(
                 )
             }
 
-            Spacer(modifier = Modifier.height(20.dp))
+            Spacer(modifier = Modifier.height(16.dp))
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -361,7 +380,59 @@ fun NowPlayingScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(28.dp))
+            Spacer(modifier = Modifier.height(14.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(onClick = onToggleShuffle, enabled = track != null) {
+                    Icon(
+                        imageVector = Icons.Rounded.Shuffle,
+                        contentDescription = "Toggle shuffle",
+                        tint = if (playback.shuffleEnabled) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                    )
+                }
+
+                IconButton(onClick = onAddToPlaylist, enabled = track != null) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.PlaylistAdd,
+                        contentDescription = "Add to playlist",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+
+                IconButton(onClick = onOpenQueue, enabled = track != null) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
+                        contentDescription = "Open playing queue",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+
+                IconButton(onClick = onCycleRepeat, enabled = track != null) {
+                    Icon(
+                        imageVector = if (playback.repeatMode == 1) {
+                            Icons.Rounded.RepeatOne
+                        } else {
+                            Icons.Rounded.Repeat
+                        },
+                        contentDescription = "Cycle repeat mode",
+                        tint = if (playback.repeatMode != 0) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
         }
     }
 }

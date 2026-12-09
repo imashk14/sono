@@ -1,33 +1,75 @@
 package dev.imashk.sono.core.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.DriveFileMove
+import androidx.compose.material.icons.automirrored.rounded.Sort
+import androidx.compose.material.icons.rounded.Done
+import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import dev.imashk.sono.core.data.preferences.SongSortOrder
+import dev.imashk.sono.core.ui.components.FastScrollbar
 import dev.imashk.sono.core.ui.components.SonoFloatingBottomBar
 import dev.imashk.sono.core.ui.components.SonoSearchBar
 import dev.imashk.sono.core.ui.components.SonoTopLevelTab
+import dev.imashk.sono.core.ui.components.TrackArtwork
 import dev.imashk.sono.core.ui.components.TrackListRow
+import dev.imashk.sono.core.ui.model.LibraryGrouping
+import dev.imashk.sono.core.ui.model.LibrarySection
 import dev.imashk.sono.core.ui.model.SonoSampleData
 import dev.imashk.sono.core.ui.model.SonoUiState
+import dev.imashk.sono.core.ui.model.UiAlbum
+import dev.imashk.sono.core.ui.model.UiArtist
+import dev.imashk.sono.core.ui.model.UiFolder
 import dev.imashk.sono.core.ui.theme.SonoTheme
 
 @Composable
@@ -36,12 +78,27 @@ fun SongsScreen(
     onSearchQueryChange: (String) -> Unit,
     onTrackClick: (Long) -> Unit,
     modifier: Modifier = Modifier,
+    onTrackLongClick: (Long) -> Unit = {},
+    onAlbumClick: (String) -> Unit = {},
+    onArtistClick: (String) -> Unit = {},
+    onSortOrderChange: (SongSortOrder) -> Unit = {},
+    onFolderTrackClick: (List<Long>, Long) -> Unit = { _, trackId -> onTrackClick(trackId) },
 ) {
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
-    val filteredTracks = remember(uiState.tracks, uiState.searchQuery) {
-        val query = uiState.searchQuery.trim()
+    var selectedSection by rememberSaveable { mutableStateOf(LibrarySection.SONGS) }
+    var currentFolderPath by rememberSaveable { mutableStateOf("") }
+    var showSortMenu by remember { mutableStateOf(false) }
+
+    BackHandler(
+        enabled = selectedSection == LibrarySection.FOLDERS && currentFolderPath.isNotEmpty(),
+    ) {
+        currentFolderPath = currentFolderPath.substringBeforeLast('/', "")
+    }
+
+    val query = uiState.searchQuery.trim()
+    val filteredTracks = remember(uiState.tracks, query) {
         if (query.isEmpty()) {
             uiState.tracks
         } else {
@@ -53,52 +110,519 @@ fun SongsScreen(
         }
     }
 
-    LazyColumn(
+    val filteredAlbums = remember(uiState.albums, query) {
+        if (query.isEmpty()) {
+            uiState.albums
+        } else {
+            uiState.albums.filter { album ->
+                album.title.contains(query, ignoreCase = true) ||
+                    album.artist.contains(query, ignoreCase = true)
+            }
+        }
+    }
+
+    val filteredArtists = remember(uiState.artists, query) {
+        if (query.isEmpty()) {
+            uiState.artists
+        } else {
+            uiState.artists.filter { artist ->
+                artist.name.contains(query, ignoreCase = true)
+            }
+        }
+    }
+
+    val folderListing = remember(uiState.tracks, currentFolderPath) {
+        LibraryGrouping.listFolderContents(uiState.tracks, currentFolderPath)
+    }
+
+    val filteredFolderTracks = remember(folderListing.tracks, uiState.tracks, query) {
+        if (query.isEmpty()) {
+            folderListing.tracks
+        } else {
+            uiState.tracks.filter { track ->
+                track.title.contains(query, ignoreCase = true) ||
+                    track.artist.contains(query, ignoreCase = true) ||
+                    track.folderPath.contains(query, ignoreCase = true)
+            }
+        }
+    }
+
+    val filteredSubfolders = remember(folderListing.subfolders, query) {
+        if (query.isEmpty()) {
+            folderListing.subfolders
+        } else {
+            folderListing.subfolders.filter { folder ->
+                folder.name.contains(query, ignoreCase = true) ||
+                    folder.path.contains(query, ignoreCase = true)
+            }
+        }
+    }
+
+    Column(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.surface)
             .imePadding(),
-        contentPadding = PaddingValues(
-            start = 20.dp,
-            end = 20.dp,
-            top = statusBarTop + 12.dp,
-            bottom = navBarBottom + 104.dp,
-        ),
     ) {
-        item(key = "search_bar") {
-            SonoSearchBar(
-                query = uiState.searchQuery,
-                onQueryChange = onSearchQueryChange,
-            )
-            Spacer(modifier = Modifier.height(20.dp))
+        Spacer(modifier = Modifier.height(statusBarTop + 12.dp))
+
+        SonoSearchBar(
+            query = uiState.searchQuery,
+            onQueryChange = onSearchQueryChange,
+            modifier = Modifier.padding(horizontal = 20.dp),
+        )
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 20.dp, end = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            LazyRow(
+                modifier = Modifier.weight(1f),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                items(
+                    items = LibrarySection.entries,
+                    key = { it.name },
+                ) { section ->
+                    val selected = section == selectedSection
+                    FilterChip(
+                        selected = selected,
+                        onClick = { selectedSection = section },
+                        label = {
+                            Text(
+                                text = section.label,
+                                style = MaterialTheme.typography.labelLarge,
+                            )
+                        },
+                        shape = CircleShape,
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                            selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                        ),
+                    )
+                }
+            }
+
+            if (selectedSection == LibrarySection.SONGS) {
+                Box {
+                    IconButton(onClick = { showSortMenu = true }) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.Sort,
+                            contentDescription = "Sort songs",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = showSortMenu,
+                        onDismissRequest = { showSortMenu = false },
+                    ) {
+                        SongSortOrder.entries.forEach { order ->
+                            DropdownMenuItem(
+                                text = { Text(order.label) },
+                                trailingIcon = {
+                                    if (order == uiState.songSortOrder) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Done,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                        )
+                                    }
+                                },
+                                onClick = {
+                                    showSortMenu = false
+                                    onSortOrderChange(order)
+                                },
+                            )
+                        }
+                    }
+                }
+            }
         }
 
-        if (filteredTracks.isEmpty()) {
-            item(key = "empty_songs") {
-                val message = when {
-                    uiState.scanState.isScanning -> "Scanning your music library…"
-                    uiState.searchQuery.isNotBlank() -> "No matching songs found."
-                    else -> "No songs found in the selected Music folder."
+        Spacer(modifier = Modifier.height(6.dp))
+
+        Box(modifier = Modifier.weight(1f)) {
+            val bottomPadding = navBarBottom + 104.dp
+
+            when (selectedSection) {
+                LibrarySection.SONGS -> {
+                    val listState = rememberLazyListState()
+                    if (filteredTracks.isEmpty()) {
+                        EmptySectionMessage(
+                            message = when {
+                                uiState.scanState.isScanning -> "Scanning your music library…"
+                                query.isNotBlank() -> "No matching songs found."
+                                else -> "No songs found in the selected Music folder."
+                            },
+                        )
+                    } else {
+                        LazyColumn(
+                            state = listState,
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(
+                                start = 20.dp,
+                                end = 20.dp,
+                                top = 6.dp,
+                                bottom = bottomPadding,
+                            ),
+                        ) {
+                            items(
+                                items = filteredTracks,
+                                key = { it.id },
+                            ) { track ->
+                                TrackListRow(
+                                    track = track,
+                                    isCurrentTrack = track.id == uiState.playback.currentTrack?.id,
+                                    onClick = { onTrackClick(track.id) },
+                                    onLongClick = { onTrackLongClick(track.id) },
+                                )
+                                Spacer(modifier = Modifier.height(8.dp))
+                            }
+                        }
+
+                        FastScrollbar(
+                            listState = listState,
+                            itemCount = filteredTracks.size,
+                            headerItemCount = 0,
+                            labelForIndex = { idx ->
+                                val track = filteredTracks.getOrNull(idx) ?: return@FastScrollbar ""
+                                when (uiState.songSortOrder) {
+                                    SongSortOrder.TITLE_ASC -> LibraryGrouping.sectionLetter(track.title)
+                                    SongSortOrder.ARTIST_ASC -> LibraryGrouping.sectionLetter(track.artist)
+                                    SongSortOrder.ALBUM_ASC -> LibraryGrouping.sectionLetter(track.album)
+                                    SongSortOrder.YEAR_DESC -> track.releaseYear.takeIf { it > 0 }?.toString() ?: "#"
+                                    SongSortOrder.RECENTLY_MODIFIED -> ""
+                                }
+                            },
+                            modifier = Modifier
+                                .align(Alignment.CenterEnd)
+                                .padding(bottom = bottomPadding),
+                        )
+                    }
                 }
-                Text(
-                    text = message,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(vertical = 24.dp),
+
+                LibrarySection.ALBUMS -> {
+                    if (filteredAlbums.isEmpty()) {
+                        EmptySectionMessage(
+                            message = if (query.isNotBlank()) "No matching albums found." else "No albums found.",
+                        )
+                    } else {
+                        LazyVerticalGrid(
+                            columns = GridCells.Fixed(2),
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(
+                                start = 20.dp,
+                                end = 20.dp,
+                                top = 6.dp,
+                                bottom = bottomPadding,
+                            ),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(16.dp),
+                        ) {
+                            items(
+                                items = filteredAlbums,
+                                key = { it.albumKey },
+                            ) { album ->
+                                AlbumGridCard(
+                                    album = album,
+                                    onClick = { onAlbumClick(album.albumKey) },
+                                )
+                            }
+                        }
+                    }
+                }
+
+                LibrarySection.ARTISTS -> {
+                    val listState = rememberLazyListState()
+                    if (filteredArtists.isEmpty()) {
+                        EmptySectionMessage(
+                            message = if (query.isNotBlank()) "No matching artists found." else "No artists found.",
+                        )
+                    } else {
+                        LazyColumn(
+                            state = listState,
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(
+                                start = 20.dp,
+                                end = 20.dp,
+                                top = 6.dp,
+                                bottom = bottomPadding,
+                            ),
+                        ) {
+                            items(
+                                items = filteredArtists,
+                                key = { it.name },
+                            ) { artist ->
+                                ArtistListRow(
+                                    artist = artist,
+                                    onClick = { onArtistClick(artist.name) },
+                                )
+                                Spacer(modifier = Modifier.height(8.dp))
+                            }
+                        }
+
+                        FastScrollbar(
+                            listState = listState,
+                            itemCount = filteredArtists.size,
+                            headerItemCount = 0,
+                            labelForIndex = { idx ->
+                                filteredArtists.getOrNull(idx)?.let {
+                                    LibraryGrouping.sectionLetter(it.name)
+                                } ?: ""
+                            },
+                            modifier = Modifier
+                                .align(Alignment.CenterEnd)
+                                .padding(bottom = bottomPadding),
+                        )
+                    }
+                }
+
+                LibrarySection.FOLDERS -> {
+                    val folderQueueIds = remember(filteredFolderTracks) {
+                        filteredFolderTracks.map { it.id }
+                    }
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(
+                            start = 20.dp,
+                            end = 20.dp,
+                            top = 6.dp,
+                            bottom = bottomPadding,
+                        ),
+                    ) {
+                        if (currentFolderPath.isNotEmpty() && query.isEmpty()) {
+                            item(key = "folder_parent") {
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                    onClick = {
+                                        currentFolderPath = currentFolderPath.substringBeforeLast('/', "")
+                                    },
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Rounded.DriveFileMove,
+                                            contentDescription = "Parent folder",
+                                            tint = MaterialTheme.colorScheme.primary,
+                                        )
+                                        Spacer(modifier = Modifier.width(12.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = "..",
+                                                style = MaterialTheme.typography.titleMedium,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                            )
+                                            Text(
+                                                text = currentFolderPath,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                    }
+                                }
+                                Spacer(modifier = Modifier.height(10.dp))
+                            }
+                        }
+
+                        if (filteredSubfolders.isEmpty() && filteredFolderTracks.isEmpty()) {
+                            item(key = "empty_folder") {
+                                EmptySectionMessage(
+                                    message = if (query.isNotBlank()) "No matching folders or tracks." else "This folder is empty.",
+                                )
+                            }
+                        } else {
+                            items(
+                                items = filteredSubfolders,
+                                key = { "folder_${it.path}" },
+                            ) { folder ->
+                                FolderRow(
+                                    folder = folder,
+                                    onClick = { currentFolderPath = folder.path },
+                                )
+                                Spacer(modifier = Modifier.height(8.dp))
+                            }
+
+                            items(
+                                items = filteredFolderTracks,
+                                key = { it.id },
+                            ) { track ->
+                                TrackListRow(
+                                    track = track,
+                                    isCurrentTrack = track.id == uiState.playback.currentTrack?.id,
+                                    onClick = { onFolderTrackClick(folderQueueIds, track.id) },
+                                    onLongClick = { onTrackLongClick(track.id) },
+                                )
+                                Spacer(modifier = Modifier.height(8.dp))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EmptySectionMessage(
+    message: String,
+    modifier: Modifier = Modifier,
+) {
+    Text(
+        text = message,
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = modifier.padding(horizontal = 20.dp, vertical = 24.dp),
+    )
+}
+
+@Composable
+private fun AlbumGridCard(
+    album: UiAlbum,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .clickable(onClick = onClick)
+            .padding(bottom = 4.dp),
+    ) {
+        TrackArtwork(
+            palette = album.artworkPalette,
+            artworkModel = album.artworkModel,
+            contentDescription = "${album.title} cover",
+            cornerRadius = 20.dp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(1f),
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(
+            text = album.title,
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            text = album.artist,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun ArtistListRow(
+    artist: UiArtist,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val albumLabel = if (artist.albumCount == 1) "1 album" else "${artist.albumCount} albums"
+    val songLabel = if (artist.trackIds.size == 1) "1 song" else "${artist.trackIds.size} songs"
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 6.dp, horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        TrackArtwork(
+            palette = artist.artworkPalette,
+            artworkModel = artist.artworkModel,
+            contentDescription = "${artist.name} artwork",
+            cornerRadius = 25.dp,
+            modifier = Modifier.size(50.dp),
+        )
+        Spacer(modifier = Modifier.width(14.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = artist.name,
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = "$albumLabel · $songLabel",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun FolderRow(
+    folder: UiFolder,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val subtitle = buildString {
+        if (folder.subfolderCount > 0) {
+            append(if (folder.subfolderCount == 1) "1 folder" else "${folder.subfolderCount} folders")
+            append(" · ")
+        }
+        append(if (folder.trackCount == 1) "1 song" else "${folder.trackCount} songs")
+    }
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 6.dp, horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f),
+            modifier = Modifier.size(50.dp),
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = Icons.Rounded.Folder,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                    modifier = Modifier.size(24.dp),
                 )
             }
-        } else {
-            items(
-                items = filteredTracks,
-                key = { it.id },
-            ) { track ->
-                TrackListRow(
-                    track = track,
-                    isCurrentTrack = track.id == uiState.playback.currentTrack?.id,
-                    onClick = { onTrackClick(track.id) },
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-            }
+        }
+        Spacer(modifier = Modifier.width(14.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = folder.name,
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }

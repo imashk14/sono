@@ -26,6 +26,11 @@ data class ScannedPlaylistFile(
     val fileSize: Long,
 )
 
+data class RootPlaylistScanResult(
+    val rootPlaylists: List<ScannedPlaylistFile>,
+    val conflictFiles: List<String>,
+)
+
 data class SafScanResult(
     val audioFiles: List<ScannedAudioFile>,
     val rootPlaylists: List<ScannedPlaylistFile>,
@@ -37,6 +42,79 @@ data class SafScanResult(
 class SafTreeScanner @Inject constructor(
     @param:ApplicationContext private val context: Context,
 ) {
+    fun scanRootPlaylists(treeUri: Uri): RootPlaylistScanResult {
+        val rootDocId = DocumentsContract.getTreeDocumentId(treeUri)
+        val rootPlaylists = ArrayList<ScannedPlaylistFile>()
+        val conflictFiles = ArrayList<String>()
+
+        val projection = arrayOf(
+            DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+            DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+            DocumentsContract.Document.COLUMN_MIME_TYPE,
+            DocumentsContract.Document.COLUMN_LAST_MODIFIED,
+            DocumentsContract.Document.COLUMN_SIZE,
+        )
+
+        val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, rootDocId)
+        context.contentResolver.query(childrenUri, projection, null, null, null)?.use { cursor ->
+            val idIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+            val nameIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+            val mimeIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE)
+            val modifiedIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_LAST_MODIFIED)
+            val sizeIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_SIZE)
+
+            if (idIdx < 0 || nameIdx < 0 || mimeIdx < 0) return@use
+
+            while (cursor.moveToNext()) {
+                val docId = cursor.getString(idIdx) ?: continue
+                val rawName = cursor.getString(nameIdx) ?: continue
+                val mimeType = cursor.getString(mimeIdx) ?: ""
+
+                if (mimeType == DocumentsContract.Document.MIME_TYPE_DIR ||
+                    SafPathUtils.isIgnoredSyncthingOrHidden(rawName)
+                ) {
+                    continue
+                }
+
+                val normalizedName = SafPathUtils.normalizeNfc(rawName)
+                val lastModified = if (modifiedIdx >= 0 && !cursor.isNull(modifiedIdx)) {
+                    cursor.getLong(modifiedIdx)
+                } else {
+                    0L
+                }
+                val fileSize = if (sizeIdx >= 0 && !cursor.isNull(sizeIdx)) {
+                    cursor.getLong(sizeIdx)
+                } else {
+                    0L
+                }
+                val documentUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId).toString()
+
+                when {
+                    SafPathUtils.isSyncConflictPlaylist(normalizedName) -> {
+                        conflictFiles.add(normalizedName)
+                    }
+
+                    SafPathUtils.isPlaylistFile(normalizedName) -> {
+                        rootPlaylists.add(
+                            ScannedPlaylistFile(
+                                relativePath = normalizedName,
+                                documentUri = documentUri,
+                                displayName = normalizedName,
+                                lastModified = lastModified,
+                                fileSize = fileSize,
+                            ),
+                        )
+                    }
+                }
+            }
+        }
+
+        return RootPlaylistScanResult(
+            rootPlaylists = rootPlaylists,
+            conflictFiles = conflictFiles,
+        )
+    }
+
     fun scan(treeUri: Uri): SafScanResult {
         val rootDocId = DocumentsContract.getTreeDocumentId(treeUri)
         val audioFiles = ArrayList<ScannedAudioFile>(512)

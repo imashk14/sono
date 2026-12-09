@@ -2,7 +2,16 @@ package dev.imashk.sono.core.ui.model
 
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
+import dev.imashk.sono.core.data.preferences.SongSortOrder
+import dev.imashk.sono.core.data.preferences.ThemePreferences
 import dev.imashk.sono.core.model.LibraryScanState
+
+enum class LibrarySection(val label: String) {
+    SONGS("Songs"),
+    ALBUMS("Albums"),
+    ARTISTS("Artists"),
+    FOLDERS("Folders"),
+}
 
 @Immutable
 data class OrbitalArtworkPalette(
@@ -89,6 +98,47 @@ data class UiTrack(
     val durationMs: Long,
     val artworkPalette: OrbitalArtworkPalette,
     val artworkModel: Any? = null,
+    val folderPath: String = "",
+    val trackNumber: Int = 0,
+    val discNumber: Int = 1,
+    val releaseYear: Int = 0,
+)
+
+@Immutable
+data class UiAlbum(
+    val albumKey: String,
+    val title: String,
+    val artist: String,
+    val releaseYear: Int,
+    val trackIds: List<Long>,
+    val artworkPalette: OrbitalArtworkPalette,
+    val artworkModel: Any? = null,
+)
+
+@Immutable
+data class UiArtist(
+    val name: String,
+    val albumCount: Int,
+    val trackIds: List<Long>,
+    val artworkPalette: OrbitalArtworkPalette,
+    val artworkModel: Any? = null,
+)
+
+@Immutable
+data class UiFolder(
+    val path: String,
+    val name: String,
+    val trackCount: Int,
+    val subfolderCount: Int,
+)
+
+@Immutable
+data class UiPlaylistEntry(
+    val entryId: Long,
+    val position: Int,
+    val title: String,
+    val relativePath: String,
+    val track: UiTrack?,
 )
 
 @Immutable
@@ -96,7 +146,9 @@ data class UiPlaylist(
     val id: Long,
     val name: String,
     val trackIds: List<Long>,
-    val artworkUri: String? = null,
+    val entries: List<UiPlaylistEntry> = emptyList(),
+    val unresolvedCount: Int = 0,
+    val artworkModel: Any? = null,
 )
 
 @Immutable
@@ -104,6 +156,10 @@ data class PlaybackUiState(
     val currentTrack: UiTrack? = null,
     val positionMs: Long = 0L,
     val isPlaying: Boolean = false,
+    val queueTrackIds: List<Long> = emptyList(),
+    val currentQueueIndex: Int = 0,
+    val shuffleEnabled: Boolean = false,
+    val repeatMode: Int = 0,
 ) {
     val progress: Float
         get() {
@@ -121,12 +177,17 @@ data class SonoUiState(
     val isPreferencesLoaded: Boolean = false,
     val musicTreeUri: String? = null,
     val tracks: List<UiTrack> = emptyList(),
+    val albums: List<UiAlbum> = emptyList(),
+    val artists: List<UiArtist> = emptyList(),
     val recentTrackIds: List<Long> = emptyList(),
     val playlists: List<UiPlaylist> = emptyList(),
     val playback: PlaybackUiState = PlaybackUiState(),
     val favoriteTrackIds: Set<Long> = emptySet(),
     val searchQuery: String = "",
+    val songSortOrder: SongSortOrder = SongSortOrder.TITLE_ASC,
+    val themePreferences: ThemePreferences = ThemePreferences(),
     val scanState: LibraryScanState = LibraryScanState(),
+    val statusMessage: String? = null,
 ) {
     val hasMusicFolder: Boolean
         get() = !musicTreeUri.isNullOrBlank()
@@ -142,9 +203,16 @@ data class SonoUiState(
     val isCurrentTrackFavorite: Boolean
         get() = playback.currentTrack?.id in favoriteTrackIds
 
-    fun tracksForPlaylist(playlistId: Long): List<UiTrack> {
-        val playlist = playlists.find { it.id == playlistId } ?: return emptyList()
-        return playlist.trackIds.mapNotNull { id -> tracks.find { it.id == id } }
+    fun tracksForAlbum(albumKey: String): List<UiTrack> {
+        val album = albums.find { it.albumKey == albumKey } ?: return emptyList()
+        val byId = tracks.associateBy { it.id }
+        return album.trackIds.mapNotNull { byId[it] }
+    }
+
+    fun tracksForArtist(artistName: String): List<UiTrack> {
+        val artist = artists.find { it.name == artistName } ?: return emptyList()
+        val byId = tracks.associateBy { it.id }
+        return artist.trackIds.mapNotNull { byId[it] }
     }
 }
 
@@ -164,6 +232,9 @@ object SonoSampleData {
             album = "Orbital",
             durationMs = 222_000L, // 3:42
             artworkPalette = SonoArtworkPalettes.MidnightSignal,
+            folderPath = "Electronic",
+            trackNumber = 1,
+            releaseYear = 2025,
         ),
         UiTrack(
             id = 2L,
@@ -172,6 +243,9 @@ object SonoSampleData {
             album = "Orbital",
             durationMs = 198_000L, // 3:18
             artworkPalette = SonoArtworkPalettes.SoftStatic,
+            folderPath = "Electronic",
+            trackNumber = 2,
+            releaseYear = 2025,
         ),
         UiTrack(
             id = 3L,
@@ -180,6 +254,9 @@ object SonoSampleData {
             album = "Harbor",
             durationMs = 248_000L, // 4:08
             artworkPalette = SonoArtworkPalettes.LowTide,
+            folderPath = "Ambient",
+            trackNumber = 1,
+            releaseYear = 2024,
         ),
         UiTrack(
             id = 4L,
@@ -188,6 +265,9 @@ object SonoSampleData {
             album = "Afterglow",
             durationMs = 216_000L, // 3:36
             artworkPalette = SonoArtworkPalettes.PassingLights,
+            folderPath = "Electronic",
+            trackNumber = 1,
+            releaseYear = 2023,
         ),
         UiTrack(
             id = 5L,
@@ -196,30 +276,93 @@ object SonoSampleData {
             album = "Nocturne",
             durationMs = 252_000L, // 4:12
             artworkPalette = SonoArtworkPalettes.NightBloom,
+            folderPath = "Nocturne",
+            trackNumber = 1,
+            releaseYear = 2025,
+        ),
+    )
+
+    val albums: List<UiAlbum> = listOf(
+        UiAlbum(
+            albumKey = "orbital::nova lines",
+            title = "Orbital",
+            artist = "Nova Lines",
+            releaseYear = 2025,
+            trackIds = listOf(1L, 2L),
+            artworkPalette = SonoArtworkPalettes.MidnightSignal,
+        ),
+        UiAlbum(
+            albumKey = "harbor::marin vale",
+            title = "Harbor",
+            artist = "Marin Vale",
+            releaseYear = 2024,
+            trackIds = listOf(3L),
+            artworkPalette = SonoArtworkPalettes.LowTide,
+        ),
+    )
+
+    val artists: List<UiArtist> = listOf(
+        UiArtist(
+            name = "Nova Lines",
+            albumCount = 1,
+            trackIds = listOf(1L, 2L),
+            artworkPalette = SonoArtworkPalettes.MidnightSignal,
+        ),
+        UiArtist(
+            name = "Marin Vale",
+            albumCount = 1,
+            trackIds = listOf(3L),
+            artworkPalette = SonoArtworkPalettes.LowTide,
         ),
     )
 
     val recentTrackIds: List<Long> = listOf(2L, 3L, 4L, 5L)
 
+    private fun samplePlaylist(
+        id: Long,
+        name: String,
+        trackIds: List<Long>,
+    ): UiPlaylist {
+        val entries = trackIds.mapIndexedNotNull { index, trackId ->
+            val track = tracks.find { it.id == trackId } ?: return@mapIndexedNotNull null
+            UiPlaylistEntry(
+                entryId = id * 100L + index,
+                position = index,
+                title = track.title,
+                relativePath = "${track.artist} - ${track.title}.flac",
+                track = track,
+            )
+        }
+        return UiPlaylist(
+            id = id,
+            name = name,
+            trackIds = trackIds,
+            entries = entries,
+        )
+    }
+
     val playlists: List<UiPlaylist> = listOf(
-        UiPlaylist(id = 1L, name = "Late Night", trackIds = listOf(1L, 2L, 5L)),
-        UiPlaylist(id = 2L, name = "Deep Focus", trackIds = listOf(2L, 3L, 4L)),
-        UiPlaylist(id = 3L, name = "Coastal Drive", trackIds = listOf(3L, 4L, 1L)),
-        UiPlaylist(id = 4L, name = "After Hours", trackIds = listOf(5L, 1L, 4L)),
-        UiPlaylist(id = 5L, name = "Ambient Flow", trackIds = listOf(2L, 5L, 3L)),
-        UiPlaylist(id = 6L, name = "Favorites", trackIds = listOf(1L, 3L, 5L)),
+        samplePlaylist(id = 1L, name = "Late Night", trackIds = listOf(1L, 2L, 5L)),
+        samplePlaylist(id = 2L, name = "Deep Focus", trackIds = listOf(2L, 3L, 4L)),
+        samplePlaylist(id = 3L, name = "Coastal Drive", trackIds = listOf(3L, 4L, 1L)),
+        samplePlaylist(id = 4L, name = "After Hours", trackIds = listOf(5L, 1L, 4L)),
+        samplePlaylist(id = 5L, name = "Ambient Flow", trackIds = listOf(2L, 5L, 3L)),
+        samplePlaylist(id = 6L, name = "Favorites", trackIds = listOf(1L, 3L, 5L)),
     )
 
     val initialState: SonoUiState = SonoUiState(
         isPreferencesLoaded = true,
         musicTreeUri = "content://sample/music",
         tracks = tracks,
+        albums = albums,
+        artists = artists,
         recentTrackIds = recentTrackIds,
         playlists = playlists,
         playback = PlaybackUiState(
             currentTrack = tracks.first(),
             positionMs = 84_000L, // 1:24
             isPlaying = false,
+            queueTrackIds = tracks.map { it.id },
         ),
     )
 }

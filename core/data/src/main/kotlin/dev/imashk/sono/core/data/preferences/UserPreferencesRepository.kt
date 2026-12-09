@@ -19,6 +19,26 @@ private val Context.userPreferencesDataStore: DataStore<Preferences> by preferen
     name = "sono_preferences",
 )
 
+enum class AppThemeMode {
+    SYSTEM,
+    LIGHT,
+    DARK,
+}
+
+enum class SongSortOrder(val label: String) {
+    TITLE_ASC("Title (A–Z)"),
+    ARTIST_ASC("Artist (A–Z)"),
+    ALBUM_ASC("Album (A–Z)"),
+    YEAR_DESC("Year (Newest)"),
+    RECENTLY_MODIFIED("Recently Modified"),
+}
+
+data class ThemePreferences(
+    val themeMode: AppThemeMode = AppThemeMode.SYSTEM,
+    val dynamicColor: Boolean = true,
+    val amoledBlack: Boolean = false,
+)
+
 data class PersistedPlaybackState(
     val queueTrackIds: List<Long> = emptyList(),
     val currentTrackId: Long? = null,
@@ -50,6 +70,10 @@ class UserPreferencesRepository @Inject constructor(
         val SHUFFLE_ENABLED = booleanPreferencesKey("shuffle_enabled")
         val REPEAT_MODE = intPreferencesKey("repeat_mode")
         val RECENT_TRACK_IDS = stringPreferencesKey("recent_track_ids")
+        val THEME_MODE = stringPreferencesKey("theme_mode")
+        val DYNAMIC_COLOR = booleanPreferencesKey("dynamic_color")
+        val AMOLED_BLACK = booleanPreferencesKey("amoled_black")
+        val SONG_SORT_ORDER = stringPreferencesKey("song_sort_order")
     }
 
     val musicTreeUri: Flow<String?> = context.userPreferencesDataStore.data.map { prefs ->
@@ -72,6 +96,23 @@ class UserPreferencesRepository @Inject constructor(
             shuffleEnabled = prefs[Keys.SHUFFLE_ENABLED] ?: false,
             repeatMode = prefs[Keys.REPEAT_MODE] ?: 0,
         )
+    }
+
+    val themePreferences: Flow<ThemePreferences> = context.userPreferencesDataStore.data.map { prefs ->
+        val mode = prefs[Keys.THEME_MODE]?.let { raw ->
+            AppThemeMode.entries.find { it.name == raw }
+        } ?: AppThemeMode.SYSTEM
+        ThemePreferences(
+            themeMode = mode,
+            dynamicColor = prefs[Keys.DYNAMIC_COLOR] ?: true,
+            amoledBlack = prefs[Keys.AMOLED_BLACK] ?: false,
+        )
+    }
+
+    val songSortOrder: Flow<SongSortOrder> = context.userPreferencesDataStore.data.map { prefs ->
+        prefs[Keys.SONG_SORT_ORDER]?.let { raw ->
+            SongSortOrder.entries.find { it.name == raw }
+        } ?: SongSortOrder.TITLE_ASC
     }
 
     suspend fun setMusicTreeUri(uri: String?) {
@@ -116,6 +157,30 @@ class UserPreferencesRepository @Inject constructor(
             prefs[Keys.PLAYBACK_POSITION_MS] = state.positionMs.coerceAtLeast(0L)
             prefs[Keys.SHUFFLE_ENABLED] = state.shuffleEnabled
             prefs[Keys.REPEAT_MODE] = state.repeatMode
+        }
+    }
+
+    suspend fun setThemeMode(mode: AppThemeMode) {
+        context.userPreferencesDataStore.edit { prefs ->
+            prefs[Keys.THEME_MODE] = mode.name
+        }
+    }
+
+    suspend fun setDynamicColor(enabled: Boolean) {
+        context.userPreferencesDataStore.edit { prefs ->
+            prefs[Keys.DYNAMIC_COLOR] = enabled
+        }
+    }
+
+    suspend fun setAmoledBlack(enabled: Boolean) {
+        context.userPreferencesDataStore.edit { prefs ->
+            prefs[Keys.AMOLED_BLACK] = enabled
+        }
+    }
+
+    suspend fun setSongSortOrder(order: SongSortOrder) {
+        context.userPreferencesDataStore.edit { prefs ->
+            prefs[Keys.SONG_SORT_ORDER] = order.name
         }
     }
 }

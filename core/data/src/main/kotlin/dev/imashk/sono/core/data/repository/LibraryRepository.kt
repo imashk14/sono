@@ -2,6 +2,7 @@ package dev.imashk.sono.core.data.repository
 
 import androidx.core.net.toUri
 import dev.imashk.sono.core.data.metadata.TagLibMetadataReader
+import dev.imashk.sono.core.data.playlist.M3uSyncEngine
 import dev.imashk.sono.core.data.preferences.UserPreferencesRepository
 import dev.imashk.sono.core.data.saf.SafTreeScanner
 import dev.imashk.sono.core.data.saf.ScannedAudioFile
@@ -10,6 +11,7 @@ import dev.imashk.sono.core.database.dao.TrackUpsertPayload
 import dev.imashk.sono.core.database.dao.TrackWithRelations
 import dev.imashk.sono.core.model.LibraryScanState
 import dev.imashk.sono.core.model.Playlist
+import dev.imashk.sono.core.model.PlaylistEntry
 import dev.imashk.sono.core.model.Track
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -19,6 +21,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
@@ -37,6 +40,7 @@ class LibraryRepository @Inject constructor(
     private val safTreeScanner: SafTreeScanner,
     private val tagLibMetadataReader: TagLibMetadataReader,
     private val userPreferencesRepository: UserPreferencesRepository,
+    private val m3uSyncEngine: M3uSyncEngine,
 ) {
     private val syncMutex = Mutex()
 
@@ -46,23 +50,91 @@ class LibraryRepository @Inject constructor(
     private val _folderArtUris = MutableStateFlow<Map<String, String>>(emptyMap())
     val folderArtUris: StateFlow<Map<String, String>> = _folderArtUris.asStateFlow()
 
+    val conflictFiles: StateFlow<List<String>> = m3uSyncEngine.conflictFiles
+
     val tracks: Flow<List<Track>> = libraryDao.observeAllTracksWithRelations().map { rows ->
         rows.map { it.toDomainTrack() }
     }
 
-    val playlists: Flow<List<Playlist>> = libraryDao.observeAllPlaylists().map { rows ->
-        rows.map { entity ->
+    val playlists: Flow<List<Playlist>> = combine(
+        libraryDao.observeAllPlaylistsWithEntries(),
+        tracks,
+    ) { playlistRows, domainTracks ->
+        val tracksById = domainTracks.associateBy { it.id }
+        playlistRows.map { row ->
+            val orderedEntries = row.entries
+                .sortedBy { it.position }
+                .map { entry ->
+                    PlaylistEntry(
+                        id = entry.id,
+                        playlistId = entry.playlistId,
+                        position = entry.position,
+                        rawRelativePath = entry.rawRelativePath,
+                        normalizedPath = entry.normalizedPath,
+                        track = entry.trackId?.let { tracksById[it] },
+                        extinfDurationSec = entry.extinfDurationSec,
+                        extinfTitle = entry.extinfTitle,
+                    )
+                }
+            val resolvedTrackIds = orderedEntries.mapNotNull { it.track?.id }
+            val unresolvedCount = orderedEntries.count { it.track == null }
+
             Playlist(
-                id = entity.id,
-                relativePath = entity.relativePath,
-                documentUri = entity.documentUri,
-                name = entity.name,
-                trackCount = 0,
-                unresolvedCount = 0,
-                lastModified = entity.lastModified,
+                id = row.playlist.id,
+                relativePath = row.playlist.relativePath,
+                documentUri = row.playlist.documentUri,
+                name = row.playlist.name,
+                trackIds = resolvedTrackIds,
+                entries = orderedEntries,
+                trackCount = resolvedTrackIds.size,
+                unresolvedCount = unresolvedCount,
+                lastModified = row.playlist.lastModified,
             )
         }
     }
+
+    suspend fun syncPlaylistsNow() {
+        val conflicts = runCatching { m3uSyncEngine.syncPlaylistsFromRoot() }.getOrNull() ?: return
+        _scanState.update { it.copy(conflictFiles = conflicts) }
+    }
+
+    suspend fun createPlaylist(
+        name: String,
+        initialTracks: List<Track> = emptyList(),
+    ): Result<Long> = m3uSyncEngine.createPlaylist(name = name, initialTracks = initialTracks)
+
+    suspend fun addTracksToPlaylist(
+        playlistId: Long,
+        tracks: List<Track>,
+    ): Result<Unit> = m3uSyncEngine.addTracksToPlaylist(playlistId = playlistId, tracks = tracks)
+
+    suspend fun removePlaylistEntry(
+        playlistId: Long,
+        entryId: Long,
+        position: Int = -1,
+    ): Result<Unit> = m3uSyncEngine.removeEntryFromPlaylist(
+        playlistId = playlistId,
+        entryId = entryId,
+        position = position,
+    )
+
+    suspend fun movePlaylistEntry(
+        playlistId: Long,
+        fromPosition: Int,
+        toPosition: Int,
+    ): Result<Unit> = m3uSyncEngine.movePlaylistEntry(
+        playlistId = playlistId,
+        fromPosition = fromPosition,
+        toPosition = toPosition,
+    )
+
+    suspend fun renamePlaylist(
+        playlistId: Long,
+        newName: String,
+    ): Result<Unit> = m3uSyncEngine.renamePlaylist(playlistId = playlistId, newName = newName)
+
+    suspend fun deletePlaylist(playlistId: Long): Result<Unit> =
+        m3uSyncEngine.deletePlaylist(playlistId = playlistId)
 
     suspend fun syncLibrary(forceFullRescan: Boolean = false) {
         syncMutex.withLock {
@@ -152,7 +224,8 @@ class LibraryRepository @Inject constructor(
                     }
                 }
 
-                if (upserts.isNotEmpty() || uriUpdates.isNotEmpty() || deleteIds.isNotEmpty()) {
+                val tracksChanged = upserts.isNotEmpty() || uriUpdates.isNotEmpty() || deleteIds.isNotEmpty()
+                if (tracksChanged) {
                     withContext(Dispatchers.IO) {
                         libraryDao.applyTrackSync(
                             upserts = upserts,
@@ -160,7 +233,14 @@ class LibraryRepository @Inject constructor(
                             deleteIds = deleteIds,
                         )
                     }
+                    m3uSyncEngine.relinkAllEntries()
                 }
+
+                val syncedConflicts = m3uSyncEngine.syncPlaylistsFromRoot(
+                    scannedPlaylists = scanResult.rootPlaylists,
+                    conflictFiles = scanResult.conflictFiles,
+                    forceReparse = forceFullRescan,
+                )
 
                 val completedAt = System.currentTimeMillis()
                 userPreferencesRepository.setLastScanTimestampMs(completedAt)
@@ -171,7 +251,7 @@ class LibraryRepository @Inject constructor(
                         scannedCount = totalToParse,
                         totalCount = totalToParse,
                         lastScanTimestampMs = completedAt,
-                        conflictFiles = scanResult.conflictFiles,
+                        conflictFiles = syncedConflicts,
                         errorMessage = null,
                     )
                 }

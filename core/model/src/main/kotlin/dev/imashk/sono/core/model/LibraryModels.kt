@@ -42,6 +42,8 @@ data class Playlist(
     val relativePath: String,
     val documentUri: String,
     val name: String,
+    val trackIds: List<Long> = emptyList(),
+    val entries: List<PlaylistEntry> = emptyList(),
     val trackCount: Int,
     val unresolvedCount: Int,
     val lastModified: Long,
