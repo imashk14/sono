@@ -1,0 +1,64 @@
+# Built application files
+*.apk
+*.aab
+*.ap_
+*.dex
+
+# Files for the ART/Dalvik VM
+*.class
+
+# Generated & build directories (root and all submodules)
+build/
+.gradle/
+.kotlin/
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Local configuration
+local.properties
+gradle-app.setting
+
+# Signing & secrets
+*.jks
+*.keystore
+keystore.properties
+signing.properties
+.env
+.env.*
+
+# Android Studio / IntelliJ IDEA
+*.iml
+*.ipr
+*.iws
+/.idea/caches/
+/.idea/libraries/
+/.idea/modules.xml
+/.idea/workspace.xml
+/.idea/navEditor.xml
+/.idea/assetWizardSettings.xml
+/.idea/deploymentTargetSelector.xml
+/.idea/shelf/
+/.idea/tasks.xml
+/.idea/usage.statistics.xml
+/.idea/dictionaries/
+/.idea/httpRequests/
+/.idea/dataSources*
+/.idea/render.experimental.xml
+/.idea/.name
+
+# Profiling & crash logs
+*.hprof
+*.log
+hs_err_pid*.log
+replay_pid*.log
+
+# OS & editor files
+.DS_Store
+._*
+Thumbs.db
+Desktop.ini
+*~
+*.swp
+*.swo
+/.idea/

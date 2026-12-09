@@ -1,0 +1,59 @@
+package dev.imashk.sono.core.model
+
+data class Track(
+    val id: Long,
+    val relativePath: String,
+    val documentUri: String,
+    val folderPath: String,
+    val title: String,
+    val albumTitle: String,
+    val albumArtist: String?,
+    val albumKey: String,
+    val artistsDisplay: String,
+    val artists: List<String> = emptyList(),
+    val genres: List<String> = emptyList(),
+    val trackNumber: Int,
+    val discNumber: Int,
+    val releaseYear: Int,
+    val durationMs: Long,
+    val hasEmbeddedArt: Boolean,
+    val lastModified: Long,
+    val fileSize: Long,
+)
+
+data class Album(
+    val albumKey: String,
+    val title: String,
+    val albumArtist: String,
+    val releaseYear: Int,
+    val trackCount: Int,
+    val artworkTrackUri: String?,
+)
+
+data class Artist(
+    val id: Long,
+    val name: String,
+    val trackCount: Int,
+    val albumCount: Int,
+)
+
+data class Playlist(
+    val id: Long,
+    val relativePath: String,
+    val documentUri: String,
+    val name: String,
+    val trackCount: Int,
+    val unresolvedCount: Int,
+    val lastModified: Long,
+)
+
+data class PlaylistEntry(
+    val id: Long,
+    val playlistId: Long,
+    val position: Int,
+    val rawRelativePath: String,
+    val normalizedPath: String,
+    val track: Track?,
+    val extinfDurationSec: Int,
+    val extinfTitle: String?,
+)
