@@ -57,6 +57,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -146,7 +147,7 @@ private fun SonoRoute.toTopLevelTab(): SonoTopLevelTab? = when (this) {
     -> null
 }
 
-private class SonoNavigationState(
+internal class SonoNavigationState(
     startRoute: SonoRoute = SonoRoute.Home,
 ) {
     private val topLevelStacks: LinkedHashMap<SonoRoute, SnapshotStateList<SonoRoute>> =
@@ -173,19 +174,30 @@ private class SonoNavigationState(
         }
     }
 
-    fun selectTab(tab: SonoTopLevelTab) {
+    fun selectTab(
+        tab: SonoTopLevelTab,
+        popToRoot: Boolean = false,
+    ) {
         val targetRoute = tab.toRoute()
         topLevelStacks.values.forEach { stack ->
             stack.removeAll { it == SonoRoute.NowPlaying }
         }
         val existing = topLevelStacks.remove(targetRoute)
         if (existing != null) {
+            if (popToRoot) {
+                existing.clear()
+                existing.add(targetRoute)
+            }
             topLevelStacks[targetRoute] = existing
         } else {
             topLevelStacks[targetRoute] = mutableStateListOf(targetRoute)
         }
         currentTopLevelRoute = targetRoute
         updateBackStack()
+    }
+
+    fun openSongsForSearch() {
+        selectTab(SonoTopLevelTab.Songs, popToRoot = true)
     }
 
     fun navigate(route: SonoRoute) {
@@ -429,6 +441,12 @@ fun SonoAppContent(
     onSortOrderChange: (SongSortOrder) -> Unit = {},
 ) {
     val navState = remember { SonoNavigationState(SonoRoute.Home) }
+    var searchFocusRequestCounter by remember { mutableIntStateOf(0) }
+    var pendingSearchFocusRequestId by remember { mutableIntStateOf(0) }
+    val selectTab: (SonoTopLevelTab) -> Unit = { tab ->
+        pendingSearchFocusRequestId = 0
+        navState.selectTab(tab)
+    }
     var pendingTrackActionId by remember { mutableStateOf<Long?>(null) }
     var pendingPlaylistTrackId by remember { mutableStateOf<Long?>(null) }
     var createPlaylistInitialTrackId by remember { mutableStateOf<Long?>(null) }
@@ -467,7 +485,7 @@ fun SonoAppContent(
                 SonoNavigationDrawerContent(
                     selectedTab = navState.currentTab,
                     isPlaying = uiState.playback.isPlaying,
-                    onTabSelected = { tab -> navState.selectTab(tab) },
+                    onTabSelected = selectTab,
                     onNowPlayingClick = { navState.navigate(SonoRoute.NowPlaying) },
                 )
             }
@@ -485,7 +503,7 @@ fun SonoAppContent(
                 SonoNavigationRail(
                     selectedTab = navState.currentTab,
                     isPlaying = uiState.playback.isPlaying,
-                    onTabSelected = { tab -> navState.selectTab(tab) },
+                    onTabSelected = selectTab,
                     onNowPlayingClick = { navState.navigate(SonoRoute.NowPlaying) },
                 )
             }
@@ -561,7 +579,12 @@ fun SonoAppContent(
                         entry<SonoRoute.Home> {
                             HomeScreen(
                                 uiState = uiState,
-                                onSearchQueryChange = onSearchQueryChange,
+                                onSearchClick = {
+                                    searchFocusRequestCounter += 1
+                                    pendingSearchFocusRequestId = searchFocusRequestCounter
+                                    navState.openSongsForSearch()
+                                },
+                                onClearSearch = { onSearchQueryChange("") },
                                 onContinueCardClick = { navState.navigate(SonoRoute.NowPlaying) },
                                 onTogglePlayPause = onTogglePlayPause,
                                 onTrackClick = onTrackClick,
@@ -577,6 +600,12 @@ fun SonoAppContent(
                                 uiState = uiState,
                                 onSearchQueryChange = onSearchQueryChange,
                                 onTrackClick = onTrackClick,
+                                searchFocusRequestId = pendingSearchFocusRequestId,
+                                onSearchFocusRequestHandled = { handledId ->
+                                    if (pendingSearchFocusRequestId == handledId) {
+                                        pendingSearchFocusRequestId = 0
+                                    }
+                                },
                                 onTrackLongClick = { trackId -> pendingTrackActionId = trackId },
                                 onAlbumClick = { albumKey ->
                                     navState.navigate(SonoRoute.AlbumDetail(albumKey))
@@ -813,7 +842,7 @@ fun SonoAppContent(
                     SonoFloatingBottomBar(
                         selectedTab = navState.currentTab,
                         isPlaying = uiState.playback.isPlaying,
-                        onTabSelected = { tab -> navState.selectTab(tab) },
+                        onTabSelected = selectTab,
                         onNowPlayingClick = { navState.navigate(SonoRoute.NowPlaying) },
                     )
                 }

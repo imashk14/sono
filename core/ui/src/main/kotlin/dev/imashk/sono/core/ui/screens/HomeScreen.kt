@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -40,7 +39,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -52,7 +50,7 @@ import androidx.compose.ui.unit.dp
 import androidx.window.core.layout.WindowSizeClass
 import dev.imashk.sono.core.model.LibraryScanState
 import dev.imashk.sono.core.ui.components.SonoFloatingBottomBar
-import dev.imashk.sono.core.ui.components.SonoSearchBar
+import dev.imashk.sono.core.ui.components.SonoSearchBarButton
 import dev.imashk.sono.core.ui.components.SonoTopLevelTab
 import dev.imashk.sono.core.ui.components.TrackArtwork
 import dev.imashk.sono.core.ui.components.TrackListRow
@@ -68,7 +66,8 @@ import dev.imashk.sono.core.ui.theme.SonoTheme
 @Composable
 fun HomeScreen(
     uiState: SonoUiState,
-    onSearchQueryChange: (String) -> Unit,
+    onSearchClick: () -> Unit,
+    onClearSearch: () -> Unit,
     onContinueCardClick: () -> Unit,
     onTogglePlayPause: () -> Unit,
     onTrackClick: (Long) -> Unit,
@@ -86,24 +85,10 @@ fun HomeScreen(
     )
     val horizontalMargin = if (isMediumOrWider) SonoSpacing.xl else SonoSpacing.lg
 
-    val filteredTracks = remember(uiState.recentTracks, uiState.tracks, uiState.searchQuery) {
-        val query = uiState.searchQuery.trim()
-        if (query.isEmpty()) {
-            uiState.recentTracks
-        } else {
-            uiState.tracks.filter { track ->
-                track.title.contains(query, ignoreCase = true) ||
-                    track.artist.contains(query, ignoreCase = true) ||
-                    track.album.contains(query, ignoreCase = true)
-            }
-        }
-    }
-
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.surface)
-            .imePadding(),
+            .background(MaterialTheme.colorScheme.surface),
         contentAlignment = Alignment.TopCenter,
     ) {
         LazyColumn(
@@ -118,125 +103,103 @@ fun HomeScreen(
             ),
         ) {
             item(key = "search_bar") {
-                SonoSearchBar(
+                SonoSearchBarButton(
                     query = uiState.searchQuery,
-                    onQueryChange = onSearchQueryChange,
+                    onClick = onSearchClick,
+                    onClearClick = onClearSearch,
                 )
                 Spacer(modifier = Modifier.height(SonoSpacing.xl))
             }
 
-            if (uiState.searchQuery.isBlank()) {
-                item(key = "home_header") {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.Top,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Home",
-                                style = MaterialTheme.typography.headlineLarge,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.semantics { heading() },
-                            )
-                            Spacer(modifier = Modifier.height(SonoSpacing.xs))
-                            Text(
-                                text = "Pick up where you left off.",
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            IconButton(onClick = onRescanClick, enabled = !uiState.scanState.isScanning) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Refresh,
-                                    contentDescription = "Rescan library",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            IconButton(onClick = onChangeFolderClick) {
-                                Icon(
-                                    imageVector = Icons.Rounded.FolderOpen,
-                                    contentDescription = "Change music folder",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            IconButton(onClick = onOpenSettingsClick) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Tune,
-                                    contentDescription = "Appearance and settings",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        }
-                    }
-                    Spacer(modifier = Modifier.height(SonoSpacing.lg))
-                }
-
-                if (uiState.scanState.isScanning) {
-                    item(key = "scan_banner") {
-                        ScanStatusBanner(scanState = uiState.scanState)
-                        Spacer(modifier = Modifier.height(SonoSpacing.lg))
-                    }
-                }
-
-                val currentTrack = uiState.playback.currentTrack
-                if (currentTrack != null) {
-                    item(key = "continue_listening") {
-                        ContinueListeningCard(
-                            track = currentTrack,
-                            playback = uiState.playback,
-                            onCardClick = onContinueCardClick,
-                            onResumeClick = onTogglePlayPause,
-                        )
-                        Spacer(modifier = Modifier.height(SonoSpacing.xl))
-                    }
-                } else if (!uiState.scanState.isScanning) {
-                    item(key = "empty_library_card") {
-                        EmptyLibraryCard(
-                            errorMessage = uiState.scanState.errorMessage,
-                            onRescanClick = onRescanClick,
-                            onChangeFolderClick = onChangeFolderClick,
-                        )
-                        Spacer(modifier = Modifier.height(SonoSpacing.xl))
-                    }
-                }
-
-                if (filteredTracks.isNotEmpty()) {
-                    item(key = "recently_played_header") {
+            item(key = "home_header") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Recently played",
-                            style = MaterialTheme.typography.titleLarge,
+                            text = "Home",
+                            style = MaterialTheme.typography.headlineLarge,
                             color = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.semantics { heading() },
                         )
-                        Spacer(modifier = Modifier.height(SonoSpacing.md))
+                        Spacer(modifier = Modifier.height(SonoSpacing.xs))
+                        Text(
+                            text = "Pick up where you left off.",
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = onRescanClick, enabled = !uiState.scanState.isScanning) {
+                            Icon(
+                                imageVector = Icons.Rounded.Refresh,
+                                contentDescription = "Rescan library",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        IconButton(onClick = onChangeFolderClick) {
+                            Icon(
+                                imageVector = Icons.Rounded.FolderOpen,
+                                contentDescription = "Change music folder",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        IconButton(onClick = onOpenSettingsClick) {
+                            Icon(
+                                imageVector = Icons.Rounded.Tune,
+                                contentDescription = "Appearance and settings",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                 }
-            } else {
-                item(key = "search_results_header") {
+                Spacer(modifier = Modifier.height(SonoSpacing.lg))
+            }
+
+            if (uiState.scanState.isScanning) {
+                item(key = "scan_banner") {
+                    ScanStatusBanner(scanState = uiState.scanState)
+                    Spacer(modifier = Modifier.height(SonoSpacing.lg))
+                }
+            }
+
+            val currentTrack = uiState.playback.currentTrack
+            if (currentTrack != null) {
+                item(key = "continue_listening") {
+                    ContinueListeningCard(
+                        track = currentTrack,
+                        playback = uiState.playback,
+                        onCardClick = onContinueCardClick,
+                        onResumeClick = onTogglePlayPause,
+                    )
+                    Spacer(modifier = Modifier.height(SonoSpacing.xl))
+                }
+            } else if (!uiState.scanState.isScanning) {
+                item(key = "empty_library_card") {
+                    EmptyLibraryCard(
+                        errorMessage = uiState.scanState.errorMessage,
+                        onRescanClick = onRescanClick,
+                        onChangeFolderClick = onChangeFolderClick,
+                    )
+                    Spacer(modifier = Modifier.height(SonoSpacing.xl))
+                }
+            }
+
+            if (uiState.recentTracks.isNotEmpty()) {
+                item(key = "recently_played_header") {
                     Text(
-                        text = "Results",
+                        text = "Recently played",
                         style = MaterialTheme.typography.titleLarge,
                         color = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.semantics { heading() },
                     )
                     Spacer(modifier = Modifier.height(SonoSpacing.md))
                 }
-            }
 
-            if (filteredTracks.isEmpty() && uiState.searchQuery.isNotBlank()) {
-                item(key = "empty_recent") {
-                    Text(
-                        text = "No matching tracks found.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(vertical = SonoSpacing.xl),
-                    )
-                }
-            } else {
                 items(
-                    items = filteredTracks,
+                    items = uiState.recentTracks,
                     key = { it.id },
                 ) { track ->
                     TrackListRow(
@@ -475,7 +438,8 @@ private fun HomeScreenPreview() {
         Box(modifier = Modifier.fillMaxSize()) {
             HomeScreen(
                 uiState = SonoSampleData.initialState,
-                onSearchQueryChange = {},
+                onSearchClick = {},
+                onClearSearch = {},
                 onContinueCardClick = {},
                 onTogglePlayPause = {},
                 onTrackClick = {},

@@ -47,14 +47,18 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -83,6 +87,8 @@ fun SongsScreen(
     onSearchQueryChange: (String) -> Unit,
     onTrackClick: (Long) -> Unit,
     modifier: Modifier = Modifier,
+    searchFocusRequestId: Int = 0,
+    onSearchFocusRequestHandled: (Int) -> Unit = {},
     onTrackLongClick: (Long) -> Unit = {},
     onAlbumClick: (String) -> Unit = {},
     onArtistClick: (String) -> Unit = {},
@@ -100,6 +106,18 @@ fun SongsScreen(
     var selectedSection by rememberSaveable { mutableStateOf(LibrarySection.SONGS) }
     var currentFolderPath by rememberSaveable { mutableStateOf("") }
     var showSortMenu by remember { mutableStateOf(false) }
+
+    val searchFocusRequester = remember { FocusRequester() }
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val currentOnSearchFocusRequestHandled by rememberUpdatedState(onSearchFocusRequestHandled)
+
+    LaunchedEffect(searchFocusRequestId) {
+        if (searchFocusRequestId > 0) {
+            searchFocusRequester.requestFocus()
+            keyboardController?.show()
+            currentOnSearchFocusRequestHandled(searchFocusRequestId)
+        }
+    }
 
     BackHandler(
         enabled = selectedSection == LibrarySection.FOLDERS && currentFolderPath.isNotEmpty(),
@@ -185,6 +203,7 @@ fun SongsScreen(
             SonoSearchBar(
                 query = uiState.searchQuery,
                 onQueryChange = onSearchQueryChange,
+                focusRequester = searchFocusRequester,
                 modifier = Modifier.padding(horizontal = horizontalMargin),
             )
 
