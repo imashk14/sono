@@ -1,0 +1,49 @@
+package dev.imashk.sono.core.data.saf
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.text.Normalizer
+
+class SafPathUtilsTest {
+
+    @Test
+    fun `ignores syncthing temp and hidden files`() {
+        assertTrue(SafPathUtils.isIgnoredSyncthingOrHidden(".stfolder"))
+        assertTrue(SafPathUtils.isIgnoredSyncthingOrHidden(".stignore"))
+        assertTrue(SafPathUtils.isIgnoredSyncthingOrHidden(".syncthing.song.flac.tmp"))
+        assertTrue(SafPathUtils.isIgnoredSyncthingOrHidden("~syncthing~Chill.m3u.tmp"))
+        assertTrue(SafPathUtils.isIgnoredSyncthingOrHidden("track.tmp"))
+
+        assertFalse(SafPathUtils.isIgnoredSyncthingOrHidden("Midnight Signal.flac"))
+        assertFalse(SafPathUtils.isIgnoredSyncthingOrHidden("Chill.m3u"))
+    }
+
+    @Test
+    fun `detects syncthing conflict playlists separately`() {
+        assertTrue(SafPathUtils.isSyncConflictPlaylist("Chill.sync-conflict-20261209-120000-XYZ.m3u"))
+        assertTrue(SafPathUtils.isSyncConflictPlaylist("Chill.sync-conflict-20261209-120000-XYZ.m3u8"))
+        assertFalse(SafPathUtils.isSyncConflictPlaylist("Chill.m3u"))
+        assertFalse(SafPathUtils.isSyncConflictPlaylist("Song.sync-conflict-20261209-120000-XYZ.flac"))
+    }
+
+    @Test
+    fun `normalizes decomposed unicode to NFC`() {
+        val nfd = Normalizer.normalize("Łódź - Żółć.flac", Normalizer.Form.NFD)
+        val nfc = SafPathUtils.normalizeNfc(nfd)
+        assertEquals("Łódź - Żółć.flac", nfc)
+        assertTrue(Normalizer.isNormalized(nfc, Normalizer.Form.NFC))
+    }
+
+    @Test
+    fun `recognizes supported audio and folder art files`() {
+        assertTrue(SafPathUtils.isSupportedAudioFile("Song.FLAC", "application/octet-stream"))
+        assertTrue(SafPathUtils.isSupportedAudioFile("Song.mp3", "audio/mpeg"))
+        assertFalse(SafPathUtils.isSupportedAudioFile("Notes.txt", "text/plain"))
+
+        assertTrue(SafPathUtils.isFolderCoverArt("Cover.JPG"))
+        assertTrue(SafPathUtils.isFolderCoverArt("folder.png"))
+        assertFalse(SafPathUtils.isFolderCoverArt("banner.jpg"))
+    }
+}

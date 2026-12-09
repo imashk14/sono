@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -22,10 +23,15 @@ class UserPreferencesRepository @Inject constructor(
 ) {
     private object Keys {
         val MUSIC_TREE_URI = stringPreferencesKey("music_tree_uri")
+        val LAST_SCAN_TIMESTAMP_MS = longPreferencesKey("last_scan_timestamp_ms")
     }
 
     val musicTreeUri: Flow<String?> = context.userPreferencesDataStore.data.map { prefs ->
         prefs[Keys.MUSIC_TREE_URI]
+    }
+
+    val lastScanTimestampMs: Flow<Long?> = context.userPreferencesDataStore.data.map { prefs ->
+        prefs[Keys.LAST_SCAN_TIMESTAMP_MS]
     }
 
     suspend fun setMusicTreeUri(uri: String?) {
@@ -35,6 +41,12 @@ class UserPreferencesRepository @Inject constructor(
             } else {
                 prefs[Keys.MUSIC_TREE_URI] = uri
             }
+        }
+    }
+
+    suspend fun setLastScanTimestampMs(timestampMs: Long) {
+        context.userPreferencesDataStore.edit { prefs ->
+            prefs[Keys.LAST_SCAN_TIMESTAMP_MS] = timestampMs
         }
     }
 }

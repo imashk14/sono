@@ -57,3 +57,12 @@ data class PlaylistEntry(
     val extinfDurationSec: Int,
     val extinfTitle: String?,
 )
+
+data class LibraryScanState(
+    val isScanning: Boolean = false,
+    val scannedCount: Int = 0,
+    val totalCount: Int = 0,
+    val lastScanTimestampMs: Long? = null,
+    val conflictFiles: List<String> = emptyList(),
+    val errorMessage: String? = null,
+)
