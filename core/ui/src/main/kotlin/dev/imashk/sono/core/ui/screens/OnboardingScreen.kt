@@ -13,8 +13,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material3.Button
@@ -31,6 +31,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import dev.imashk.sono.core.ui.components.TrackArtwork
 import dev.imashk.sono.core.ui.model.SonoArtworkPalettes
+import dev.imashk.sono.core.ui.theme.SonoSpacing
 import dev.imashk.sono.core.ui.theme.SonoTheme
 
 @Composable
@@ -44,19 +45,21 @@ fun OnboardingScreen(
             .background(MaterialTheme.colorScheme.surface)
             .statusBarsPadding()
             .navigationBarsPadding()
-            .padding(horizontal = 28.dp),
+            .padding(horizontal = SonoSpacing.xl),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
         Surface(
-            shape = RoundedCornerShape(32.dp),
+            shape = MaterialTheme.shapes.extraLarge,
             color = MaterialTheme.colorScheme.surfaceContainerLow,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .widthIn(max = 480.dp)
+                .fillMaxWidth(),
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 24.dp, vertical = 32.dp),
+                    .padding(horizontal = SonoSpacing.xl, vertical = SonoSpacing.xxl),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 TrackArtwork(
@@ -67,7 +70,7 @@ fun OnboardingScreen(
                     modifier = Modifier.size(144.dp),
                 )
 
-                Spacer(modifier = Modifier.height(24.dp))
+                Spacer(modifier = Modifier.height(SonoSpacing.xl))
 
                 Text(
                     text = "Welcome to Sono",
@@ -76,7 +79,7 @@ fun OnboardingScreen(
                     textAlign = TextAlign.Center,
                 )
 
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(SonoSpacing.sm))
 
                 Text(
                     text = "Select your Music folder to index FLAC and MP3 tracks and keep your .m3u playlists in sync.",
@@ -85,7 +88,7 @@ fun OnboardingScreen(
                     textAlign = TextAlign.Center,
                 )
 
-                Spacer(modifier = Modifier.height(28.dp))
+                Spacer(modifier = Modifier.height(SonoSpacing.xl))
 
                 Button(
                     onClick = onPickFolderClick,
@@ -94,7 +97,7 @@ fun OnboardingScreen(
                         containerColor = MaterialTheme.colorScheme.primary,
                         contentColor = MaterialTheme.colorScheme.onPrimary,
                     ),
-                    contentPadding = PaddingValues(horizontal = 24.dp, vertical = 14.dp),
+                    contentPadding = PaddingValues(horizontal = SonoSpacing.xl, vertical = SonoSpacing.md + 2.dp),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Icon(
@@ -102,7 +105,7 @@ fun OnboardingScreen(
                         contentDescription = null,
                         modifier = Modifier.size(20.dp),
                     )
-                    Spacer(modifier = Modifier.width(8.dp))
+                    Spacer(modifier = Modifier.width(SonoSpacing.sm))
                     Text(
                         text = "Choose Music Folder",
                         style = MaterialTheme.typography.labelLarge,

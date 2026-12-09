@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -20,10 +19,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Pause
@@ -39,14 +38,18 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.window.core.layout.WindowSizeClass
 import dev.imashk.sono.core.model.LibraryScanState
 import dev.imashk.sono.core.ui.components.SonoFloatingBottomBar
 import dev.imashk.sono.core.ui.components.SonoSearchBar
@@ -58,6 +61,8 @@ import dev.imashk.sono.core.ui.model.SonoSampleData
 import dev.imashk.sono.core.ui.model.SonoUiState
 import dev.imashk.sono.core.ui.model.UiTrack
 import dev.imashk.sono.core.ui.model.formatDuration
+import dev.imashk.sono.core.ui.theme.LocalSonoBottomPadding
+import dev.imashk.sono.core.ui.theme.SonoSpacing
 import dev.imashk.sono.core.ui.theme.SonoTheme
 
 @Composable
@@ -75,6 +80,11 @@ fun HomeScreen(
 ) {
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val bottomClearance = LocalSonoBottomPadding.current
+    val isMediumOrWider = currentWindowAdaptiveInfoV2().windowSizeClass.isWidthAtLeastBreakpoint(
+        WindowSizeClass.WIDTH_DP_MEDIUM_LOWER_BOUND,
+    )
+    val horizontalMargin = if (isMediumOrWider) SonoSpacing.xl else SonoSpacing.lg
 
     val filteredTracks = remember(uiState.recentTracks, uiState.tracks, uiState.searchQuery) {
         val query = uiState.searchQuery.trim()
@@ -89,144 +99,154 @@ fun HomeScreen(
         }
     }
 
-    LazyColumn(
+    Box(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.surface)
             .imePadding(),
-        contentPadding = PaddingValues(
-            start = 20.dp,
-            end = 20.dp,
-            top = statusBarTop + 12.dp,
-            bottom = navBarBottom + 104.dp,
-        ),
+        contentAlignment = Alignment.TopCenter,
     ) {
-        item(key = "search_bar") {
-            SonoSearchBar(
-                query = uiState.searchQuery,
-                onQueryChange = onSearchQueryChange,
-            )
-            Spacer(modifier = Modifier.height(22.dp))
-        }
+        LazyColumn(
+            modifier = Modifier
+                .widthIn(max = SonoSpacing.maxContentWidth)
+                .fillMaxSize(),
+            contentPadding = PaddingValues(
+                start = horizontalMargin,
+                end = horizontalMargin,
+                top = statusBarTop + SonoSpacing.md,
+                bottom = navBarBottom + bottomClearance,
+            ),
+        ) {
+            item(key = "search_bar") {
+                SonoSearchBar(
+                    query = uiState.searchQuery,
+                    onQueryChange = onSearchQueryChange,
+                )
+                Spacer(modifier = Modifier.height(SonoSpacing.xl))
+            }
 
-        if (uiState.searchQuery.isBlank()) {
-            item(key = "home_header") {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.Top,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
+            if (uiState.searchQuery.isBlank()) {
+                item(key = "home_header") {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.Top,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Home",
+                                style = MaterialTheme.typography.headlineLarge,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.semantics { heading() },
+                            )
+                            Spacer(modifier = Modifier.height(SonoSpacing.xs))
+                            Text(
+                                text = "Pick up where you left off.",
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(onClick = onRescanClick, enabled = !uiState.scanState.isScanning) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Refresh,
+                                    contentDescription = "Rescan library",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            IconButton(onClick = onChangeFolderClick) {
+                                Icon(
+                                    imageVector = Icons.Rounded.FolderOpen,
+                                    contentDescription = "Change music folder",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            IconButton(onClick = onOpenSettingsClick) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Tune,
+                                    contentDescription = "Appearance and settings",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(SonoSpacing.lg))
+                }
+
+                if (uiState.scanState.isScanning) {
+                    item(key = "scan_banner") {
+                        ScanStatusBanner(scanState = uiState.scanState)
+                        Spacer(modifier = Modifier.height(SonoSpacing.lg))
+                    }
+                }
+
+                val currentTrack = uiState.playback.currentTrack
+                if (currentTrack != null) {
+                    item(key = "continue_listening") {
+                        ContinueListeningCard(
+                            track = currentTrack,
+                            playback = uiState.playback,
+                            onCardClick = onContinueCardClick,
+                            onResumeClick = onTogglePlayPause,
+                        )
+                        Spacer(modifier = Modifier.height(SonoSpacing.xl))
+                    }
+                } else if (!uiState.scanState.isScanning) {
+                    item(key = "empty_library_card") {
+                        EmptyLibraryCard(
+                            errorMessage = uiState.scanState.errorMessage,
+                            onRescanClick = onRescanClick,
+                            onChangeFolderClick = onChangeFolderClick,
+                        )
+                        Spacer(modifier = Modifier.height(SonoSpacing.xl))
+                    }
+                }
+
+                if (filteredTracks.isNotEmpty()) {
+                    item(key = "recently_played_header") {
                         Text(
-                            text = "Home",
-                            style = MaterialTheme.typography.headlineLarge,
+                            text = "Recently played",
+                            style = MaterialTheme.typography.titleLarge,
                             color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.semantics { heading() },
                         )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = "Pick up where you left off.",
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(onClick = onRescanClick, enabled = !uiState.scanState.isScanning) {
-                            Icon(
-                                imageVector = Icons.Rounded.Refresh,
-                                contentDescription = "Rescan library",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        IconButton(onClick = onChangeFolderClick) {
-                            Icon(
-                                imageVector = Icons.Rounded.FolderOpen,
-                                contentDescription = "Change music folder",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        IconButton(onClick = onOpenSettingsClick) {
-                            Icon(
-                                imageVector = Icons.Rounded.Tune,
-                                contentDescription = "Appearance and settings",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
+                        Spacer(modifier = Modifier.height(SonoSpacing.md))
                     }
                 }
-                Spacer(modifier = Modifier.height(16.dp))
-            }
-
-            if (uiState.scanState.isScanning) {
-                item(key = "scan_banner") {
-                    ScanStatusBanner(scanState = uiState.scanState)
-                    Spacer(modifier = Modifier.height(16.dp))
-                }
-            }
-
-            val currentTrack = uiState.playback.currentTrack
-            if (currentTrack != null) {
-                item(key = "continue_listening") {
-                    ContinueListeningCard(
-                        track = currentTrack,
-                        playback = uiState.playback,
-                        onCardClick = onContinueCardClick,
-                        onResumeClick = onTogglePlayPause,
-                    )
-                    Spacer(modifier = Modifier.height(26.dp))
-                }
-            } else if (!uiState.scanState.isScanning) {
-                item(key = "empty_library_card") {
-                    EmptyLibraryCard(
-                        errorMessage = uiState.scanState.errorMessage,
-                        onRescanClick = onRescanClick,
-                        onChangeFolderClick = onChangeFolderClick,
-                    )
-                    Spacer(modifier = Modifier.height(24.dp))
-                }
-            }
-
-            if (filteredTracks.isNotEmpty()) {
-                item(key = "recently_played_header") {
+            } else {
+                item(key = "search_results_header") {
                     Text(
-                        text = "Recently played",
+                        text = "Results",
                         style = MaterialTheme.typography.titleLarge,
                         color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.semantics { heading() },
                     )
-                    Spacer(modifier = Modifier.height(10.dp))
+                    Spacer(modifier = Modifier.height(SonoSpacing.md))
                 }
             }
-        } else {
-            item(key = "search_results_header") {
-                Text(
-                    text = "Results",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                Spacer(modifier = Modifier.height(10.dp))
-            }
-        }
 
-        if (filteredTracks.isEmpty() && uiState.searchQuery.isNotBlank()) {
-            item(key = "empty_recent") {
-                Text(
-                    text = "No matching tracks found.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(vertical = 24.dp),
-                )
-            }
-        } else {
-            items(
-                items = filteredTracks,
-                key = { it.id },
-            ) { track ->
-                TrackListRow(
-                    track = track,
-                    isCurrentTrack = track.id == uiState.playback.currentTrack?.id,
-                    onClick = { onTrackClick(track.id) },
-                    onLongClick = { onTrackLongClick(track.id) },
-                )
-                Spacer(modifier = Modifier.height(6.dp))
+            if (filteredTracks.isEmpty() && uiState.searchQuery.isNotBlank()) {
+                item(key = "empty_recent") {
+                    Text(
+                        text = "No matching tracks found.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(vertical = SonoSpacing.xl),
+                    )
+                }
+            } else {
+                items(
+                    items = filteredTracks,
+                    key = { it.id },
+                ) { track ->
+                    TrackListRow(
+                        track = track,
+                        isCurrentTrack = track.id == uiState.playback.currentTrack?.id,
+                        onClick = { onTrackClick(track.id) },
+                        onLongClick = { onTrackLongClick(track.id) },
+                    )
+                    Spacer(modifier = Modifier.height(SonoSpacing.xs))
+                }
             }
         }
     }
@@ -239,13 +259,13 @@ private fun ScanStatusBanner(
 ) {
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
+        shape = MaterialTheme.shapes.large,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
+                .padding(horizontal = SonoSpacing.lg, vertical = SonoSpacing.md),
         ) {
             val label = if (scanState.totalCount > 0) {
                 "Scanning library (${scanState.scannedCount}/${scanState.totalCount})…"
@@ -257,7 +277,7 @@ private fun ScanStatusBanner(
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.primary,
             )
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(SonoSpacing.sm))
             if (scanState.totalCount > 0) {
                 LinearProgressIndicator(
                     progress = {
@@ -290,28 +310,28 @@ private fun EmptyLibraryCard(
 ) {
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(28.dp),
+        shape = MaterialTheme.shapes.extraLarge,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(20.dp),
+                .padding(SonoSpacing.lg + 4.dp),
         ) {
             Text(
                 text = if (errorMessage != null) "Unable to scan folder" else "No tracks found",
                 style = MaterialTheme.typography.titleLarge,
                 color = MaterialTheme.colorScheme.onSurface,
             )
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(SonoSpacing.xs))
             Text(
                 text = errorMessage
                     ?: "No .flac or .mp3 files were found in the selected Music folder.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            Spacer(modifier = Modifier.height(16.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Spacer(modifier = Modifier.height(SonoSpacing.lg))
+            Row(horizontalArrangement = Arrangement.spacedBy(SonoSpacing.md)) {
                 Button(
                     onClick = onRescanClick,
                     shape = CircleShape,
@@ -340,15 +360,15 @@ private fun ContinueListeningCard(
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(28.dp))
+            .clip(MaterialTheme.shapes.extraLarge)
             .clickable(onClick = onCardClick),
-        shape = RoundedCornerShape(28.dp),
+        shape = MaterialTheme.shapes.extraLarge,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(20.dp),
+                .padding(SonoSpacing.lg + 4.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -358,14 +378,14 @@ private fun ContinueListeningCard(
                 Column(
                     modifier = Modifier
                         .weight(1f)
-                        .padding(end = 16.dp),
+                        .padding(end = SonoSpacing.lg),
                 ) {
                     Text(
                         text = "CONTINUE LISTENING",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.primary,
                     )
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(SonoSpacing.sm))
                     Text(
                         text = track.title,
                         style = MaterialTheme.typography.headlineSmall,
@@ -373,7 +393,7 @@ private fun ContinueListeningCard(
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    Spacer(modifier = Modifier.height(4.dp))
+                    Spacer(modifier = Modifier.height(SonoSpacing.xs))
                     Text(
                         text = track.artist,
                         style = MaterialTheme.typography.bodyMedium,
@@ -387,30 +407,26 @@ private fun ContinueListeningCard(
                     palette = track.artworkPalette,
                     artworkModel = track.artworkModel,
                     contentDescription = "${track.title} artwork",
-                    cornerRadius = 18.dp,
+                    cornerRadius = 16.dp,
                     modifier = Modifier.size(116.dp),
                 )
             }
 
-            Spacer(modifier = Modifier.height(18.dp))
+            Spacer(modifier = Modifier.height(SonoSpacing.lg))
 
-            Box(
+            LinearProgressIndicator(
+                progress = { playback.progress.coerceIn(0f, 1f) },
+                color = MaterialTheme.colorScheme.primary,
+                trackColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.18f),
+                gapSize = 0.dp,
+                drawStopIndicator = {},
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(4.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth(fraction = playback.progress)
-                        .fillMaxHeight()
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primary),
-                )
-            }
+                    .clip(CircleShape),
+            )
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(SonoSpacing.md))
 
             Row(
                 modifier = Modifier.fillMaxWidth(),

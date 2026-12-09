@@ -11,15 +11,18 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -28,7 +31,6 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
@@ -58,6 +60,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -69,9 +72,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.window.core.layout.WindowSizeClass
 import coil3.compose.AsyncImage
 import dev.imashk.sono.core.ui.components.PlaylistGeometricPlaceholder
 import dev.imashk.sono.core.ui.components.SonoFloatingBottomBar
@@ -85,6 +91,8 @@ import dev.imashk.sono.core.ui.model.SonoUiState
 import dev.imashk.sono.core.ui.model.UiPlaylist
 import dev.imashk.sono.core.ui.model.UiPlaylistEntry
 import dev.imashk.sono.core.ui.model.UiTrack
+import dev.imashk.sono.core.ui.theme.LocalSonoBottomPadding
+import dev.imashk.sono.core.ui.theme.SonoSpacing
 import dev.imashk.sono.core.ui.theme.SonoTheme
 
 @Composable
@@ -100,6 +108,12 @@ fun PlaylistsScreen(
 ) {
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val bottomClearance = LocalSonoBottomPadding.current
+    val isMediumOrWider = currentWindowAdaptiveInfoV2().windowSizeClass.isWidthAtLeastBreakpoint(
+        WindowSizeClass.WIDTH_DP_MEDIUM_LOWER_BOUND,
+    )
+    val horizontalMargin = if (isMediumOrWider) SonoSpacing.xl else SonoSpacing.lg
+
     var showCreateDialog by remember { mutableStateOf(false) }
     var showConflictSheet by remember { mutableStateOf(false) }
 
@@ -114,139 +128,146 @@ fun PlaylistsScreen(
         }
     }
 
-    LazyVerticalGrid(
-        columns = GridCells.Fixed(2),
+    Box(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.surface)
             .imePadding(),
-        contentPadding = PaddingValues(
-            start = 20.dp,
-            end = 20.dp,
-            top = statusBarTop + 12.dp,
-            bottom = navBarBottom + 104.dp,
-        ),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        contentAlignment = Alignment.TopCenter,
     ) {
-        item(
-            key = "search_bar",
-            span = { GridItemSpan(maxLineSpan) },
+        LazyVerticalGrid(
+            columns = GridCells.Adaptive(minSize = 156.dp),
+            modifier = Modifier
+                .widthIn(max = SonoSpacing.maxContentWidth)
+                .fillMaxSize(),
+            contentPadding = PaddingValues(
+                start = horizontalMargin,
+                end = horizontalMargin,
+                top = statusBarTop + SonoSpacing.md,
+                bottom = navBarBottom + bottomClearance,
+            ),
+            horizontalArrangement = Arrangement.spacedBy(SonoSpacing.md),
+            verticalArrangement = Arrangement.spacedBy(SonoSpacing.lg),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically,
+            item(
+                key = "search_bar",
+                span = { GridItemSpan(maxLineSpan) },
             ) {
-                SonoSearchBar(
-                    query = uiState.searchQuery,
-                    onQueryChange = onSearchQueryChange,
-                    modifier = Modifier.weight(1f),
-                )
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    onClick = { showCreateDialog = true },
-                    modifier = Modifier.size(54.dp),
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(SonoSpacing.md),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Rounded.Add,
-                            contentDescription = "Create playlist",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                    SonoSearchBar(
+                        query = uiState.searchQuery,
+                        onQueryChange = onSearchQueryChange,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        onClick = { showCreateDialog = true },
+                        modifier = Modifier.size(56.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.Add,
+                                contentDescription = "Create playlist",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                 }
             }
-        }
 
-        if (uiState.scanState.conflictFiles.isNotEmpty()) {
-            item(
-                key = "conflict_banner",
-                span = { GridItemSpan(maxLineSpan) },
-            ) {
-                SyncConflictBanner(
-                    conflictFiles = uiState.scanState.conflictFiles,
-                    onBannerClick = { showConflictSheet = true },
-                    onRefreshClick = onRefreshPlaylists,
-                )
-            }
-        }
-
-        if (filteredPlaylists.isEmpty()) {
-            item(
-                key = "empty_playlists",
-                span = { GridItemSpan(maxLineSpan) },
-            ) {
-                if (uiState.searchQuery.isNotBlank()) {
-                    Text(
-                        text = "No matching playlists found.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(vertical = 24.dp),
+            if (uiState.scanState.conflictFiles.isNotEmpty()) {
+                item(
+                    key = "conflict_banner",
+                    span = { GridItemSpan(maxLineSpan) },
+                ) {
+                    SyncConflictBanner(
+                        conflictFiles = uiState.scanState.conflictFiles,
+                        onBannerClick = { showConflictSheet = true },
+                        onRefreshClick = onRefreshPlaylists,
                     )
-                } else {
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(24.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(20.dp),
+                }
+            }
+
+            if (filteredPlaylists.isEmpty()) {
+                item(
+                    key = "empty_playlists",
+                    span = { GridItemSpan(maxLineSpan) },
+                ) {
+                    if (uiState.searchQuery.isNotBlank()) {
+                        Text(
+                            text = "No matching playlists found.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(vertical = SonoSpacing.xl),
+                        )
+                    } else {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = MaterialTheme.shapes.extraLarge,
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
                         ) {
-                            Text(
-                                text = "No playlists yet",
-                                style = MaterialTheme.typography.titleLarge,
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Text(
-                                text = "Create a .m3u playlist or sync existing ones into the root of your Music folder.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            Spacer(modifier = Modifier.height(16.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Button(
-                                    onClick = { showCreateDialog = true },
-                                    shape = CircleShape,
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Add,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(18.dp),
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Create playlist")
-                                }
-                                OutlinedButton(
-                                    onClick = onRefreshPlaylists,
-                                    shape = CircleShape,
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Refresh,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(18.dp),
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Sync")
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(SonoSpacing.lg + 4.dp),
+                            ) {
+                                Text(
+                                    text = "No playlists yet",
+                                    style = MaterialTheme.typography.titleLarge,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                Spacer(modifier = Modifier.height(SonoSpacing.xs))
+                                Text(
+                                    text = "Create a .m3u playlist or sync existing ones into the root of your Music folder.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Spacer(modifier = Modifier.height(SonoSpacing.lg))
+                                Row(horizontalArrangement = Arrangement.spacedBy(SonoSpacing.md)) {
+                                    Button(
+                                        onClick = { showCreateDialog = true },
+                                        shape = CircleShape,
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Add,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text("Create playlist")
+                                    }
+                                    OutlinedButton(
+                                        onClick = onRefreshPlaylists,
+                                        shape = CircleShape,
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Refresh,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text("Sync")
+                                    }
                                 }
                             }
                         }
                     }
                 }
-            }
-        } else {
-            items(
-                items = filteredPlaylists,
-                key = { it.id },
-            ) { playlist ->
-                PlaylistGridCard(
-                    playlist = playlist,
-                    onClick = { onPlaylistClick(playlist.id) },
-                )
+            } else {
+                items(
+                    items = filteredPlaylists,
+                    key = { it.id },
+                ) { playlist ->
+                    PlaylistGridCard(
+                        playlist = playlist,
+                        onClick = { onPlaylistClick(playlist.id) },
+                    )
+                }
             }
         }
     }
@@ -286,38 +307,39 @@ private fun SyncConflictResolutionSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 24.dp)
-                .padding(bottom = 28.dp),
+                .padding(horizontal = SonoSpacing.xl)
+                .padding(bottom = SonoSpacing.xl),
         ) {
             Text(
                 text = "Resolve Syncthing conflicts",
                 style = MaterialTheme.typography.titleLarge,
                 color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.semantics { heading() },
             )
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(SonoSpacing.xs))
             Text(
                 text = "Choose whether to keep your current playlist or restore the conflict copy.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(SonoSpacing.lg))
 
             conflictFiles.forEach { fileName ->
                 Surface(
-                    shape = RoundedCornerShape(18.dp),
+                    shape = MaterialTheme.shapes.large,
                     color = MaterialTheme.colorScheme.surfaceContainerLow,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
+                    Column(modifier = Modifier.padding(SonoSpacing.lg)) {
                         Text(
                             text = fileName,
                             style = MaterialTheme.typography.titleSmall,
                             color = MaterialTheme.colorScheme.onSurface,
                         )
-                        Spacer(modifier = Modifier.height(10.dp))
+                        Spacer(modifier = Modifier.height(SonoSpacing.md))
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(SonoSpacing.sm),
                         ) {
                             OutlinedButton(
                                 onClick = { onKeepCurrent(fileName) },
@@ -336,7 +358,7 @@ private fun SyncConflictResolutionSheet(
                         }
                     }
                 }
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(SonoSpacing.md))
             }
         }
     }
@@ -352,15 +374,15 @@ private fun SyncConflictBanner(
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
+            .clip(MaterialTheme.shapes.large)
             .clickable(onClick = onBannerClick),
-        shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.72f),
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.errorContainer,
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
+                .padding(horizontal = SonoSpacing.lg, vertical = SonoSpacing.md),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
@@ -369,7 +391,7 @@ private fun SyncConflictBanner(
                 tint = MaterialTheme.colorScheme.onErrorContainer,
                 modifier = Modifier.size(20.dp),
             )
-            Spacer(modifier = Modifier.width(12.dp))
+            Spacer(modifier = Modifier.width(SonoSpacing.md))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = "Syncthing conflict detected — tap to resolve",
@@ -401,7 +423,7 @@ private fun PlaylistGridCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val shape = RoundedCornerShape(24.dp)
+    val shape = MaterialTheme.shapes.extraLarge
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -420,30 +442,44 @@ private fun PlaylistGridCard(
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
             )
-        }
-
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    brush = Brush.verticalGradient(
-                        0.0f to Color.Transparent,
-                        0.45f to Color.Transparent,
-                        1.0f to Color.Black.copy(alpha = 0.62f),
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        brush = Brush.verticalGradient(
+                            0.0f to Color.Transparent,
+                            0.35f to Color.Transparent,
+                            1.0f to Color.Black.copy(alpha = 0.80f),
+                        ),
                     ),
-                ),
-        )
-
-        Text(
-            text = playlist.name,
-            style = MaterialTheme.typography.titleMedium,
-            color = Color.White,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier
-                .align(Alignment.BottomStart)
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-        )
+            )
+            Text(
+                text = playlist.name,
+                style = MaterialTheme.typography.titleMedium,
+                color = Color.White,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(horizontal = SonoSpacing.lg, vertical = SonoSpacing.md + 2.dp),
+            )
+        } else {
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.94f),
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .fillMaxWidth(),
+            ) {
+                Text(
+                    text = playlist.name,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = SonoSpacing.lg, vertical = SonoSpacing.md),
+                )
+            }
+        }
     }
 }
 
@@ -465,6 +501,11 @@ fun PlaylistDetailScreen(
 ) {
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val bottomClearance = LocalSonoBottomPadding.current
+    val isMediumOrWider = currentWindowAdaptiveInfoV2().windowSizeClass.isWidthAtLeastBreakpoint(
+        WindowSizeClass.WIDTH_DP_MEDIUM_LOWER_BOUND,
+    )
+    val horizontalMargin = if (isMediumOrWider) SonoSpacing.xl else SonoSpacing.lg
 
     var isEditMode by remember(playlist.id) { mutableStateOf(false) }
     var showMenu by remember { mutableStateOf(false) }
@@ -480,138 +521,83 @@ fun PlaylistDetailScreen(
         }
     }
 
-    LazyColumn(
+    Box(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.surface),
-        contentPadding = PaddingValues(
-            start = 20.dp,
-            end = 20.dp,
-            top = statusBarTop + 12.dp,
-            bottom = navBarBottom + 104.dp,
-        ),
+        contentAlignment = Alignment.TopCenter,
     ) {
-        item(key = "detail_top_bar") {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
+        if (isMediumOrWider) {
+            Column(
+                modifier = Modifier
+                    .widthIn(max = SonoSpacing.maxContentWidth)
+                    .fillMaxSize()
+                    .padding(horizontal = horizontalMargin),
             ) {
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    onClick = onBackClick,
-                    modifier = Modifier.size(44.dp),
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = "Back",
-                            tint = MaterialTheme.colorScheme.onSurface,
-                        )
-                    }
-                }
-                Spacer(modifier = Modifier.width(12.dp))
-                Text(
-                    text = "Playlists",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.weight(1f),
+                Spacer(modifier = Modifier.height(statusBarTop + SonoSpacing.md))
+                PlaylistDetailTopBar(
+                    hasEntries = playlist.entries.isNotEmpty(),
+                    isEditMode = isEditMode,
+                    showMenu = showMenu,
+                    onBackClick = onBackClick,
+                    onAddClick = { showAddTracksSheet = true },
+                    onToggleEditMode = { isEditMode = !isEditMode },
+                    onOpenMenu = { showMenu = true },
+                    onDismissMenu = { showMenu = false },
+                    onRenameClick = {
+                        showMenu = false
+                        showRenameDialog = true
+                    },
+                    onDeleteClick = {
+                        showMenu = false
+                        showDeleteDialog = true
+                    },
                 )
+                Spacer(modifier = Modifier.height(SonoSpacing.lg))
 
-                IconButton(onClick = { showAddTracksSheet = true }) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.PlaylistAdd,
-                        contentDescription = "Add songs",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-
-                if (playlist.entries.isNotEmpty()) {
-                    IconButton(onClick = { isEditMode = !isEditMode }) {
-                        Icon(
-                            imageVector = if (isEditMode) Icons.Rounded.Done else Icons.Rounded.Edit,
-                            contentDescription = if (isEditMode) "Done editing" else "Edit playlist order",
-                            tint = if (isEditMode) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                        )
-                    }
-                }
-
-                Box {
-                    IconButton(onClick = { showMenu = true }) {
-                        Icon(
-                            imageVector = Icons.Rounded.MoreVert,
-                            contentDescription = "More options",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    DropdownMenu(
-                        expanded = showMenu,
-                        onDismissRequest = { showMenu = false },
-                    ) {
-                        DropdownMenuItem(
-                            text = { Text("Rename") },
-                            onClick = {
-                                showMenu = false
-                                showRenameDialog = true
-                            },
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Delete") },
-                            onClick = {
-                                showMenu = false
-                                showDeleteDialog = true
-                            },
-                        )
-                    }
-                }
-            }
-            Spacer(modifier = Modifier.height(20.dp))
-        }
-
-        item(key = "detail_hero") {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(112.dp)
-                        .clip(RoundedCornerShape(24.dp)),
+                Row(
+                    modifier = Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(SonoSpacing.xl),
                 ) {
-                    if (playlist.artworkModel != null) {
-                        TrackArtwork(
-                            palette = playlist.entries.firstNotNullOfOrNull { it.track?.artworkPalette }
-                                ?: SonoArtworkPalettes.MidnightSignal,
-                            artworkModel = playlist.artworkModel,
-                            contentDescription = "${playlist.name} artwork",
-                            cornerRadius = 24.dp,
-                            modifier = Modifier.fillMaxSize(),
+                    Column(
+                        modifier = Modifier
+                            .width(280.dp)
+                            .padding(bottom = navBarBottom + bottomClearance),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(220.dp)
+                                .clip(MaterialTheme.shapes.extraLarge),
+                        ) {
+                            if (playlist.artworkModel != null) {
+                                TrackArtwork(
+                                    palette = playlist.entries.firstNotNullOfOrNull { it.track?.artworkPalette }
+                                        ?: SonoArtworkPalettes.MidnightSignal,
+                                    artworkModel = playlist.artworkModel,
+                                    contentDescription = "${playlist.name} artwork",
+                                    cornerRadius = 28.dp,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            } else {
+                                PlaylistGeometricPlaceholder(modifier = Modifier.fillMaxSize())
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(SonoSpacing.lg))
+                        Text(
+                            text = playlist.name,
+                            style = MaterialTheme.typography.headlineSmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.semantics { heading() },
                         )
-                    } else {
-                        PlaylistGeometricPlaceholder(modifier = Modifier.fillMaxSize())
-                    }
-                }
-                Spacer(modifier = Modifier.width(18.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = playlist.name,
-                        style = MaterialTheme.typography.headlineSmall,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = subtitleText,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Spacer(modifier = Modifier.height(SonoSpacing.xs))
+                        Text(
+                            text = subtitleText,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Spacer(modifier = Modifier.height(SonoSpacing.lg))
                         Button(
                             onClick = onPlayAllClick,
                             enabled = resolvedTrackCount > 0,
@@ -620,7 +606,7 @@ fun PlaylistDetailScreen(
                                 containerColor = MaterialTheme.colorScheme.primary,
                                 contentColor = MaterialTheme.colorScheme.onPrimary,
                             ),
-                            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
+                            contentPadding = PaddingValues(horizontal = 24.dp, vertical = 10.dp),
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.PlayArrow,
@@ -634,37 +620,170 @@ fun PlaylistDetailScreen(
                             )
                         }
                     }
+
+                    LazyColumn(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight(),
+                        contentPadding = PaddingValues(bottom = navBarBottom + bottomClearance),
+                    ) {
+                        if (playlist.entries.isEmpty()) {
+                            item(key = "empty_playlist_entries") {
+                                Text(
+                                    text = "This playlist is empty. Tap + to add songs.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(vertical = SonoSpacing.xl),
+                                )
+                            }
+                        } else {
+                            itemsIndexed(
+                                items = playlist.entries,
+                                key = { index, entry -> "${entry.entryId}_${entry.relativePath}_$index" },
+                            ) { index, entry ->
+                                PlaylistEntryRow(
+                                    entry = entry,
+                                    index = index,
+                                    totalCount = playlist.entries.size,
+                                    isEditMode = isEditMode,
+                                    isCurrentTrack = entry.track?.id != null && entry.track.id == currentTrackId,
+                                    onPlayTrack = { entry.track?.let { onTrackClick(it.id) } },
+                                    onMoveUp = { onMoveEntry(index, index - 1) },
+                                    onMoveDown = { onMoveEntry(index, index + 1) },
+                                    onRemove = { onRemoveEntry(entry.entryId, index) },
+                                )
+                                Spacer(modifier = Modifier.height(SonoSpacing.sm))
+                            }
+                        }
+                    }
                 }
             }
-            Spacer(modifier = Modifier.height(24.dp))
-        }
-
-        if (playlist.entries.isEmpty()) {
-            item(key = "empty_playlist_entries") {
-                Text(
-                    text = "This playlist is empty. Tap + to add songs.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(vertical = 24.dp),
-                )
-            }
         } else {
-            itemsIndexed(
-                items = playlist.entries,
-                key = { index, entry -> "${entry.entryId}_${entry.relativePath}_$index" },
-            ) { index, entry ->
-                PlaylistEntryRow(
-                    entry = entry,
-                    index = index,
-                    totalCount = playlist.entries.size,
-                    isEditMode = isEditMode,
-                    isCurrentTrack = entry.track?.id != null && entry.track.id == currentTrackId,
-                    onPlayTrack = { entry.track?.let { onTrackClick(it.id) } },
-                    onMoveUp = { onMoveEntry(index, index - 1) },
-                    onMoveDown = { onMoveEntry(index, index + 1) },
-                    onRemove = { onRemoveEntry(entry.entryId, index) },
-                )
-                Spacer(modifier = Modifier.height(8.dp))
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(
+                    start = horizontalMargin,
+                    end = horizontalMargin,
+                    top = statusBarTop + SonoSpacing.md,
+                    bottom = navBarBottom + bottomClearance,
+                ),
+            ) {
+                item(key = "detail_top_bar") {
+                    PlaylistDetailTopBar(
+                        hasEntries = playlist.entries.isNotEmpty(),
+                        isEditMode = isEditMode,
+                        showMenu = showMenu,
+                        onBackClick = onBackClick,
+                        onAddClick = { showAddTracksSheet = true },
+                        onToggleEditMode = { isEditMode = !isEditMode },
+                        onOpenMenu = { showMenu = true },
+                        onDismissMenu = { showMenu = false },
+                        onRenameClick = {
+                            showMenu = false
+                            showRenameDialog = true
+                        },
+                        onDeleteClick = {
+                            showMenu = false
+                            showDeleteDialog = true
+                        },
+                    )
+                    Spacer(modifier = Modifier.height(SonoSpacing.lg))
+                }
+
+                item(key = "detail_hero") {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(112.dp)
+                                .clip(MaterialTheme.shapes.extraLarge),
+                        ) {
+                            if (playlist.artworkModel != null) {
+                                TrackArtwork(
+                                    palette = playlist.entries.firstNotNullOfOrNull { it.track?.artworkPalette }
+                                        ?: SonoArtworkPalettes.MidnightSignal,
+                                    artworkModel = playlist.artworkModel,
+                                    contentDescription = "${playlist.name} artwork",
+                                    cornerRadius = 24.dp,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            } else {
+                                PlaylistGeometricPlaceholder(modifier = Modifier.fillMaxSize())
+                            }
+                        }
+                        Spacer(modifier = Modifier.width(SonoSpacing.lg))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = playlist.name,
+                                style = MaterialTheme.typography.headlineSmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.semantics { heading() },
+                            )
+                            Spacer(modifier = Modifier.height(SonoSpacing.xs))
+                            Text(
+                                text = subtitleText,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Spacer(modifier = Modifier.height(SonoSpacing.md))
+                            Button(
+                                onClick = onPlayAllClick,
+                                enabled = resolvedTrackCount > 0,
+                                shape = CircleShape,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = MaterialTheme.colorScheme.primary,
+                                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                                ),
+                                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.PlayArrow,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "Play",
+                                    style = MaterialTheme.typography.labelLarge,
+                                )
+                            }
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(SonoSpacing.xl))
+                }
+
+                if (playlist.entries.isEmpty()) {
+                    item(key = "empty_playlist_entries") {
+                        Text(
+                            text = "This playlist is empty. Tap + to add songs.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(vertical = SonoSpacing.xl),
+                        )
+                    }
+                } else {
+                    itemsIndexed(
+                        items = playlist.entries,
+                        key = { index, entry -> "${entry.entryId}_${entry.relativePath}_$index" },
+                    ) { index, entry ->
+                        PlaylistEntryRow(
+                            entry = entry,
+                            index = index,
+                            totalCount = playlist.entries.size,
+                            isEditMode = isEditMode,
+                            isCurrentTrack = entry.track?.id != null && entry.track.id == currentTrackId,
+                            onPlayTrack = { entry.track?.let { onTrackClick(it.id) } },
+                            onMoveUp = { onMoveEntry(index, index - 1) },
+                            onMoveDown = { onMoveEntry(index, index + 1) },
+                            onRemove = { onRemoveEntry(entry.entryId, index) },
+                        )
+                        Spacer(modifier = Modifier.height(SonoSpacing.sm))
+                    }
+                }
             }
         }
     }
@@ -723,6 +842,92 @@ fun PlaylistDetailScreen(
 }
 
 @Composable
+private fun PlaylistDetailTopBar(
+    hasEntries: Boolean,
+    isEditMode: Boolean,
+    showMenu: Boolean,
+    onBackClick: () -> Unit,
+    onAddClick: () -> Unit,
+    onToggleEditMode: () -> Unit,
+    onOpenMenu: () -> Unit,
+    onDismissMenu: () -> Unit,
+    onRenameClick: () -> Unit,
+    onDeleteClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Surface(
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            onClick = onBackClick,
+            modifier = Modifier.size(48.dp),
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                    contentDescription = "Back",
+                    tint = MaterialTheme.colorScheme.onSurface,
+                )
+            }
+        }
+        Spacer(modifier = Modifier.width(SonoSpacing.md))
+        Text(
+            text = "Playlists",
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f),
+        )
+
+        IconButton(onClick = onAddClick) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.PlaylistAdd,
+                contentDescription = "Add songs",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
+        if (hasEntries) {
+            IconButton(onClick = onToggleEditMode) {
+                Icon(
+                    imageVector = if (isEditMode) Icons.Rounded.Done else Icons.Rounded.Edit,
+                    contentDescription = if (isEditMode) "Done editing" else "Edit playlist order",
+                    tint = if (isEditMode) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                )
+            }
+        }
+
+        Box {
+            IconButton(onClick = onOpenMenu) {
+                Icon(
+                    imageVector = Icons.Rounded.MoreVert,
+                    contentDescription = "More options",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            DropdownMenu(
+                expanded = showMenu,
+                onDismissRequest = onDismissMenu,
+            ) {
+                DropdownMenuItem(
+                    text = { Text("Rename") },
+                    onClick = onRenameClick,
+                )
+                DropdownMenuItem(
+                    text = { Text("Delete") },
+                    onClick = onDeleteClick,
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun PlaylistEntryRow(
     entry: UiPlaylistEntry,
     index: Int,
@@ -749,11 +954,11 @@ private fun PlaylistEntryRow(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(vertical = 6.dp, horizontal = 4.dp),
+                        .padding(vertical = SonoSpacing.xs + 2.dp, horizontal = SonoSpacing.xs),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Surface(
-                        shape = RoundedCornerShape(12.dp),
+                        shape = MaterialTheme.shapes.medium,
                         color = MaterialTheme.colorScheme.surfaceContainerHigh,
                         modifier = Modifier.size(50.dp),
                     ) {
@@ -766,7 +971,7 @@ private fun PlaylistEntryRow(
                             )
                         }
                     }
-                    Spacer(modifier = Modifier.width(14.dp))
+                    Spacer(modifier = Modifier.width(SonoSpacing.md + 2.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = entry.title,
@@ -838,25 +1043,26 @@ private fun AddTracksToPlaylistSheetContent(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp)
-            .padding(bottom = 24.dp),
+            .padding(horizontal = SonoSpacing.lg + 4.dp)
+            .padding(bottom = SonoSpacing.xl),
     ) {
         Text(
             text = "Add songs",
             style = MaterialTheme.typography.titleLarge,
             color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.semantics { heading() },
         )
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(SonoSpacing.md))
         SonoSearchBar(
             query = query,
             onQueryChange = { query = it },
             placeholder = "Filter songs",
         )
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(SonoSpacing.md))
         LazyColumn(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(340.dp),
+                .heightIn(max = 360.dp),
         ) {
             items(
                 items = filtered,
@@ -883,7 +1089,7 @@ private fun AddTracksToPlaylistSheetContent(
                             imageVector = Icons.Rounded.Done,
                             contentDescription = "Already in playlist",
                             tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(end = 8.dp),
+                            modifier = Modifier.padding(end = SonoSpacing.sm),
                         )
                     } else {
                         IconButton(onClick = { onTrackSelected(track.id) }) {

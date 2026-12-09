@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -20,11 +22,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -36,19 +38,25 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.window.core.layout.WindowSizeClass
 import dev.imashk.sono.core.ui.components.TrackArtwork
 import dev.imashk.sono.core.ui.components.TrackListRow
 import dev.imashk.sono.core.ui.model.UiAlbum
 import dev.imashk.sono.core.ui.model.UiArtist
 import dev.imashk.sono.core.ui.model.UiTrack
 import dev.imashk.sono.core.ui.model.formatDuration
+import dev.imashk.sono.core.ui.theme.LocalSonoBottomPadding
+import dev.imashk.sono.core.ui.theme.SonoSpacing
 
 @Composable
 fun AlbumDetailScreen(
@@ -64,6 +72,11 @@ fun AlbumDetailScreen(
 ) {
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val bottomClearance = LocalSonoBottomPadding.current
+    val isMediumOrWider = currentWindowAdaptiveInfoV2().windowSizeClass.isWidthAtLeastBreakpoint(
+        WindowSizeClass.WIDTH_DP_MEDIUM_LOWER_BOUND,
+    )
+    val horizontalMargin = if (isMediumOrWider) SonoSpacing.xl else SonoSpacing.lg
 
     val subtitle = buildString {
         append(album.artist)
@@ -74,76 +87,157 @@ fun AlbumDetailScreen(
         append(if (tracks.size == 1) "1 song" else "${tracks.size} songs")
     }
 
-    LazyColumn(
+    Box(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.surface),
-        contentPadding = PaddingValues(
-            start = 20.dp,
-            end = 20.dp,
-            top = statusBarTop + 12.dp,
-            bottom = navBarBottom + 104.dp,
-        ),
+        contentAlignment = Alignment.TopCenter,
     ) {
-        item(key = "album_top_bar") {
-            DetailBackHeader(
-                sectionLabel = "Albums",
-                onBackClick = onBackClick,
-            )
-            Spacer(modifier = Modifier.height(20.dp))
-        }
-
-        item(key = "album_hero") {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
+        if (isMediumOrWider) {
+            Column(
+                modifier = Modifier
+                    .widthIn(max = SonoSpacing.maxContentWidth)
+                    .fillMaxSize()
+                    .padding(horizontal = horizontalMargin),
             ) {
-                TrackArtwork(
-                    palette = album.artworkPalette,
-                    artworkModel = album.artworkModel,
-                    contentDescription = "${album.title} cover",
-                    cornerRadius = 24.dp,
-                    modifier = Modifier.size(124.dp),
-                )
-                Spacer(modifier = Modifier.width(18.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = album.title,
-                        style = MaterialTheme.typography.headlineSmall,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = subtitle,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                Spacer(modifier = Modifier.height(statusBarTop + SonoSpacing.md))
+                DetailBackHeader(sectionLabel = "Albums", onBackClick = onBackClick)
+                Spacer(modifier = Modifier.height(SonoSpacing.lg))
+
+                Row(
+                    modifier = Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(SonoSpacing.xl),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .width(280.dp)
+                            .padding(bottom = navBarBottom + bottomClearance),
+                    ) {
+                        TrackArtwork(
+                            palette = album.artworkPalette,
+                            artworkModel = album.artworkModel,
+                            contentDescription = "${album.title} cover",
+                            cornerRadius = 24.dp,
+                            modifier = Modifier.size(220.dp),
+                        )
+                        Spacer(modifier = Modifier.height(SonoSpacing.lg))
+                        Text(
+                            text = album.title,
+                            style = MaterialTheme.typography.headlineSmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.semantics { heading() },
+                        )
+                        Spacer(modifier = Modifier.height(SonoSpacing.xs))
+                        Text(
+                            text = subtitle,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Spacer(modifier = Modifier.height(SonoSpacing.lg))
+                        PlayAndShuffleRow(
+                            enabled = tracks.isNotEmpty(),
+                            onPlayAllClick = onPlayAllClick,
+                            onShuffleClick = onShuffleClick,
+                        )
+                    }
+
+                    LazyColumn(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight(),
+                        contentPadding = PaddingValues(bottom = navBarBottom + bottomClearance),
+                    ) {
+                        items(
+                            items = tracks,
+                            key = { it.id },
+                        ) { track ->
+                            AlbumTrackRow(
+                                track = track,
+                                isCurrentTrack = track.id == currentTrackId,
+                                onClick = { onTrackClick(track.id) },
+                                onLongClick = { onTrackLongClick(track.id) },
+                            )
+                            Spacer(modifier = Modifier.height(SonoSpacing.xs))
+                        }
+                    }
                 }
             }
-            Spacer(modifier = Modifier.height(18.dp))
-            PlayAndShuffleRow(
-                enabled = tracks.isNotEmpty(),
-                onPlayAllClick = onPlayAllClick,
-                onShuffleClick = onShuffleClick,
-            )
-            Spacer(modifier = Modifier.height(22.dp))
-        }
+        } else {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(
+                    start = horizontalMargin,
+                    end = horizontalMargin,
+                    top = statusBarTop + SonoSpacing.md,
+                    bottom = navBarBottom + bottomClearance,
+                ),
+            ) {
+                item(key = "album_top_bar") {
+                    DetailBackHeader(
+                        sectionLabel = "Albums",
+                        onBackClick = onBackClick,
+                    )
+                    Spacer(modifier = Modifier.height(SonoSpacing.lg))
+                }
 
-        items(
-            items = tracks,
-            key = { it.id },
-        ) { track ->
-            AlbumTrackRow(
-                track = track,
-                isCurrentTrack = track.id == currentTrackId,
-                onClick = { onTrackClick(track.id) },
-                onLongClick = { onTrackLongClick(track.id) },
-            )
-            Spacer(modifier = Modifier.height(6.dp))
+                item(key = "album_hero") {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        TrackArtwork(
+                            palette = album.artworkPalette,
+                            artworkModel = album.artworkModel,
+                            contentDescription = "${album.title} cover",
+                            cornerRadius = 24.dp,
+                            modifier = Modifier.size(124.dp),
+                        )
+                        Spacer(modifier = Modifier.width(SonoSpacing.lg))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = album.title,
+                                style = MaterialTheme.typography.headlineSmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.semantics { heading() },
+                            )
+                            Spacer(modifier = Modifier.height(SonoSpacing.xs))
+                            Text(
+                                text = subtitle,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(SonoSpacing.lg))
+                    PlayAndShuffleRow(
+                        enabled = tracks.isNotEmpty(),
+                        onPlayAllClick = onPlayAllClick,
+                        onShuffleClick = onShuffleClick,
+                    )
+                    Spacer(modifier = Modifier.height(SonoSpacing.xl))
+                }
+
+                items(
+                    items = tracks,
+                    key = { it.id },
+                ) { track ->
+                    AlbumTrackRow(
+                        track = track,
+                        isCurrentTrack = track.id == currentTrackId,
+                        onClick = { onTrackClick(track.id) },
+                        onLongClick = { onTrackLongClick(track.id) },
+                    )
+                    Spacer(modifier = Modifier.height(SonoSpacing.xs))
+                }
+            }
         }
     }
 }
@@ -164,144 +258,267 @@ fun ArtistDetailScreen(
 ) {
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val bottomClearance = LocalSonoBottomPadding.current
+    val isMediumOrWider = currentWindowAdaptiveInfoV2().windowSizeClass.isWidthAtLeastBreakpoint(
+        WindowSizeClass.WIDTH_DP_MEDIUM_LOWER_BOUND,
+    )
+    val horizontalMargin = if (isMediumOrWider) SonoSpacing.xl else SonoSpacing.lg
 
     val albumCountLabel = if (artist.albumCount == 1) "1 album" else "${artist.albumCount} albums"
     val songCountLabel = if (tracks.size == 1) "1 song" else "${tracks.size} songs"
 
-    LazyColumn(
+    Box(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.surface),
-        contentPadding = PaddingValues(
-            start = 20.dp,
-            end = 20.dp,
-            top = statusBarTop + 12.dp,
-            bottom = navBarBottom + 104.dp,
-        ),
+        contentAlignment = Alignment.TopCenter,
     ) {
-        item(key = "artist_top_bar") {
-            DetailBackHeader(
-                sectionLabel = "Artists",
-                onBackClick = onBackClick,
-            )
-            Spacer(modifier = Modifier.height(20.dp))
-        }
-
-        item(key = "artist_hero") {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
+        if (isMediumOrWider) {
+            Column(
+                modifier = Modifier
+                    .widthIn(max = SonoSpacing.maxContentWidth)
+                    .fillMaxSize()
+                    .padding(horizontal = horizontalMargin),
             ) {
-                TrackArtwork(
-                    palette = artist.artworkPalette,
-                    artworkModel = artist.artworkModel,
-                    contentDescription = "${artist.name} artwork",
-                    cornerRadius = 56.dp,
-                    modifier = Modifier.size(100.dp),
-                )
-                Spacer(modifier = Modifier.width(18.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = artist.name,
-                        style = MaterialTheme.typography.headlineSmall,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = "$albumCountLabel · $songCountLabel",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-            Spacer(modifier = Modifier.height(18.dp))
-            PlayAndShuffleRow(
-                enabled = tracks.isNotEmpty(),
-                onPlayAllClick = onPlayAllClick,
-                onShuffleClick = onShuffleClick,
-            )
-            Spacer(modifier = Modifier.height(24.dp))
-        }
+                Spacer(modifier = Modifier.height(statusBarTop + SonoSpacing.md))
+                DetailBackHeader(sectionLabel = "Artists", onBackClick = onBackClick)
+                Spacer(modifier = Modifier.height(SonoSpacing.lg))
 
-        if (albums.isNotEmpty()) {
-            item(key = "artist_albums_header") {
-                Text(
-                    text = "Albums",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                Spacer(modifier = Modifier.height(12.dp))
-            }
-
-            item(key = "artist_albums_carousel") {
-                LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                Row(
+                    modifier = Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(SonoSpacing.xl),
                 ) {
-                    items(
-                        items = albums,
-                        key = { it.albumKey },
-                    ) { album ->
-                        Column(
-                            modifier = Modifier
-                                .width(136.dp)
-                                .clip(RoundedCornerShape(20.dp))
-                                .clickable { onAlbumClick(album.albumKey) }
-                                .padding(bottom = 4.dp),
-                        ) {
-                            TrackArtwork(
-                                palette = album.artworkPalette,
-                                artworkModel = album.artworkModel,
-                                contentDescription = "${album.title} cover",
-                                cornerRadius = 18.dp,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .aspectRatio(1f),
-                            )
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Text(
-                                text = album.title,
-                                style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            if (album.releaseYear > 0) {
+                    Column(
+                        modifier = Modifier
+                            .width(280.dp)
+                            .padding(bottom = navBarBottom + bottomClearance),
+                    ) {
+                        TrackArtwork(
+                            palette = artist.artworkPalette,
+                            artworkModel = artist.artworkModel,
+                            contentDescription = "${artist.name} artwork",
+                            cornerRadius = 90.dp,
+                            modifier = Modifier.size(180.dp),
+                        )
+                        Spacer(modifier = Modifier.height(SonoSpacing.lg))
+                        Text(
+                            text = artist.name,
+                            style = MaterialTheme.typography.headlineSmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.semantics { heading() },
+                        )
+                        Spacer(modifier = Modifier.height(SonoSpacing.xs))
+                        Text(
+                            text = "$albumCountLabel · $songCountLabel",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Spacer(modifier = Modifier.height(SonoSpacing.lg))
+                        PlayAndShuffleRow(
+                            enabled = tracks.isNotEmpty(),
+                            onPlayAllClick = onPlayAllClick,
+                            onShuffleClick = onShuffleClick,
+                        )
+                    }
+
+                    LazyColumn(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight(),
+                        contentPadding = PaddingValues(bottom = navBarBottom + bottomClearance),
+                    ) {
+                        if (albums.isNotEmpty()) {
+                            item(key = "artist_albums_header") {
                                 Text(
-                                    text = album.releaseYear.toString(),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    text = "Albums",
+                                    style = MaterialTheme.typography.titleLarge,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.semantics { heading() },
                                 )
+                                Spacer(modifier = Modifier.height(SonoSpacing.md))
+                            }
+
+                            item(key = "artist_albums_carousel") {
+                                ArtistAlbumsRow(albums = albums, onAlbumClick = onAlbumClick)
+                                Spacer(modifier = Modifier.height(SonoSpacing.xl))
+                            }
+                        }
+
+                        if (tracks.isNotEmpty()) {
+                            item(key = "artist_songs_header") {
+                                Text(
+                                    text = "Songs",
+                                    style = MaterialTheme.typography.titleLarge,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.semantics { heading() },
+                                )
+                                Spacer(modifier = Modifier.height(SonoSpacing.md))
+                            }
+
+                            items(
+                                items = tracks,
+                                key = { it.id },
+                            ) { track ->
+                                TrackListRow(
+                                    track = track,
+                                    isCurrentTrack = track.id == currentTrackId,
+                                    onClick = { onTrackClick(track.id) },
+                                    onLongClick = { onTrackLongClick(track.id) },
+                                )
+                                Spacer(modifier = Modifier.height(SonoSpacing.xs))
                             }
                         }
                     }
                 }
-                Spacer(modifier = Modifier.height(22.dp))
+            }
+        } else {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(
+                    start = horizontalMargin,
+                    end = horizontalMargin,
+                    top = statusBarTop + SonoSpacing.md,
+                    bottom = navBarBottom + bottomClearance,
+                ),
+            ) {
+                item(key = "artist_top_bar") {
+                    DetailBackHeader(
+                        sectionLabel = "Artists",
+                        onBackClick = onBackClick,
+                    )
+                    Spacer(modifier = Modifier.height(SonoSpacing.lg))
+                }
+
+                item(key = "artist_hero") {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        TrackArtwork(
+                            palette = artist.artworkPalette,
+                            artworkModel = artist.artworkModel,
+                            contentDescription = "${artist.name} artwork",
+                            cornerRadius = 50.dp,
+                            modifier = Modifier.size(100.dp),
+                        )
+                        Spacer(modifier = Modifier.width(SonoSpacing.lg))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = artist.name,
+                                style = MaterialTheme.typography.headlineSmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.semantics { heading() },
+                            )
+                            Spacer(modifier = Modifier.height(SonoSpacing.xs))
+                            Text(
+                                text = "$albumCountLabel · $songCountLabel",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(SonoSpacing.lg))
+                    PlayAndShuffleRow(
+                        enabled = tracks.isNotEmpty(),
+                        onPlayAllClick = onPlayAllClick,
+                        onShuffleClick = onShuffleClick,
+                    )
+                    Spacer(modifier = Modifier.height(SonoSpacing.xl))
+                }
+
+                if (albums.isNotEmpty()) {
+                    item(key = "artist_albums_header") {
+                        Text(
+                            text = "Albums",
+                            style = MaterialTheme.typography.titleLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.semantics { heading() },
+                        )
+                        Spacer(modifier = Modifier.height(SonoSpacing.md))
+                    }
+
+                    item(key = "artist_albums_carousel") {
+                        ArtistAlbumsRow(albums = albums, onAlbumClick = onAlbumClick)
+                        Spacer(modifier = Modifier.height(SonoSpacing.xl))
+                    }
+                }
+
+                if (tracks.isNotEmpty()) {
+                    item(key = "artist_songs_header") {
+                        Text(
+                            text = "Songs",
+                            style = MaterialTheme.typography.titleLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.semantics { heading() },
+                        )
+                        Spacer(modifier = Modifier.height(SonoSpacing.md))
+                    }
+
+                    items(
+                        items = tracks,
+                        key = { it.id },
+                    ) { track ->
+                        TrackListRow(
+                            track = track,
+                            isCurrentTrack = track.id == currentTrackId,
+                            onClick = { onTrackClick(track.id) },
+                            onLongClick = { onTrackLongClick(track.id) },
+                        )
+                        Spacer(modifier = Modifier.height(SonoSpacing.xs))
+                    }
+                }
             }
         }
+    }
+}
 
-        if (tracks.isNotEmpty()) {
-            item(key = "artist_songs_header") {
+@Composable
+private fun ArtistAlbumsRow(
+    albums: List<UiAlbum>,
+    onAlbumClick: (String) -> Unit,
+) {
+    LazyRow(
+        horizontalArrangement = Arrangement.spacedBy(SonoSpacing.md),
+    ) {
+        items(
+            items = albums,
+            key = { it.albumKey },
+        ) { album ->
+            Column(
+                modifier = Modifier
+                    .width(136.dp)
+                    .clip(MaterialTheme.shapes.large)
+                    .clickable { onAlbumClick(album.albumKey) }
+                    .padding(bottom = SonoSpacing.xs),
+            ) {
+                TrackArtwork(
+                    palette = album.artworkPalette,
+                    artworkModel = album.artworkModel,
+                    contentDescription = "${album.title} cover",
+                    cornerRadius = 16.dp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(1f),
+                )
+                Spacer(modifier = Modifier.height(SonoSpacing.sm))
                 Text(
-                    text = "Songs",
-                    style = MaterialTheme.typography.titleLarge,
+                    text = album.title,
+                    style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
-                Spacer(modifier = Modifier.height(10.dp))
-            }
-
-            items(
-                items = tracks,
-                key = { it.id },
-            ) { track ->
-                TrackListRow(
-                    track = track,
-                    isCurrentTrack = track.id == currentTrackId,
-                    onClick = { onTrackClick(track.id) },
-                    onLongClick = { onTrackLongClick(track.id) },
-                )
-                Spacer(modifier = Modifier.height(6.dp))
+                if (album.releaseYear > 0) {
+                    Text(
+                        text = album.releaseYear.toString(),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         }
     }
@@ -320,7 +537,7 @@ private fun DetailBackHeader(
             shape = CircleShape,
             color = MaterialTheme.colorScheme.surfaceContainerLow,
             onClick = onBackClick,
-            modifier = Modifier.size(44.dp),
+            modifier = Modifier.size(48.dp),
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(
@@ -330,7 +547,7 @@ private fun DetailBackHeader(
                 )
             }
         }
-        Spacer(modifier = Modifier.width(12.dp))
+        Spacer(modifier = Modifier.width(SonoSpacing.md))
         Text(
             text = sectionLabel,
             style = MaterialTheme.typography.titleMedium,
@@ -347,7 +564,7 @@ private fun PlayAndShuffleRow(
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(SonoSpacing.md),
     ) {
         Button(
             onClick = onPlayAllClick,
@@ -395,12 +612,13 @@ private fun AlbumTrackRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
+            .defaultMinSize(minHeight = 56.dp)
+            .clip(MaterialTheme.shapes.medium)
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = onLongClick,
             )
-            .padding(vertical = 10.dp, horizontal = 6.dp),
+            .padding(vertical = SonoSpacing.sm, horizontal = SonoSpacing.sm),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
@@ -414,7 +632,7 @@ private fun AlbumTrackRow(
             textAlign = TextAlign.Center,
             modifier = Modifier.width(30.dp),
         )
-        Spacer(modifier = Modifier.width(10.dp))
+        Spacer(modifier = Modifier.width(SonoSpacing.sm + 2.dp))
         Column(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -438,7 +656,7 @@ private fun AlbumTrackRow(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        Spacer(modifier = Modifier.width(12.dp))
+        Spacer(modifier = Modifier.width(SonoSpacing.md))
         Text(
             text = formatDuration(track.durationMs),
             style = MaterialTheme.typography.bodySmall,

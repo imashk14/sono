@@ -7,7 +7,6 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -25,9 +24,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
@@ -38,12 +37,16 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -55,6 +58,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.style.TextOverflow
@@ -72,6 +76,8 @@ import dev.imashk.sono.core.data.preferences.SongSortOrder
 import dev.imashk.sono.core.ui.components.QueueBottomSheet
 import dev.imashk.sono.core.ui.components.SettingsBottomSheet
 import dev.imashk.sono.core.ui.components.SonoFloatingBottomBar
+import dev.imashk.sono.core.ui.components.SonoNavigationDrawerContent
+import dev.imashk.sono.core.ui.components.SonoNavigationRail
 import dev.imashk.sono.core.ui.components.SonoTopLevelTab
 import dev.imashk.sono.core.ui.model.SonoSampleData
 import dev.imashk.sono.core.ui.model.SonoUiState
@@ -85,7 +91,11 @@ import dev.imashk.sono.core.ui.screens.PlaylistDetailScreen
 import dev.imashk.sono.core.ui.screens.PlaylistNameDialog
 import dev.imashk.sono.core.ui.screens.PlaylistsScreen
 import dev.imashk.sono.core.ui.screens.SongsScreen
+import dev.imashk.sono.core.ui.theme.LocalSonoBottomPadding
+import dev.imashk.sono.core.ui.theme.SonoMotion
+import dev.imashk.sono.core.ui.theme.SonoSpacing
 import dev.imashk.sono.core.ui.theme.SonoTheme
+import androidx.window.core.layout.WindowSizeClass
 import kotlinx.serialization.Serializable
 
 sealed interface SonoRoute : NavKey {
@@ -418,218 +428,279 @@ fun SonoAppContent(
     var showQueueSheet by remember { mutableStateOf(false) }
     var showSettingsSheet by remember { mutableStateOf(false) }
 
-    Box(modifier = modifier.fillMaxSize()) {
-        NavDisplay(
-            backStack = navState.backStack,
-            onBack = { navState.navigateBack() },
-            transitionSpec = {
-                ContentTransform(
-                    targetContentEnter = fadeIn(animationSpec = tween(220)),
-                    initialContentExit = fadeOut(animationSpec = tween(180)),
-                )
-            },
-            popTransitionSpec = {
-                ContentTransform(
-                    targetContentEnter = fadeIn(animationSpec = tween(220)),
-                    initialContentExit = fadeOut(animationSpec = tween(180)),
-                )
-            },
-            entryProvider = entryProvider {
-                entry<SonoRoute.Home> {
-                    HomeScreen(
-                        uiState = uiState,
-                        onSearchQueryChange = onSearchQueryChange,
-                        onContinueCardClick = { navState.navigate(SonoRoute.NowPlaying) },
-                        onTogglePlayPause = onTogglePlayPause,
-                        onTrackClick = onTrackClick,
-                        onRescanClick = onRescanClick,
-                        onChangeFolderClick = onChangeFolderClick,
-                        onTrackLongClick = { trackId -> pendingTrackActionId = trackId },
-                        onOpenSettingsClick = { showSettingsSheet = true },
-                    )
-                }
-
-                entry<SonoRoute.Songs> {
-                    SongsScreen(
-                        uiState = uiState,
-                        onSearchQueryChange = onSearchQueryChange,
-                        onTrackClick = onTrackClick,
-                        onTrackLongClick = { trackId -> pendingTrackActionId = trackId },
-                        onAlbumClick = { albumKey ->
-                            navState.navigate(SonoRoute.AlbumDetail(albumKey))
-                        },
-                        onArtistClick = { artistName ->
-                            navState.navigate(SonoRoute.ArtistDetail(artistName))
-                        },
-                        onSortOrderChange = onSortOrderChange,
-                        onFolderTrackClick = onFolderTrackClick,
-                    )
-                }
-
-                entry<SonoRoute.AlbumDetail> { route ->
-                    uiState.albums.find { it.albumKey == route.albumKey }?.let { album ->
-                        val albumTracks = uiState.tracksForAlbum(album.albumKey)
-                        AlbumDetailScreen(
-                            album = album,
-                            tracks = albumTracks,
-                            currentTrackId = uiState.playback.currentTrack?.id,
-                            onBackClick = { navState.navigateBack() },
-                            onPlayAllClick = {
-                                onPlayAlbum(album.albumKey, false, null)
-                                navState.navigate(SonoRoute.NowPlaying)
-                            },
-                            onShuffleClick = {
-                                onPlayAlbum(album.albumKey, true, null)
-                                navState.navigate(SonoRoute.NowPlaying)
-                            },
-                            onTrackClick = { trackId ->
-                                onPlayAlbum(album.albumKey, false, trackId)
-                            },
-                            onTrackLongClick = { trackId -> pendingTrackActionId = trackId },
-                        )
-                    }
-                }
-
-                entry<SonoRoute.ArtistDetail> { route ->
-                    uiState.artists.find { it.name == route.artistName }?.let { artist ->
-                        val artistTracks = uiState.tracksForArtist(artist.name)
-                        val artistTrackIdSet = artist.trackIds.toSet()
-                        val artistAlbums = uiState.albums.filter { album ->
-                            album.trackIds.any { it in artistTrackIdSet }
-                        }
-                        ArtistDetailScreen(
-                            artist = artist,
-                            albums = artistAlbums,
-                            tracks = artistTracks,
-                            currentTrackId = uiState.playback.currentTrack?.id,
-                            onBackClick = { navState.navigateBack() },
-                            onPlayAllClick = {
-                                onPlayArtist(artist.name, false, null)
-                                navState.navigate(SonoRoute.NowPlaying)
-                            },
-                            onShuffleClick = {
-                                onPlayArtist(artist.name, true, null)
-                                navState.navigate(SonoRoute.NowPlaying)
-                            },
-                            onAlbumClick = { albumKey ->
-                                navState.navigate(SonoRoute.AlbumDetail(albumKey))
-                            },
-                            onTrackClick = { trackId ->
-                                onPlayArtist(artist.name, false, trackId)
-                            },
-                            onTrackLongClick = { trackId -> pendingTrackActionId = trackId },
-                        )
-                    }
-                }
-
-                entry<SonoRoute.Playlists> {
-                    PlaylistsScreen(
-                        uiState = uiState,
-                        onSearchQueryChange = onSearchQueryChange,
-                        onPlaylistClick = { playlistId ->
-                            navState.navigate(SonoRoute.PlaylistDetail(playlistId))
-                        },
-                        onCreatePlaylist = { name -> onCreatePlaylist(name, null) },
-                        onRefreshPlaylists = onRefreshPlaylists,
-                        onDismissConflict = onDismissConflict,
-                        onKeepConflict = onKeepConflict,
-                    )
-                }
-
-                entry<SonoRoute.PlaylistDetail> { route ->
-                    uiState.playlists.find { it.id == route.playlistId }?.let { playlist ->
-                        PlaylistDetailScreen(
-                            playlist = playlist,
-                            availableTracks = uiState.tracks,
-                            currentTrackId = uiState.playback.currentTrack?.id,
-                            onBackClick = { navState.navigateBack() },
-                            onPlayAllClick = {
-                                onPlayPlaylist(playlist.id)
-                                navState.navigate(SonoRoute.NowPlaying)
-                            },
-                            onTrackClick = { trackId ->
-                                onPlayPlaylistTrack(playlist.id, trackId)
-                            },
-                            onAddTrack = { trackId ->
-                                onAddTrackToPlaylist(playlist.id, trackId)
-                            },
-                            onRemoveEntry = { entryId, position ->
-                                onRemovePlaylistEntry(playlist.id, entryId, position)
-                            },
-                            onMoveEntry = { fromPos, toPos ->
-                                onMovePlaylistEntry(playlist.id, fromPos, toPos)
-                            },
-                            onRenamePlaylist = { newName ->
-                                onRenamePlaylist(playlist.id, newName)
-                            },
-                            onDeletePlaylist = {
-                                onDeletePlaylist(playlist.id)
-                                navState.navigateBack()
-                            },
-                        )
-                    }
-                }
-
-                entry<SonoRoute.NowPlaying>(
-                    metadata = NavDisplay.transitionSpec {
-                        slideInVertically(
-                            animationSpec = tween(320),
-                        ) { it } + fadeIn(tween(240)) togetherWith fadeOut(tween(200))
-                    } + NavDisplay.popTransitionSpec {
-                        fadeIn(tween(200)) togetherWith slideOutVertically(
-                            animationSpec = tween(280),
-                        ) { it } + fadeOut(tween(200))
-                    },
-                ) {
-                    NowPlayingScreen(
-                        playback = uiState.playback,
-                        isFavorite = uiState.isCurrentTrackFavorite,
-                        onBackClick = { navState.navigateBack() },
-                        onToggleFavorite = onToggleFavorite,
-                        onSeekTo = onSeekTo,
-                        onTogglePlayPause = onTogglePlayPause,
-                        onSkipPrevious = onSkipPrevious,
-                        onSkipNext = onSkipNext,
-                        lyrics = uiState.lyrics,
-                        onRequestLyrics = onRequestLyrics,
-                        onToggleShuffle = onToggleShuffle,
-                        onCycleRepeat = onCycleRepeat,
-                        onOpenQueue = { showQueueSheet = true },
-                        onAddToPlaylist = {
-                            uiState.playback.currentTrack?.id?.let { trackId ->
-                                pendingPlaylistTrackId = trackId
-                            }
-                        },
-                    )
-                }
-            },
-            modifier = Modifier.fillMaxSize(),
+    val adaptiveInfo = currentWindowAdaptiveInfoV2()
+    val useExpandedDrawer = adaptiveInfo.windowSizeClass.isWidthAtLeastBreakpoint(
+        WindowSizeClass.WIDTH_DP_EXPANDED_LOWER_BOUND,
+    )
+    val useNavigationRail = !useExpandedDrawer &&
+        adaptiveInfo.windowSizeClass.isWidthAtLeastBreakpoint(
+            WindowSizeClass.WIDTH_DP_MEDIUM_LOWER_BOUND,
         )
+    val useBottomBar = !useExpandedDrawer && !useNavigationRail
+    val screenBottomPadding = if (useBottomBar && navState.showBottomBar) 88.dp else 16.dp
 
-        SnackbarHost(
-            hostState = snackbarHostState,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .navigationBarsPadding()
-                .padding(
-                    bottom = if (navState.showBottomBar) 88.dp else 16.dp,
-                    start = 16.dp,
-                    end = 16.dp,
-                ),
-        )
-
-        AnimatedVisibility(
-            visible = navState.showBottomBar,
-            enter = fadeIn(tween(200)) + slideInVertically(tween(240)) { it / 2 },
-            exit = fadeOut(tween(150)) + slideOutVertically(tween(200)) { it / 2 },
-            modifier = Modifier.align(Alignment.BottomCenter),
+    CompositionLocalProvider(LocalSonoBottomPadding provides screenBottomPadding) {
+        Row(
+            modifier = modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.surface),
         ) {
-            SonoFloatingBottomBar(
-                selectedTab = navState.currentTab,
-                isPlaying = uiState.playback.isPlaying,
-                onTabSelected = { tab -> navState.selectTab(tab) },
-                onNowPlayingClick = { navState.navigate(SonoRoute.NowPlaying) },
-            )
+            if (useExpandedDrawer && navState.showBottomBar) {
+                SonoNavigationDrawerContent(
+                    selectedTab = navState.currentTab,
+                    isPlaying = uiState.playback.isPlaying,
+                    onTabSelected = { tab -> navState.selectTab(tab) },
+                    onNowPlayingClick = { navState.navigate(SonoRoute.NowPlaying) },
+                )
+            } else if (useNavigationRail && navState.showBottomBar) {
+                SonoNavigationRail(
+                    selectedTab = navState.currentTab,
+                    isPlaying = uiState.playback.isPlaying,
+                    onTabSelected = { tab -> navState.selectTab(tab) },
+                    onNowPlayingClick = { navState.navigate(SonoRoute.NowPlaying) },
+                )
+            }
+
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxSize(),
+            ) {
+                NavDisplay(
+                    backStack = navState.backStack,
+                    onBack = { navState.navigateBack() },
+                    transitionSpec = {
+                        ContentTransform(
+                            targetContentEnter = fadeIn(
+                                animationSpec = tween(250, easing = SonoMotion.EmphasizedDecelerateEasing),
+                            ),
+                            initialContentExit = fadeOut(
+                                animationSpec = tween(180, easing = SonoMotion.EmphasizedAccelerateEasing),
+                            ),
+                        )
+                    },
+                    popTransitionSpec = {
+                        ContentTransform(
+                            targetContentEnter = fadeIn(
+                                animationSpec = tween(250, easing = SonoMotion.EmphasizedDecelerateEasing),
+                            ),
+                            initialContentExit = fadeOut(
+                                animationSpec = tween(180, easing = SonoMotion.EmphasizedAccelerateEasing),
+                            ),
+                        )
+                    },
+                    entryProvider = entryProvider {
+                        entry<SonoRoute.Home> {
+                            HomeScreen(
+                                uiState = uiState,
+                                onSearchQueryChange = onSearchQueryChange,
+                                onContinueCardClick = { navState.navigate(SonoRoute.NowPlaying) },
+                                onTogglePlayPause = onTogglePlayPause,
+                                onTrackClick = onTrackClick,
+                                onRescanClick = onRescanClick,
+                                onChangeFolderClick = onChangeFolderClick,
+                                onTrackLongClick = { trackId -> pendingTrackActionId = trackId },
+                                onOpenSettingsClick = { showSettingsSheet = true },
+                            )
+                        }
+
+                        entry<SonoRoute.Songs> {
+                            SongsScreen(
+                                uiState = uiState,
+                                onSearchQueryChange = onSearchQueryChange,
+                                onTrackClick = onTrackClick,
+                                onTrackLongClick = { trackId -> pendingTrackActionId = trackId },
+                                onAlbumClick = { albumKey ->
+                                    navState.navigate(SonoRoute.AlbumDetail(albumKey))
+                                },
+                                onArtistClick = { artistName ->
+                                    navState.navigate(SonoRoute.ArtistDetail(artistName))
+                                },
+                                onSortOrderChange = onSortOrderChange,
+                                onFolderTrackClick = onFolderTrackClick,
+                            )
+                        }
+
+                        entry<SonoRoute.AlbumDetail> { route ->
+                            uiState.albums.find { it.albumKey == route.albumKey }?.let { album ->
+                                val albumTracks = uiState.tracksForAlbum(album.albumKey)
+                                AlbumDetailScreen(
+                                    album = album,
+                                    tracks = albumTracks,
+                                    currentTrackId = uiState.playback.currentTrack?.id,
+                                    onBackClick = { navState.navigateBack() },
+                                    onPlayAllClick = {
+                                        onPlayAlbum(album.albumKey, false, null)
+                                        navState.navigate(SonoRoute.NowPlaying)
+                                    },
+                                    onShuffleClick = {
+                                        onPlayAlbum(album.albumKey, true, null)
+                                        navState.navigate(SonoRoute.NowPlaying)
+                                    },
+                                    onTrackClick = { trackId ->
+                                        onPlayAlbum(album.albumKey, false, trackId)
+                                    },
+                                    onTrackLongClick = { trackId -> pendingTrackActionId = trackId },
+                                )
+                            }
+                        }
+
+                        entry<SonoRoute.ArtistDetail> { route ->
+                            uiState.artists.find { it.name == route.artistName }?.let { artist ->
+                                val artistTracks = uiState.tracksForArtist(artist.name)
+                                val artistTrackIdSet = artist.trackIds.toSet()
+                                val artistAlbums = uiState.albums.filter { album ->
+                                    album.trackIds.any { it in artistTrackIdSet }
+                                }
+                                ArtistDetailScreen(
+                                    artist = artist,
+                                    albums = artistAlbums,
+                                    tracks = artistTracks,
+                                    currentTrackId = uiState.playback.currentTrack?.id,
+                                    onBackClick = { navState.navigateBack() },
+                                    onPlayAllClick = {
+                                        onPlayArtist(artist.name, false, null)
+                                        navState.navigate(SonoRoute.NowPlaying)
+                                    },
+                                    onShuffleClick = {
+                                        onPlayArtist(artist.name, true, null)
+                                        navState.navigate(SonoRoute.NowPlaying)
+                                    },
+                                    onAlbumClick = { albumKey ->
+                                        navState.navigate(SonoRoute.AlbumDetail(albumKey))
+                                    },
+                                    onTrackClick = { trackId ->
+                                        onPlayArtist(artist.name, false, trackId)
+                                    },
+                                    onTrackLongClick = { trackId -> pendingTrackActionId = trackId },
+                                )
+                            }
+                        }
+
+                        entry<SonoRoute.Playlists> {
+                            PlaylistsScreen(
+                                uiState = uiState,
+                                onSearchQueryChange = onSearchQueryChange,
+                                onPlaylistClick = { playlistId ->
+                                    navState.navigate(SonoRoute.PlaylistDetail(playlistId))
+                                },
+                                onCreatePlaylist = { name -> onCreatePlaylist(name, null) },
+                                onRefreshPlaylists = onRefreshPlaylists,
+                                onDismissConflict = onDismissConflict,
+                                onKeepConflict = onKeepConflict,
+                            )
+                        }
+
+                        entry<SonoRoute.PlaylistDetail> { route ->
+                            uiState.playlists.find { it.id == route.playlistId }?.let { playlist ->
+                                PlaylistDetailScreen(
+                                    playlist = playlist,
+                                    availableTracks = uiState.tracks,
+                                    currentTrackId = uiState.playback.currentTrack?.id,
+                                    onBackClick = { navState.navigateBack() },
+                                    onPlayAllClick = {
+                                        onPlayPlaylist(playlist.id)
+                                        navState.navigate(SonoRoute.NowPlaying)
+                                    },
+                                    onTrackClick = { trackId ->
+                                        onPlayPlaylistTrack(playlist.id, trackId)
+                                    },
+                                    onAddTrack = { trackId ->
+                                        onAddTrackToPlaylist(playlist.id, trackId)
+                                    },
+                                    onRemoveEntry = { entryId, position ->
+                                        onRemovePlaylistEntry(playlist.id, entryId, position)
+                                    },
+                                    onMoveEntry = { fromPos, toPos ->
+                                        onMovePlaylistEntry(playlist.id, fromPos, toPos)
+                                    },
+                                    onRenamePlaylist = { newName ->
+                                        onRenamePlaylist(playlist.id, newName)
+                                    },
+                                    onDeletePlaylist = {
+                                        onDeletePlaylist(playlist.id)
+                                        navState.navigateBack()
+                                    },
+                                )
+                            }
+                        }
+
+                        entry<SonoRoute.NowPlaying>(
+                            metadata = NavDisplay.transitionSpec {
+                                slideInVertically(
+                                    animationSpec = tween(350, easing = SonoMotion.EmphasizedDecelerateEasing),
+                                ) { it } + fadeIn(
+                                    tween(250, easing = SonoMotion.EmphasizedDecelerateEasing),
+                                ) togetherWith fadeOut(
+                                    tween(200, easing = SonoMotion.EmphasizedAccelerateEasing),
+                                )
+                            } + NavDisplay.popTransitionSpec {
+                                fadeIn(
+                                    tween(200, easing = SonoMotion.EmphasizedDecelerateEasing),
+                                ) togetherWith slideOutVertically(
+                                    animationSpec = tween(250, easing = SonoMotion.EmphasizedAccelerateEasing),
+                                ) { it } + fadeOut(
+                                    tween(200, easing = SonoMotion.EmphasizedAccelerateEasing),
+                                )
+                            },
+                        ) {
+                            NowPlayingScreen(
+                                playback = uiState.playback,
+                                isFavorite = uiState.isCurrentTrackFavorite,
+                                onBackClick = { navState.navigateBack() },
+                                onToggleFavorite = onToggleFavorite,
+                                onSeekTo = onSeekTo,
+                                onTogglePlayPause = onTogglePlayPause,
+                                onSkipPrevious = onSkipPrevious,
+                                onSkipNext = onSkipNext,
+                                lyrics = uiState.lyrics,
+                                onRequestLyrics = onRequestLyrics,
+                                onToggleShuffle = onToggleShuffle,
+                                onCycleRepeat = onCycleRepeat,
+                                onOpenQueue = { showQueueSheet = true },
+                                onAddToPlaylist = {
+                                    uiState.playback.currentTrack?.id?.let { trackId ->
+                                        pendingPlaylistTrackId = trackId
+                                    }
+                                },
+                            )
+                        }
+                    },
+                    modifier = Modifier.fillMaxSize(),
+                )
+
+                SnackbarHost(
+                    hostState = snackbarHostState,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .padding(
+                            bottom = screenBottomPadding,
+                            start = SonoSpacing.lg,
+                            end = SonoSpacing.lg,
+                        ),
+                )
+
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = useBottomBar && navState.showBottomBar,
+                    enter = fadeIn(tween(220, easing = SonoMotion.EmphasizedDecelerateEasing)) +
+                        slideInVertically(
+                            tween(280, easing = SonoMotion.EmphasizedDecelerateEasing),
+                        ) { it / 2 },
+                    exit = fadeOut(tween(150, easing = SonoMotion.EmphasizedAccelerateEasing)) +
+                        slideOutVertically(
+                            tween(200, easing = SonoMotion.EmphasizedAccelerateEasing),
+                        ) { it / 2 },
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                ) {
+                    SonoFloatingBottomBar(
+                        selectedTab = navState.currentTab,
+                        isPlaying = uiState.playback.isPlaying,
+                        onTabSelected = { tab -> navState.selectTab(tab) },
+                        onNowPlayingClick = { navState.navigate(SonoRoute.NowPlaying) },
+                    )
+                }
+            }
         }
     }
 
@@ -748,87 +819,72 @@ private fun TrackActionsSheet(
     onAddToQueue: () -> Unit,
     onAddToPlaylist: () -> Unit,
 ) {
+    val transparentListColors = ListItemDefaults.colors(containerColor = Color.Transparent)
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 24.dp)
-            .padding(bottom = 28.dp),
+            .padding(bottom = SonoSpacing.xl),
     ) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = SonoSpacing.xl),
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Spacer(modifier = Modifier.height(SonoSpacing.sm))
+
+        ListItem(
+            headlineContent = { Text("Play next") },
+            leadingContent = {
+                Icon(
+                    imageVector = Icons.Rounded.SkipNext,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            },
+            colors = transparentListColors,
+            modifier = Modifier.clickable(onClick = onPlayNext),
         )
-        Text(
-            text = subtitle,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+
+        ListItem(
+            headlineContent = { Text("Add to queue") },
+            leadingContent = {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            },
+            colors = transparentListColors,
+            modifier = Modifier.clickable(onClick = onAddToQueue),
         )
-        Spacer(modifier = Modifier.height(14.dp))
 
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable(onClick = onPlayNext)
-                .padding(vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.SkipNext,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(modifier = Modifier.width(16.dp))
-            Text(
-                text = "Play next",
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-        }
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable(onClick = onAddToQueue)
-                .padding(vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(
-                imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(modifier = Modifier.width(16.dp))
-            Text(
-                text = "Add to queue",
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-        }
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable(onClick = onAddToPlaylist)
-                .padding(vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(
-                imageVector = Icons.AutoMirrored.Rounded.PlaylistAdd,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(modifier = Modifier.width(16.dp))
-            Text(
-                text = "Add to playlist",
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-        }
+        ListItem(
+            headlineContent = { Text("Add to playlist") },
+            leadingContent = {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.PlaylistAdd,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            },
+            colors = transparentListColors,
+            modifier = Modifier.clickable(onClick = onAddToPlaylist),
+        )
     }
 }
 
@@ -839,11 +895,11 @@ private fun AddToPlaylistPickerSheet(
     onSelectPlaylist: (Long) -> Unit,
     onCreateNewPlaylist: () -> Unit,
 ) {
+    val transparentListColors = ListItemDefaults.colors(containerColor = Color.Transparent)
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp)
-            .padding(bottom = 24.dp),
+            .padding(bottom = SonoSpacing.xl),
     ) {
         Text(
             text = "Add \"$trackTitle\" to playlist",
@@ -851,63 +907,60 @@ private fun AddToPlaylistPickerSheet(
             color = MaterialTheme.colorScheme.onSurface,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = SonoSpacing.xl),
         )
-        Spacer(modifier = Modifier.height(12.dp))
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable(onClick = onCreateNewPlaylist)
-                .padding(vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.Add,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-            )
-            Spacer(modifier = Modifier.width(14.dp))
-            Text(
-                text = "Create new playlist",
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.primary,
-            )
-        }
+        Spacer(modifier = Modifier.height(SonoSpacing.sm))
+        ListItem(
+            headlineContent = {
+                Text(
+                    text = "Create new playlist",
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            },
+            leadingContent = {
+                Icon(
+                    imageVector = Icons.Rounded.Add,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                )
+            },
+            colors = transparentListColors,
+            modifier = Modifier.clickable(onClick = onCreateNewPlaylist),
+        )
         LazyColumn(
             modifier = Modifier
                 .fillMaxWidth()
-                .height((playlists.size.coerceAtLeast(1) * 52).coerceAtMost(280).dp),
+                .heightIn(max = 320.dp),
         ) {
             items(
                 items = playlists,
                 key = { it.id },
             ) { playlist ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { onSelectPlaylist(playlist.id) }
-                        .padding(vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.PlaylistPlay,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Spacer(modifier = Modifier.width(14.dp))
-                    Text(
-                        text = playlist.name,
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.weight(1f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = "${playlist.trackIds.size}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+                ListItem(
+                    headlineContent = {
+                        Text(
+                            text = playlist.name,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    },
+                    leadingContent = {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.PlaylistPlay,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    },
+                    trailingContent = {
+                        Text(
+                            text = "${playlist.trackIds.size}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    },
+                    colors = transparentListColors,
+                    modifier = Modifier.clickable { onSelectPlaylist(playlist.id) },
+                )
             }
         }
     }

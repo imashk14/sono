@@ -7,14 +7,15 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DragHandle
@@ -41,10 +42,15 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import dev.imashk.sono.core.ui.model.UiTrack
+import dev.imashk.sono.core.ui.theme.SonoSpacing
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -71,8 +77,8 @@ fun QueueBottomSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 24.dp),
+                .padding(horizontal = SonoSpacing.lg + 4.dp)
+                .padding(bottom = SonoSpacing.xl),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -84,6 +90,7 @@ fun QueueBottomSheet(
                         text = "Playing queue",
                         style = MaterialTheme.typography.titleLarge,
                         color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.semantics { heading() },
                     )
                     Text(
                         text = if (queueTracks.size == 1) "1 song" else "${queueTracks.size} songs",
@@ -122,20 +129,20 @@ fun QueueBottomSheet(
                 }
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(SonoSpacing.md))
 
             if (queueTracks.isEmpty()) {
                 Text(
                     text = "Queue is empty.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(vertical = 24.dp),
+                    modifier = Modifier.padding(vertical = SonoSpacing.xl),
                 )
             } else {
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(380.dp),
+                        .heightIn(max = 420.dp),
                 ) {
                     itemsIndexed(
                         items = queueTracks,
@@ -146,29 +153,54 @@ fun QueueBottomSheet(
                         val latestCount by rememberUpdatedState(queueTracks.size)
                         var dragOffsetY by remember { mutableFloatStateOf(0f) }
 
+                        val reorderActions = buildList {
+                            if (index > 0) {
+                                add(
+                                    CustomAccessibilityAction("Move up") {
+                                        onMoveItem(index, index - 1)
+                                        true
+                                    },
+                                )
+                            }
+                            if (index < queueTracks.lastIndex) {
+                                add(
+                                    CustomAccessibilityAction("Move down") {
+                                        onMoveItem(index, index + 1)
+                                        true
+                                    },
+                                )
+                            }
+                        }
+
                         Surface(
-                            shape = RoundedCornerShape(14.dp),
+                            shape = MaterialTheme.shapes.medium,
                             color = if (isCurrent) {
-                                MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f)
+                                MaterialTheme.colorScheme.secondaryContainer
                             } else {
                                 MaterialTheme.colorScheme.surface
                             },
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .defaultMinSize(minHeight = 56.dp)
                                 .zIndex(if (dragOffsetY != 0f) 1f else 0f)
                                 .graphicsLayer { translationY = dragOffsetY }
-                                .clip(RoundedCornerShape(14.dp))
+                                .clip(MaterialTheme.shapes.medium)
+                                .semantics {
+                                    if (reorderActions.isNotEmpty()) {
+                                        customActions = reorderActions
+                                    }
+                                }
                                 .clickable { onJumpToIndex(index) },
                         ) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(vertical = 6.dp, horizontal = 4.dp),
+                                    .padding(vertical = SonoSpacing.xs, horizontal = SonoSpacing.xs),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Box(
                                     modifier = Modifier
-                                        .size(36.dp)
+                                        .size(48.dp)
                                         .pointerInput(track.id, itemHeightPx) {
                                             detectVerticalDragGestures(
                                                 onDragEnd = { dragOffsetY = 0f },
@@ -192,7 +224,11 @@ fun QueueBottomSheet(
                                     Icon(
                                         imageVector = Icons.Rounded.DragHandle,
                                         contentDescription = "Drag to reorder",
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        tint = if (isCurrent) {
+                                            MaterialTheme.colorScheme.onSecondaryContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
                                         modifier = Modifier.size(20.dp),
                                     )
                                 }
@@ -204,13 +240,13 @@ fun QueueBottomSheet(
                                     cornerRadius = 10.dp,
                                     modifier = Modifier.size(44.dp),
                                 )
-                                Spacer(modifier = Modifier.width(12.dp))
+                                Spacer(modifier = Modifier.width(SonoSpacing.md))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = track.title,
                                         style = MaterialTheme.typography.titleSmall,
                                         color = if (isCurrent) {
-                                            MaterialTheme.colorScheme.primary
+                                            MaterialTheme.colorScheme.onSecondaryContainer
                                         } else {
                                             MaterialTheme.colorScheme.onSurface
                                         },
@@ -220,7 +256,11 @@ fun QueueBottomSheet(
                                     Text(
                                         text = track.artist,
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        color = if (isCurrent) {
+                                            MaterialTheme.colorScheme.onSecondaryContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
@@ -233,13 +273,17 @@ fun QueueBottomSheet(
                                     Icon(
                                         imageVector = Icons.Rounded.Close,
                                         contentDescription = "Remove from queue",
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        tint = if (isCurrent) {
+                                            MaterialTheme.colorScheme.onSecondaryContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
                                         modifier = Modifier.size(18.dp),
                                     )
                                 }
                             }
                         }
-                        Spacer(modifier = Modifier.height(4.dp))
+                        Spacer(modifier = Modifier.height(SonoSpacing.xs))
                     }
                 }
             }

@@ -75,7 +75,7 @@ fun FastScrollbar(
     BoxWithConstraints(
         modifier = modifier
             .fillMaxHeight()
-            .width(32.dp)
+            .width(48.dp)
             .padding(vertical = 12.dp),
     ) {
         val thumbHeightPx = with(density) { 44.dp.toPx() }
@@ -85,7 +85,7 @@ fun FastScrollbar(
         Box(
             modifier = Modifier
                 .fillMaxHeight()
-                .width(32.dp)
+                .width(48.dp)
                 .pointerInput(itemCount, headerItemCount, trackHeightPx) {
                     detectVerticalDragGestures(
                         onDragStart = { offset ->
