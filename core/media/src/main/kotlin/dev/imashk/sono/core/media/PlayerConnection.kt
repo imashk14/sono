@@ -143,16 +143,17 @@ class PlayerConnection @Inject constructor(
     }
 
     fun togglePlayPause() {
-        val controller = mediaController ?: return
-        if (controller.isPlaying) {
-            controller.pause()
-        } else {
-            if (controller.playbackState == Player.STATE_IDLE && controller.mediaItemCount > 0) {
-                controller.prepare()
+        withController { controller ->
+            if (controller.isPlaying) {
+                controller.pause()
+            } else {
+                if (controller.playbackState == Player.STATE_IDLE && controller.mediaItemCount > 0) {
+                    controller.prepare()
+                }
+                controller.play()
             }
-            controller.play()
+            syncFromPlayer(controller)
         }
-        syncFromPlayer(controller)
     }
 
     fun seekTo(positionMs: Long) {
@@ -163,25 +164,27 @@ class PlayerConnection @Inject constructor(
     }
 
     fun skipToNext() {
-        val controller = mediaController ?: return
-        if (controller.hasNextMediaItem()) {
-            controller.seekToNextMediaItem()
-        } else if (controller.mediaItemCount > 0) {
-            controller.seekTo(0, 0L)
+        withController { controller ->
+            if (controller.hasNextMediaItem()) {
+                controller.seekToNextMediaItem()
+            } else if (controller.mediaItemCount > 0) {
+                controller.seekTo(0, 0L)
+            }
+            syncFromPlayer(controller)
         }
-        syncFromPlayer(controller)
     }
 
     fun skipToPrevious() {
-        val controller = mediaController ?: return
-        if (controller.currentPosition > 3_000L) {
-            controller.seekTo(0L)
-        } else if (controller.hasPreviousMediaItem()) {
-            controller.seekToPreviousMediaItem()
-        } else {
-            controller.seekTo(0L)
+        withController { controller ->
+            if (controller.currentPosition > 3_000L) {
+                controller.seekTo(0L)
+            } else if (controller.hasPreviousMediaItem()) {
+                controller.seekToPreviousMediaItem()
+            } else {
+                controller.seekTo(0L)
+            }
+            syncFromPlayer(controller)
         }
-        syncFromPlayer(controller)
     }
 
     fun toggleShuffle() {

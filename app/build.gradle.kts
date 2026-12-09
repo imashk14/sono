@@ -69,6 +69,10 @@ dependencies {
     implementation(libs.androidx.hilt.navigation.compose)
     implementation(libs.kotlinx.serialization.json)
 
+    implementation(libs.androidx.glance.appwidget)
+    implementation(libs.androidx.glance.material3)
+    implementation(libs.androidx.profileinstaller)
+
     implementation(libs.hilt.android)
     ksp(libs.hilt.compiler)
 

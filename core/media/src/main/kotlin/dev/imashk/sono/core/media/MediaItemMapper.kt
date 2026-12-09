@@ -10,6 +10,14 @@ object MediaItemMapper {
 
     const val ROOT_ID = "sono_root"
     const val SONGS_ID = "sono_songs"
+    const val ALBUMS_ID = "sono_albums"
+    const val ARTISTS_ID = "sono_artists"
+    const val PLAYLISTS_ID = "sono_playlists"
+
+    const val ALBUM_PREFIX = "album::"
+    const val ARTIST_PREFIX = "artist::"
+    const val PLAYLIST_PREFIX = "playlist::"
+
     private const val ART_URI_PREFIX = "sono://art/"
 
     fun artworkUriString(
@@ -60,12 +68,23 @@ object MediaItemMapper {
         mediaId: String,
         title: String,
         mediaType: Int = MediaMetadata.MEDIA_TYPE_FOLDER_MIXED,
+        subtitle: String? = null,
+        artworkUri: Uri? = null,
     ): MediaItem {
         val metadata = MediaMetadata.Builder()
             .setTitle(title)
             .setIsBrowsable(true)
             .setIsPlayable(false)
             .setMediaType(mediaType)
+            .apply {
+                if (!subtitle.isNullOrBlank()) {
+                    setSubtitle(subtitle)
+                    setArtist(subtitle)
+                }
+                if (artworkUri != null) {
+                    setArtworkUri(artworkUri)
+                }
+            }
             .build()
 
         return MediaItem.Builder()

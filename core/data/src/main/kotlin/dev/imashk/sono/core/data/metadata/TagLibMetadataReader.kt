@@ -45,6 +45,18 @@ class TagLibMetadataReader @Inject constructor(
             null
         }
     }
+
+    fun readEmbeddedLyrics(documentUri: String): String? = try {
+        context.contentResolver.openFileDescriptor(documentUri.toUri(), "r")?.use { pfd ->
+            val metadata = TagLib.getMetadata(pfd.detachFd(), readPictures = false) ?: return@use null
+            val props = TagMetadataMapper.normalizePropertyKeys(metadata.propertyMap)
+            props["LYRICS"]?.firstOrNull()
+                ?: props["UNSYNCEDLYRICS"]?.firstOrNull()
+                ?: props["USLT"]?.firstOrNull()
+        }
+    } catch (_: Exception) {
+        null
+    }
 }
 
 internal object TagMetadataMapper {
@@ -104,7 +116,7 @@ internal object TagMetadataMapper {
         )
     }
 
-    private fun normalizePropertyKeys(propertyMap: PropertyMap?): Map<String, List<String>> {
+    fun normalizePropertyKeys(propertyMap: PropertyMap?): Map<String, List<String>> {
         if (propertyMap == null || propertyMap.isEmpty()) return emptyMap()
         val normalized = HashMap<String, MutableList<String>>(propertyMap.size)
         for ((key, values) in propertyMap) {

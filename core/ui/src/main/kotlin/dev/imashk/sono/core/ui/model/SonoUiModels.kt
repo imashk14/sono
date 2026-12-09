@@ -173,6 +173,20 @@ data class PlaybackUiState(
 }
 
 @Immutable
+data class UiLyricLine(
+    val timestampMs: Long?,
+    val text: String,
+)
+
+@Immutable
+data class LyricsUiState(
+    val trackId: Long? = null,
+    val lines: List<UiLyricLine> = emptyList(),
+    val isSynced: Boolean = false,
+    val isLoading: Boolean = false,
+)
+
+@Immutable
 data class SonoUiState(
     val isPreferencesLoaded: Boolean = false,
     val musicTreeUri: String? = null,
@@ -186,6 +200,7 @@ data class SonoUiState(
     val searchQuery: String = "",
     val songSortOrder: SongSortOrder = SongSortOrder.TITLE_ASC,
     val themePreferences: ThemePreferences = ThemePreferences(),
+    val lyrics: LyricsUiState = LyricsUiState(),
     val scanState: LibraryScanState = LibraryScanState(),
     val statusMessage: String? = null,
 ) {

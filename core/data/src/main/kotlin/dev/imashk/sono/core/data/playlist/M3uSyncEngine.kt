@@ -428,6 +428,89 @@ class M3uSyncEngine @Inject constructor(
         }
     }
 
+    suspend fun dismissConflictFile(conflictFileName: String): Result<Unit> {
+        val result = syncMutex.withLock {
+            runCatching {
+                val treeUriString = userPreferencesRepository.musicTreeUri.first()
+                    ?.takeIf { it.isNotBlank() }
+                    ?: error("No music folder selected")
+                val rootScan = withContext(Dispatchers.IO) {
+                    safTreeScanner.scanRootPlaylists(treeUriString.toUri())
+                }
+                val conflictDoc = rootScan.conflictDocuments.find {
+                    it.relativePath == conflictFileName || it.displayName == conflictFileName
+                } ?: error("Conflict file \"$conflictFileName\" not found")
+
+                withContext(Dispatchers.IO) {
+                    DocumentsContract.deleteDocument(
+                        context.contentResolver,
+                        conflictDoc.documentUri.toUri(),
+                    )
+                }
+                Unit
+            }
+        }
+        if (result.isSuccess) {
+            runCatching { syncPlaylistsFromRoot() }
+        }
+        return result
+    }
+
+    suspend fun keepConflictPlaylist(conflictFileName: String): Result<Unit> {
+        val result = syncMutex.withLock {
+            runCatching {
+                val treeUriString = userPreferencesRepository.musicTreeUri.first()
+                    ?.takeIf { it.isNotBlank() }
+                    ?: error("No music folder selected")
+                val treeUri = treeUriString.toUri()
+                val rootScan = withContext(Dispatchers.IO) {
+                    safTreeScanner.scanRootPlaylists(treeUri)
+                }
+                val conflictDoc = rootScan.conflictDocuments.find {
+                    it.relativePath == conflictFileName || it.displayName == conflictFileName
+                } ?: error("Conflict file \"$conflictFileName\" not found")
+
+                val conflictBytes = withContext(Dispatchers.IO) {
+                    readDocumentBytes(conflictDoc.documentUri.toUri())
+                } ?: error("Unable to read conflict playlist")
+
+                val baseFileName = SafPathUtils.basePlaylistNameFromConflict(conflictFileName)
+                val existingTarget = rootScan.rootPlaylists.find {
+                    it.relativePath.equals(baseFileName, ignoreCase = true)
+                }
+                val targetUri = if (existingTarget != null) {
+                    existingTarget.documentUri.toUri()
+                } else {
+                    val rootDocId = DocumentsContract.getTreeDocumentId(treeUri)
+                    val rootDocUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, rootDocId)
+                    withContext(Dispatchers.IO) {
+                        val resolver = context.contentResolver
+                        DocumentsContract.createDocument(resolver, rootDocUri, "audio/x-mpegurl", baseFileName)
+                            ?: DocumentsContract.createDocument(
+                                resolver,
+                                rootDocUri,
+                                "application/octet-stream",
+                                baseFileName,
+                            )
+                    } ?: error("Unable to create \"$baseFileName\"")
+                }
+
+                withContext(Dispatchers.IO) {
+                    writeDocumentBytes(targetUri, conflictBytes)
+                    DocumentsContract.deleteDocument(
+                        context.contentResolver,
+                        conflictDoc.documentUri.toUri(),
+                    )
+                }
+                Unit
+            }
+        }
+        if (result.isSuccess) {
+            runCatching { syncPlaylistsFromRoot(forceReparse = true) }
+        }
+        return result
+    }
+
     private suspend fun mutatePlaylist(
         playlistId: Long,
         transform: (List<PlaylistEntryEntity>, TrackPathIndex) -> List<PlaylistEntryEntity>,

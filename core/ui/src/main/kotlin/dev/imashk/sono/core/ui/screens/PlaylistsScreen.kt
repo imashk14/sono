@@ -95,10 +95,13 @@ fun PlaylistsScreen(
     modifier: Modifier = Modifier,
     onCreatePlaylist: (String) -> Unit = {},
     onRefreshPlaylists: () -> Unit = {},
+    onDismissConflict: (String) -> Unit = {},
+    onKeepConflict: (String) -> Unit = {},
 ) {
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     var showCreateDialog by remember { mutableStateOf(false) }
+    var showConflictSheet by remember { mutableStateOf(false) }
 
     val filteredPlaylists = remember(uiState.playlists, uiState.searchQuery) {
         val query = uiState.searchQuery.trim()
@@ -164,6 +167,7 @@ fun PlaylistsScreen(
             ) {
                 SyncConflictBanner(
                     conflictFiles = uiState.scanState.conflictFiles,
+                    onBannerClick = { showConflictSheet = true },
                     onRefreshClick = onRefreshPlaylists,
                 )
             }
@@ -259,16 +263,97 @@ fun PlaylistsScreen(
             },
         )
     }
+
+    if (showConflictSheet && uiState.scanState.conflictFiles.isNotEmpty()) {
+        SyncConflictResolutionSheet(
+            conflictFiles = uiState.scanState.conflictFiles,
+            onDismissSheet = { showConflictSheet = false },
+            onKeepCurrent = onDismissConflict,
+            onUseConflict = onKeepConflict,
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SyncConflictResolutionSheet(
+    conflictFiles: List<String>,
+    onDismissSheet: () -> Unit,
+    onKeepCurrent: (String) -> Unit,
+    onUseConflict: (String) -> Unit,
+) {
+    ModalBottomSheet(onDismissRequest = onDismissSheet) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp)
+                .padding(bottom = 28.dp),
+        ) {
+            Text(
+                text = "Resolve Syncthing conflicts",
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "Choose whether to keep your current playlist or restore the conflict copy.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(modifier = Modifier.height(16.dp))
+
+            conflictFiles.forEach { fileName ->
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Text(
+                            text = fileName,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            OutlinedButton(
+                                onClick = { onKeepCurrent(fileName) },
+                                shape = CircleShape,
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Text("Keep current")
+                            }
+                            Button(
+                                onClick = { onUseConflict(fileName) },
+                                shape = CircleShape,
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Text("Use conflict")
+                            }
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+            }
+        }
+    }
 }
 
 @Composable
 private fun SyncConflictBanner(
     conflictFiles: List<String>,
+    onBannerClick: () -> Unit,
     onRefreshClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Surface(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .clickable(onClick = onBannerClick),
         shape = RoundedCornerShape(18.dp),
         color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.72f),
     ) {
@@ -287,7 +372,7 @@ private fun SyncConflictBanner(
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "Syncthing conflict detected",
+                    text = "Syncthing conflict detected — tap to resolve",
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onErrorContainer,
                 )

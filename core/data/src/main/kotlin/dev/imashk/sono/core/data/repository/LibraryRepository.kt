@@ -1,9 +1,14 @@
 package dev.imashk.sono.core.data.repository
 
+import android.content.Context
 import androidx.core.net.toUri
+import dagger.hilt.android.qualifiers.ApplicationContext
+import dev.imashk.sono.core.data.metadata.LrcParser
+import dev.imashk.sono.core.data.metadata.ParsedLyrics
 import dev.imashk.sono.core.data.metadata.TagLibMetadataReader
 import dev.imashk.sono.core.data.playlist.M3uSyncEngine
 import dev.imashk.sono.core.data.preferences.UserPreferencesRepository
+import dev.imashk.sono.core.data.saf.SafPathUtils
 import dev.imashk.sono.core.data.saf.SafTreeScanner
 import dev.imashk.sono.core.data.saf.ScannedAudioFile
 import dev.imashk.sono.core.database.dao.LibraryDao
@@ -36,6 +41,7 @@ import javax.inject.Singleton
 
 @Singleton
 class LibraryRepository @Inject constructor(
+    @param:ApplicationContext private val context: Context,
     private val libraryDao: LibraryDao,
     private val safTreeScanner: SafTreeScanner,
     private val tagLibMetadataReader: TagLibMetadataReader,
@@ -49,6 +55,8 @@ class LibraryRepository @Inject constructor(
 
     private val _folderArtUris = MutableStateFlow<Map<String, String>>(emptyMap())
     val folderArtUris: StateFlow<Map<String, String>> = _folderArtUris.asStateFlow()
+
+    private val _lyricsUris = MutableStateFlow<Map<String, String>>(emptyMap())
 
     val conflictFiles: StateFlow<List<String>> = m3uSyncEngine.conflictFiles
 
@@ -136,6 +144,39 @@ class LibraryRepository @Inject constructor(
     suspend fun deletePlaylist(playlistId: Long): Result<Unit> =
         m3uSyncEngine.deletePlaylist(playlistId = playlistId)
 
+    suspend fun dismissConflictFile(conflictFileName: String): Result<Unit> {
+        val result = m3uSyncEngine.dismissConflictFile(conflictFileName)
+        _scanState.update { it.copy(conflictFiles = m3uSyncEngine.conflictFiles.value) }
+        return result
+    }
+
+    suspend fun keepConflictPlaylist(conflictFileName: String): Result<Unit> {
+        val result = m3uSyncEngine.keepConflictPlaylist(conflictFileName)
+        _scanState.update { it.copy(conflictFiles = m3uSyncEngine.conflictFiles.value) }
+        return result
+    }
+
+    suspend fun loadLyricsForTrack(track: Track): ParsedLyrics? = withContext(Dispatchers.IO) {
+        val key = SafPathUtils.basePathWithoutExtension(track.relativePath)
+        val lrcUri = _lyricsUris.value[key]
+        if (!lrcUri.isNullOrBlank()) {
+            val sidecarText = runCatching {
+                context.contentResolver.openInputStream(lrcUri.toUri())?.use { stream ->
+                    stream.readBytes().toString(Charsets.UTF_8)
+                }
+            }.getOrNull()
+            if (!sidecarText.isNullOrBlank()) {
+                LrcParser.parse(sidecarText)?.let { return@withContext it }
+            }
+        }
+        val embeddedText = tagLibMetadataReader.readEmbeddedLyrics(track.documentUri)
+        if (!embeddedText.isNullOrBlank()) {
+            LrcParser.parse(embeddedText)
+        } else {
+            null
+        }
+    }
+
     suspend fun syncLibrary(forceFullRescan: Boolean = false) {
         syncMutex.withLock {
             val treeUriString = userPreferencesRepository.musicTreeUri.first()
@@ -159,6 +200,7 @@ class LibraryRepository @Inject constructor(
                 }
 
                 _folderArtUris.value = scanResult.folderArtUris
+                _lyricsUris.value = scanResult.lyricsUris
 
                 val existingKeys = withContext(Dispatchers.IO) {
                     libraryDao.getAllTrackCacheKeys().associateBy { it.relativePath }

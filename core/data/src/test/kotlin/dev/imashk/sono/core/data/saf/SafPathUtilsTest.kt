@@ -45,5 +45,20 @@ class SafPathUtilsTest {
         assertTrue(SafPathUtils.isFolderCoverArt("Cover.JPG"))
         assertTrue(SafPathUtils.isFolderCoverArt("folder.png"))
         assertFalse(SafPathUtils.isFolderCoverArt("banner.jpg"))
+
+        assertTrue(SafPathUtils.isLyricsFile("Electronic/Midnight Signal.LRC"))
+        assertFalse(SafPathUtils.isLyricsFile("Electronic/Midnight Signal.flac"))
+    }
+
+    @Test
+    fun `extracts base playlist filename from syncthing conflict`() {
+        assertEquals(
+            "Chill.m3u",
+            SafPathUtils.basePlaylistNameFromConflict("Chill.sync-conflict-20261209-120000-XYZ.m3u"),
+        )
+        assertEquals(
+            "Late Night.m3u8",
+            SafPathUtils.basePlaylistNameFromConflict("Late Night.sync-conflict-20261209-120000-XYZ.m3u8"),
+        )
     }
 }

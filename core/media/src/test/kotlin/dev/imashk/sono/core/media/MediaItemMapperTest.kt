@@ -72,15 +72,17 @@ class MediaItemMapperTest {
     }
 
     @Test
-    fun `browsableFolderItem marks folder as non-playable and browsable`() {
+    fun `browsableFolderItem marks folder as non-playable and browsable with optional subtitle`() {
         val folder = MediaItemMapper.browsableFolderItem(
-            mediaId = MediaItemMapper.SONGS_ID,
-            title = "Songs",
+            mediaId = MediaItemMapper.ALBUMS_ID,
+            title = "Albums",
             mediaType = MediaMetadata.MEDIA_TYPE_FOLDER_ALBUMS,
+            subtitle = "3 albums",
         )
 
-        assertEquals(MediaItemMapper.SONGS_ID, folder.mediaId)
-        assertEquals("Songs", folder.mediaMetadata.title.toString())
+        assertEquals(MediaItemMapper.ALBUMS_ID, folder.mediaId)
+        assertEquals("Albums", folder.mediaMetadata.title.toString())
+        assertEquals("3 albums", folder.mediaMetadata.subtitle.toString())
         assertEquals(true, folder.mediaMetadata.isBrowsable)
         assertEquals(false, folder.mediaMetadata.isPlayable)
         assertEquals(MediaMetadata.MEDIA_TYPE_FOLDER_ALBUMS, folder.mediaMetadata.mediaType)

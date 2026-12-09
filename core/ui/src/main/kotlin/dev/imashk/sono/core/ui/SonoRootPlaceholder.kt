@@ -345,6 +345,9 @@ fun SonoAppShell(
                     onForceRescanClick = viewModel::forceRescanLibrary,
                     onChangeFolderClick = { folderPickerLauncher.launch(null) },
                     onRefreshPlaylists = viewModel::refreshPlaylists,
+                    onDismissConflict = viewModel::dismissConflictFile,
+                    onKeepConflict = viewModel::keepConflictPlaylist,
+                    onRequestLyrics = viewModel::loadLyricsForTrack,
                     onCreatePlaylist = { name, initialTrackId ->
                         viewModel.createPlaylist(name = name, initialTrackId = initialTrackId)
                     },
@@ -393,6 +396,9 @@ fun SonoAppContent(
     onAddToQueue: (Long) -> Unit = {},
     onForceRescanClick: () -> Unit = onRescanClick,
     onRefreshPlaylists: () -> Unit = {},
+    onDismissConflict: (String) -> Unit = {},
+    onKeepConflict: (String) -> Unit = {},
+    onRequestLyrics: (Long) -> Unit = {},
     onCreatePlaylist: (String, Long?) -> Unit = { _, _ -> },
     onAddTrackToPlaylist: (Long, Long) -> Unit = { _, _ -> },
     onRemovePlaylistEntry: (Long, Long, Int) -> Unit = { _, _, _ -> },
@@ -525,6 +531,8 @@ fun SonoAppContent(
                         },
                         onCreatePlaylist = { name -> onCreatePlaylist(name, null) },
                         onRefreshPlaylists = onRefreshPlaylists,
+                        onDismissConflict = onDismissConflict,
+                        onKeepConflict = onKeepConflict,
                     )
                 }
 
@@ -582,6 +590,8 @@ fun SonoAppContent(
                         onTogglePlayPause = onTogglePlayPause,
                         onSkipPrevious = onSkipPrevious,
                         onSkipNext = onSkipNext,
+                        lyrics = uiState.lyrics,
+                        onRequestLyrics = onRequestLyrics,
                         onToggleShuffle = onToggleShuffle,
                         onCycleRepeat = onCycleRepeat,
                         onOpenQueue = { showQueueSheet = true },

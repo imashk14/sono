@@ -3,6 +3,7 @@ package dev.imashk.sono.core.media
 import android.app.PendingIntent
 import android.content.Intent
 import androidx.annotation.OptIn
+import androidx.core.net.toUri
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -24,6 +25,7 @@ import dagger.hilt.android.AndroidEntryPoint
 import dev.imashk.sono.core.data.preferences.PersistedPlaybackState
 import dev.imashk.sono.core.data.preferences.UserPreferencesRepository
 import dev.imashk.sono.core.data.repository.LibraryRepository
+import dev.imashk.sono.core.model.Track
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -33,6 +35,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.guava.future
 import kotlinx.coroutines.launch
+import java.util.Optional
 import javax.inject.Inject
 import kotlin.time.Duration.Companion.seconds
 
@@ -49,6 +52,9 @@ class SonoMediaLibraryService : MediaLibraryService() {
     @Inject
     lateinit var sonoBitmapLoader: SonoBitmapLoader
 
+    @Inject
+    lateinit var widgetNotifier: Optional<PlaybackWidgetNotifier>
+
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var mediaLibrarySession: MediaLibrarySession? = null
     private var persistenceTickerJob: Job? = null
@@ -61,10 +67,12 @@ class SonoMediaLibraryService : MediaLibraryService() {
                 persistenceTickerJob?.cancel()
                 persistCurrentState()
             }
+            notifyWidgetFromPlayer()
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             persistCurrentState()
+            notifyWidgetFromPlayer()
         }
 
         override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
@@ -98,33 +106,168 @@ class SonoMediaLibraryService : MediaLibraryService() {
             pageSize: Int,
             params: LibraryParams?,
         ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> = serviceScope.future {
-            when (parentId) {
-                MediaItemMapper.ROOT_ID -> {
-                    val items = listOf(
-                        MediaItemMapper.browsableFolderItem(
-                            mediaId = MediaItemMapper.SONGS_ID,
-                            title = "Songs",
-                            mediaType = MediaMetadata.MEDIA_TYPE_FOLDER_ALBUMS,
-                        ),
-                    )
-                    val paged = paginate(items, page, pageSize)
-                    LibraryResult.ofItemList(ImmutableList.copyOf(paged), params)
+            val folderArts = libraryRepository.folderArtUris.value
+            val items: List<MediaItem> = when {
+                parentId == MediaItemMapper.ROOT_ID -> listOf(
+                    MediaItemMapper.browsableFolderItem(
+                        mediaId = MediaItemMapper.SONGS_ID,
+                        title = "Songs",
+                        mediaType = MediaMetadata.MEDIA_TYPE_FOLDER_MIXED,
+                    ),
+                    MediaItemMapper.browsableFolderItem(
+                        mediaId = MediaItemMapper.ALBUMS_ID,
+                        title = "Albums",
+                        mediaType = MediaMetadata.MEDIA_TYPE_FOLDER_ALBUMS,
+                    ),
+                    MediaItemMapper.browsableFolderItem(
+                        mediaId = MediaItemMapper.ARTISTS_ID,
+                        title = "Artists",
+                        mediaType = MediaMetadata.MEDIA_TYPE_FOLDER_ARTISTS,
+                    ),
+                    MediaItemMapper.browsableFolderItem(
+                        mediaId = MediaItemMapper.PLAYLISTS_ID,
+                        title = "Playlists",
+                        mediaType = MediaMetadata.MEDIA_TYPE_FOLDER_PLAYLISTS,
+                    ),
+                )
+
+                parentId == MediaItemMapper.SONGS_ID -> {
+                    libraryRepository.tracks.first()
+                        .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.title })
+                        .map { track ->
+                            MediaItemMapper.toMediaItem(track, folderArts[track.folderPath])
+                        }
                 }
 
-                MediaItemMapper.SONGS_ID -> {
-                    val folderArts = libraryRepository.folderArtUris.value
-                    val items = libraryRepository.tracks.first().map { track ->
-                        MediaItemMapper.toMediaItem(
-                            track = track,
-                            folderArtUri = folderArts[track.folderPath],
-                        )
+                parentId == MediaItemMapper.ALBUMS_ID -> {
+                    libraryRepository.tracks.first()
+                        .groupBy { it.albumKey }
+                        .entries
+                        .map { (albumKey, tracks) ->
+                            val first = tracks.minWith(
+                                compareBy<Track> { it.discNumber }
+                                    .thenBy { it.trackNumber }
+                                    .thenBy(String.CASE_INSENSITIVE_ORDER) { it.title },
+                            )
+                            val artUri = tracks.firstNotNullOfOrNull { t ->
+                                MediaItemMapper.artworkUriString(t, folderArts[t.folderPath])?.toUri()
+                            }
+                            MediaItemMapper.browsableFolderItem(
+                                mediaId = "${MediaItemMapper.ALBUM_PREFIX}$albumKey",
+                                title = first.albumTitle,
+                                mediaType = MediaMetadata.MEDIA_TYPE_ALBUM,
+                                subtitle = first.albumArtist ?: first.artistsDisplay,
+                                artworkUri = artUri,
+                            )
+                        }
+                        .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) {
+                            it.mediaMetadata.title?.toString().orEmpty()
+                        })
+                }
+
+                parentId == MediaItemMapper.ARTISTS_ID -> {
+                    val tracks = libraryRepository.tracks.first()
+                    val byArtist = LinkedHashMap<String, MutableList<Track>>()
+                    for (track in tracks) {
+                        val names = track.artists.ifEmpty { listOf(track.artistsDisplay) }
+                            .map { it.trim() }
+                            .filter { it.isNotEmpty() }
+                            .distinct()
+                        for (name in names) {
+                            byArtist.getOrPut(name) { ArrayList() }.add(track)
+                        }
                     }
-                    val paged = paginate(items, page, pageSize)
-                    LibraryResult.ofItemList(ImmutableList.copyOf(paged), params)
+                    byArtist.entries
+                        .map { (artistName, artistTracks) ->
+                            val artUri = artistTracks.firstNotNullOfOrNull { t ->
+                                MediaItemMapper.artworkUriString(t, folderArts[t.folderPath])?.toUri()
+                            }
+                            val songLabel = if (artistTracks.size == 1) "1 song" else "${artistTracks.size} songs"
+                            MediaItemMapper.browsableFolderItem(
+                                mediaId = "${MediaItemMapper.ARTIST_PREFIX}$artistName",
+                                title = artistName,
+                                mediaType = MediaMetadata.MEDIA_TYPE_ARTIST,
+                                subtitle = songLabel,
+                                artworkUri = artUri,
+                            )
+                        }
+                        .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) {
+                            it.mediaMetadata.title?.toString().orEmpty()
+                        })
                 }
 
-                else -> LibraryResult.ofError(SessionError.ERROR_BAD_VALUE)
+                parentId == MediaItemMapper.PLAYLISTS_ID -> {
+                    libraryRepository.playlists.first()
+                        .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })
+                        .map { playlist ->
+                            val artUri = playlist.entries.firstNotNullOfOrNull { entry ->
+                                val t = entry.track ?: return@firstNotNullOfOrNull null
+                                MediaItemMapper.artworkUriString(t, folderArts[t.folderPath])?.toUri()
+                            }
+                            val songLabel = if (playlist.trackCount == 1) "1 song" else "${playlist.trackCount} songs"
+                            MediaItemMapper.browsableFolderItem(
+                                mediaId = "${MediaItemMapper.PLAYLIST_PREFIX}${playlist.id}",
+                                title = playlist.name,
+                                mediaType = MediaMetadata.MEDIA_TYPE_PLAYLIST,
+                                subtitle = songLabel,
+                                artworkUri = artUri,
+                            )
+                        }
+                }
+
+                parentId.startsWith(MediaItemMapper.ALBUM_PREFIX) -> {
+                    val albumKey = parentId.removePrefix(MediaItemMapper.ALBUM_PREFIX)
+                    libraryRepository.tracks.first()
+                        .filter { it.albumKey == albumKey }
+                        .sortedWith(
+                            compareBy<Track> { it.discNumber }
+                                .thenBy { it.trackNumber }
+                                .thenBy(String.CASE_INSENSITIVE_ORDER) { it.title },
+                        )
+                        .map { track ->
+                            MediaItemMapper.toMediaItem(track, folderArts[track.folderPath])
+                        }
+                }
+
+                parentId.startsWith(MediaItemMapper.ARTIST_PREFIX) -> {
+                    val artistName = parentId.removePrefix(MediaItemMapper.ARTIST_PREFIX)
+                    libraryRepository.tracks.first()
+                        .filter { track ->
+                            if (track.artists.isNotEmpty()) {
+                                track.artists.any { it.trim() == artistName }
+                            } else {
+                                track.artistsDisplay.trim() == artistName
+                            }
+                        }
+                        .sortedWith(
+                            compareBy<Track, String>(String.CASE_INSENSITIVE_ORDER) { it.albumTitle }
+                                .thenBy { it.discNumber }
+                                .thenBy { it.trackNumber }
+                                .thenBy(String.CASE_INSENSITIVE_ORDER) { it.title },
+                        )
+                        .map { track ->
+                            MediaItemMapper.toMediaItem(track, folderArts[track.folderPath])
+                        }
+                }
+
+                parentId.startsWith(MediaItemMapper.PLAYLIST_PREFIX) -> {
+                    val playlistId = parentId.removePrefix(MediaItemMapper.PLAYLIST_PREFIX).toLongOrNull()
+                    val playlist = playlistId?.let { id ->
+                        libraryRepository.playlists.first().find { it.id == id }
+                    }
+                    playlist?.entries
+                        ?.mapNotNull { it.track }
+                        ?.map { track ->
+                            MediaItemMapper.toMediaItem(track, folderArts[track.folderPath])
+                        }
+                        ?: emptyList()
+                }
+
+                else -> return@future LibraryResult.ofError(SessionError.ERROR_BAD_VALUE)
             }
+
+            val paged = paginate(items, page, pageSize)
+            LibraryResult.ofItemList(ImmutableList.copyOf(paged), params)
         }
 
         override fun onGetItem(
@@ -138,6 +281,33 @@ class SonoMediaLibraryService : MediaLibraryService() {
                 ?: return@future LibraryResult.ofError(SessionError.ERROR_BAD_VALUE)
             val folderArtUri = libraryRepository.folderArtUris.value[track.folderPath]
             LibraryResult.ofItem(MediaItemMapper.toMediaItem(track, folderArtUri), null)
+        }
+
+        override fun onSearch(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            query: String,
+            params: LibraryParams?,
+        ): ListenableFuture<LibraryResult<Void>> = serviceScope.future {
+            val matches = searchTracks(query)
+            session.notifySearchResultChanged(browser, query, matches.size, params)
+            LibraryResult.ofVoid()
+        }
+
+        override fun onGetSearchResult(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            query: String,
+            page: Int,
+            pageSize: Int,
+            params: LibraryParams?,
+        ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> = serviceScope.future {
+            val folderArts = libraryRepository.folderArtUris.value
+            val items = searchTracks(query).map { track ->
+                MediaItemMapper.toMediaItem(track, folderArts[track.folderPath])
+            }
+            val paged = paginate(items, page, pageSize)
+            LibraryResult.ofItemList(ImmutableList.copyOf(paged), params)
         }
 
         override fun onAddMediaItems(
@@ -215,6 +385,17 @@ class SonoMediaLibraryService : MediaLibraryService() {
         super.onDestroy()
     }
 
+    private suspend fun searchTracks(query: String): List<Track> {
+        val trimmed = query.trim()
+        val tracks = libraryRepository.tracks.first()
+        if (trimmed.isEmpty()) return tracks
+        return tracks.filter { track ->
+            track.title.contains(trimmed, ignoreCase = true) ||
+                track.artistsDisplay.contains(trimmed, ignoreCase = true) ||
+                track.albumTitle.contains(trimmed, ignoreCase = true)
+        }
+    }
+
     private fun restorePlaybackIfEmpty(player: Player) {
         serviceScope.launch {
             if (player.mediaItemCount > 0) return@launch
@@ -240,7 +421,21 @@ class SonoMediaLibraryService : MediaLibraryService() {
             player.repeatMode = saved.repeatMode
             player.playWhenReady = false
             player.prepare()
+            notifyWidgetFromPlayer()
         }
+    }
+
+    private fun notifyWidgetFromPlayer() {
+        val notifier = widgetNotifier.orElse(null) ?: return
+        val player = mediaLibrarySession?.player ?: return
+        val current = player.currentMediaItem
+        val meta = current?.mediaMetadata
+        notifier.notifyPlaybackChanged(
+            trackId = current?.mediaId?.toLongOrNull(),
+            title = meta?.title?.toString(),
+            artist = meta?.artist?.toString(),
+            isPlaying = player.isPlaying,
+        )
     }
 
     private fun startPersistenceTicker() {

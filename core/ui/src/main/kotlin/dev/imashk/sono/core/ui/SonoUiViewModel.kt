@@ -15,9 +15,11 @@ import dev.imashk.sono.core.model.Playlist
 import dev.imashk.sono.core.model.Track
 import dev.imashk.sono.core.ui.coil.TrackCoverRequest
 import dev.imashk.sono.core.ui.model.LibraryGrouping
+import dev.imashk.sono.core.ui.model.LyricsUiState
 import dev.imashk.sono.core.ui.model.PlaybackUiState
 import dev.imashk.sono.core.ui.model.SonoArtworkPalettes
 import dev.imashk.sono.core.ui.model.SonoUiState
+import dev.imashk.sono.core.ui.model.UiLyricLine
 import dev.imashk.sono.core.ui.model.UiPlaylist
 import dev.imashk.sono.core.ui.model.UiPlaylistEntry
 import dev.imashk.sono.core.ui.model.UiTrack
@@ -35,6 +37,7 @@ import javax.inject.Inject
 private data class LocalUiState(
     val searchQuery: String = "",
     val favoriteTrackIds: Set<Long> = emptySet(),
+    val lyrics: LyricsUiState = LyricsUiState(),
     val statusMessage: String? = null,
 )
 
@@ -152,6 +155,7 @@ class SonoUiViewModel @Inject constructor(
             searchQuery = localState.searchQuery,
             songSortOrder = songSortOrder,
             themePreferences = themePreferences,
+            lyrics = localState.lyrics,
             scanState = mergedScanState,
             statusMessage = localState.statusMessage,
         )
@@ -210,6 +214,46 @@ class SonoUiViewModel @Inject constructor(
     fun refreshPlaylists() {
         viewModelScope.launch {
             libraryRepository.syncPlaylistsNow()
+        }
+    }
+
+    fun dismissConflictFile(conflictFileName: String) {
+        viewModelScope.launch {
+            libraryRepository.dismissConflictFile(conflictFileName)
+                .onSuccess { showStatus("Removed conflict \"$conflictFileName\"") }
+                .onFailure { error -> showStatus(error.message ?: "Failed to remove conflict") }
+        }
+    }
+
+    fun keepConflictPlaylist(conflictFileName: String) {
+        viewModelScope.launch {
+            libraryRepository.keepConflictPlaylist(conflictFileName)
+                .onSuccess { showStatus("Restored playlist from conflict copy") }
+                .onFailure { error -> showStatus(error.message ?: "Failed to restore conflict") }
+        }
+    }
+
+    fun loadLyricsForTrack(trackId: Long) {
+        val track = latestSortedDomainTracks.find { it.id == trackId } ?: return
+        localUiState.update {
+            it.copy(lyrics = LyricsUiState(trackId = trackId, isLoading = true))
+        }
+        viewModelScope.launch {
+            val parsed = libraryRepository.loadLyricsForTrack(track)
+            localUiState.update { state ->
+                if (state.lyrics.trackId != trackId) {
+                    state
+                } else {
+                    state.copy(
+                        lyrics = LyricsUiState(
+                            trackId = trackId,
+                            lines = parsed?.lines?.map { UiLyricLine(it.timestampMs, it.text) }.orEmpty(),
+                            isSynced = parsed?.isSynced == true,
+                            isLoading = false,
+                        ),
+                    )
+                }
+            }
         }
     }
 

@@ -1,3 +1,5 @@
 <resources>
     <string name="app_name">Sono</string>
+    <string name="widget_description">Control playback and see the current song from your home screen.</string>
+    <string name="widget_open_app_prompt">Tap to open Sono</string>
 </resources>

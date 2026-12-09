@@ -29,6 +29,7 @@ data class ScannedPlaylistFile(
 data class RootPlaylistScanResult(
     val rootPlaylists: List<ScannedPlaylistFile>,
     val conflictFiles: List<String>,
+    val conflictDocuments: List<ScannedPlaylistFile> = emptyList(),
 )
 
 data class SafScanResult(
@@ -36,6 +37,7 @@ data class SafScanResult(
     val rootPlaylists: List<ScannedPlaylistFile>,
     val folderArtUris: Map<String, String>,
     val conflictFiles: List<String>,
+    val lyricsUris: Map<String, String> = emptyMap(),
 )
 
 @Singleton
@@ -46,6 +48,7 @@ class SafTreeScanner @Inject constructor(
         val rootDocId = DocumentsContract.getTreeDocumentId(treeUri)
         val rootPlaylists = ArrayList<ScannedPlaylistFile>()
         val conflictFiles = ArrayList<String>()
+        val conflictDocuments = ArrayList<ScannedPlaylistFile>()
 
         val projection = arrayOf(
             DocumentsContract.Document.COLUMN_DOCUMENT_ID,
@@ -92,6 +95,15 @@ class SafTreeScanner @Inject constructor(
                 when {
                     SafPathUtils.isSyncConflictPlaylist(normalizedName) -> {
                         conflictFiles.add(normalizedName)
+                        conflictDocuments.add(
+                            ScannedPlaylistFile(
+                                relativePath = normalizedName,
+                                documentUri = documentUri,
+                                displayName = normalizedName,
+                                lastModified = lastModified,
+                                fileSize = fileSize,
+                            ),
+                        )
                     }
 
                     SafPathUtils.isPlaylistFile(normalizedName) -> {
@@ -112,6 +124,7 @@ class SafTreeScanner @Inject constructor(
         return RootPlaylistScanResult(
             rootPlaylists = rootPlaylists,
             conflictFiles = conflictFiles,
+            conflictDocuments = conflictDocuments,
         )
     }
 
@@ -121,6 +134,7 @@ class SafTreeScanner @Inject constructor(
         val rootPlaylists = ArrayList<ScannedPlaylistFile>()
         val folderArtUris = HashMap<String, String>()
         val conflictFiles = ArrayList<String>()
+        val lyricsUris = HashMap<String, String>()
 
         val queue = ArrayDeque<Pair<String, String>>()
         queue.add(rootDocId to "")
@@ -211,6 +225,13 @@ class SafTreeScanner @Inject constructor(
                             )
                         }
 
+                        SafPathUtils.isLyricsFile(normalizedName) -> {
+                            lyricsUris.putIfAbsent(
+                                SafPathUtils.basePathWithoutExtension(relativePath),
+                                documentUri,
+                            )
+                        }
+
                         SafPathUtils.isFolderCoverArt(normalizedName) -> {
                             folderArtUris.putIfAbsent(parentRelPath, documentUri)
                         }
@@ -224,6 +245,7 @@ class SafTreeScanner @Inject constructor(
             rootPlaylists = rootPlaylists,
             folderArtUris = folderArtUris,
             conflictFiles = conflictFiles,
+            lyricsUris = lyricsUris,
         )
     }
 }
@@ -268,6 +290,14 @@ internal object SafPathUtils {
             (lower.endsWith(".m3u") || lower.endsWith(".m3u8"))
     }
 
+    fun basePlaylistNameFromConflict(conflictFileName: String): String {
+        val idx = conflictFileName.indexOf(".sync-conflict-", ignoreCase = true)
+        if (idx < 0) return conflictFileName
+        val prefix = conflictFileName.substring(0, idx)
+        val ext = conflictFileName.substringAfterLast('.', "m3u")
+        return "$prefix.$ext"
+    }
+
     fun isPlaylistFile(name: String): Boolean {
         val ext = name.substringAfterLast('.', "").lowercase()
         return ext in playlistExtensions
@@ -281,6 +311,12 @@ internal object SafPathUtils {
             lowerMime == "audio/x-flac" ||
             lowerMime == "audio/mpeg"
     }
+
+    fun isLyricsFile(name: String): Boolean =
+        name.substringAfterLast('.', "").equals("lrc", ignoreCase = true)
+
+    fun basePathWithoutExtension(relativePath: String): String =
+        normalizeNfc(relativePath.substringBeforeLast('.', relativePath)).lowercase()
 
     fun isFolderCoverArt(name: String): Boolean = name.lowercase() in folderArtNames
 }
