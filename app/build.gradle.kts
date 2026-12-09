@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
@@ -22,6 +24,41 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    val keystorePropertiesText = providers.fileContents(
+        rootProject.layout.projectDirectory.file("keystore.properties"),
+    ).asText.orNull
+    val keystoreProperties = Properties().apply {
+        keystorePropertiesText?.let { load(it.reader()) }
+    }
+
+    fun signingProp(propKey: String, envKey: String): String? =
+        providers.environmentVariable(envKey).orNull?.takeIf { it.isNotBlank() }
+            ?: keystoreProperties.getProperty(propKey)?.takeIf { it.isNotBlank() }
+
+    val releaseStoreFilePath = signingProp("storeFile", "KEYSTORE_FILE")
+    val releaseStorePassword = signingProp("storePassword", "KEYSTORE_PASSWORD")
+    val releaseKeyAlias = signingProp("keyAlias", "KEY_ALIAS")
+    val releaseKeyPassword = signingProp("keyPassword", "KEY_PASSWORD")
+    val releaseKeystoreFile = releaseStoreFilePath?.let { rootProject.file(it) }
+    val hasReleaseSigning = (releaseKeystoreFile?.exists() == true) &&
+        !releaseStorePassword.isNullOrBlank() &&
+        !releaseKeyAlias.isNullOrBlank() &&
+        !releaseKeyPassword.isNullOrBlank()
+    val useDebugSigningFallback = providers.environmentVariable("SIGNING_FALLBACK_DEBUG")
+        .orNull
+        .equals("true", ignoreCase = true)
+
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = releaseKeystoreFile
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
+    }
+
     buildFeatures {
         compose = true
         buildConfig = true
@@ -29,6 +66,11 @@ android {
 
     buildTypes {
         release {
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            } else if (useDebugSigningFallback) {
+                signingConfig = signingConfigs.getByName("debug")
+            }
             optimization {
                 enable = true
                 packageScope = setOf("androidx.**", "kotlin.**", "kotlinx.**")
