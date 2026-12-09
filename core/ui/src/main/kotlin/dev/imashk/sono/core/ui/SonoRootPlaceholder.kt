@@ -1,6 +1,9 @@
 package dev.imashk.sono.core.ui
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -20,12 +23,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.core.content.ContextCompat
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation3.runtime.NavKey
@@ -144,6 +149,26 @@ fun SonoAppShell(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
+    var hasRequestedNotificationPermission by rememberSaveable { mutableStateOf(false) }
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { _ -> }
+
+    val ensureNotificationPermissionIfNeeded = remember(context) {
+        {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasRequestedNotificationPermission) {
+                hasRequestedNotificationPermission = true
+                val granted = ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.POST_NOTIFICATIONS,
+                ) == PackageManager.PERMISSION_GRANTED
+                if (!granted) {
+                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
+            }
+        }
+    }
+
     val folderPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocumentTree(),
     ) { uri ->
@@ -182,9 +207,18 @@ fun SonoAppShell(
             SonoAppContent(
                 uiState = uiState,
                 onSearchQueryChange = viewModel::onSearchQueryChange,
-                onTrackClick = viewModel::selectTrack,
-                onPlayPlaylist = viewModel::playPlaylist,
-                onTogglePlayPause = viewModel::togglePlayPause,
+                onTrackClick = { trackId ->
+                    ensureNotificationPermissionIfNeeded()
+                    viewModel.selectTrack(trackId)
+                },
+                onPlayPlaylist = { playlistId ->
+                    ensureNotificationPermissionIfNeeded()
+                    viewModel.playPlaylist(playlistId)
+                },
+                onTogglePlayPause = {
+                    ensureNotificationPermissionIfNeeded()
+                    viewModel.togglePlayPause()
+                },
                 onSeekTo = viewModel::seekTo,
                 onSkipPrevious = viewModel::skipPrevious,
                 onSkipNext = viewModel::skipNext,

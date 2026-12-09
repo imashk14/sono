@@ -3,7 +3,9 @@ package dev.imashk.sono.core.data.preferences
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -17,6 +19,24 @@ private val Context.userPreferencesDataStore: DataStore<Preferences> by preferen
     name = "sono_preferences",
 )
 
+data class PersistedPlaybackState(
+    val queueTrackIds: List<Long> = emptyList(),
+    val currentTrackId: Long? = null,
+    val positionMs: Long = 0L,
+    val shuffleEnabled: Boolean = false,
+    val repeatMode: Int = 0,
+)
+
+internal object TrackIdListCodec {
+    fun encode(ids: List<Long>): String = ids.joinToString(",")
+
+    fun decode(raw: String?): List<Long> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return raw.split(',')
+            .mapNotNull { token -> token.trim().toLongOrNull() }
+    }
+}
+
 @Singleton
 class UserPreferencesRepository @Inject constructor(
     @param:ApplicationContext private val context: Context,
@@ -24,6 +44,12 @@ class UserPreferencesRepository @Inject constructor(
     private object Keys {
         val MUSIC_TREE_URI = stringPreferencesKey("music_tree_uri")
         val LAST_SCAN_TIMESTAMP_MS = longPreferencesKey("last_scan_timestamp_ms")
+        val QUEUE_TRACK_IDS = stringPreferencesKey("queue_track_ids")
+        val CURRENT_TRACK_ID = longPreferencesKey("current_track_id")
+        val PLAYBACK_POSITION_MS = longPreferencesKey("playback_position_ms")
+        val SHUFFLE_ENABLED = booleanPreferencesKey("shuffle_enabled")
+        val REPEAT_MODE = intPreferencesKey("repeat_mode")
+        val RECENT_TRACK_IDS = stringPreferencesKey("recent_track_ids")
     }
 
     val musicTreeUri: Flow<String?> = context.userPreferencesDataStore.data.map { prefs ->
@@ -32,6 +58,20 @@ class UserPreferencesRepository @Inject constructor(
 
     val lastScanTimestampMs: Flow<Long?> = context.userPreferencesDataStore.data.map { prefs ->
         prefs[Keys.LAST_SCAN_TIMESTAMP_MS]
+    }
+
+    val recentTrackIds: Flow<List<Long>> = context.userPreferencesDataStore.data.map { prefs ->
+        TrackIdListCodec.decode(prefs[Keys.RECENT_TRACK_IDS])
+    }
+
+    val persistedPlaybackState: Flow<PersistedPlaybackState> = context.userPreferencesDataStore.data.map { prefs ->
+        PersistedPlaybackState(
+            queueTrackIds = TrackIdListCodec.decode(prefs[Keys.QUEUE_TRACK_IDS]),
+            currentTrackId = prefs[Keys.CURRENT_TRACK_ID],
+            positionMs = prefs[Keys.PLAYBACK_POSITION_MS] ?: 0L,
+            shuffleEnabled = prefs[Keys.SHUFFLE_ENABLED] ?: false,
+            repeatMode = prefs[Keys.REPEAT_MODE] ?: 0,
+        )
     }
 
     suspend fun setMusicTreeUri(uri: String?) {
@@ -47,6 +87,35 @@ class UserPreferencesRepository @Inject constructor(
     suspend fun setLastScanTimestampMs(timestampMs: Long) {
         context.userPreferencesDataStore.edit { prefs ->
             prefs[Keys.LAST_SCAN_TIMESTAMP_MS] = timestampMs
+        }
+    }
+
+    suspend fun saveRecentTrackIds(ids: List<Long>) {
+        context.userPreferencesDataStore.edit { prefs ->
+            if (ids.isEmpty()) {
+                prefs.remove(Keys.RECENT_TRACK_IDS)
+            } else {
+                prefs[Keys.RECENT_TRACK_IDS] = TrackIdListCodec.encode(ids)
+            }
+        }
+    }
+
+    suspend fun savePlaybackState(state: PersistedPlaybackState) {
+        context.userPreferencesDataStore.edit { prefs ->
+            if (state.queueTrackIds.isEmpty()) {
+                prefs.remove(Keys.QUEUE_TRACK_IDS)
+            } else {
+                prefs[Keys.QUEUE_TRACK_IDS] = TrackIdListCodec.encode(state.queueTrackIds)
+            }
+            val currentId = state.currentTrackId
+            if (currentId == null) {
+                prefs.remove(Keys.CURRENT_TRACK_ID)
+            } else {
+                prefs[Keys.CURRENT_TRACK_ID] = currentId
+            }
+            prefs[Keys.PLAYBACK_POSITION_MS] = state.positionMs.coerceAtLeast(0L)
+            prefs[Keys.SHUFFLE_ENABLED] = state.shuffleEnabled
+            prefs[Keys.REPEAT_MODE] = state.repeatMode
         }
     }
 }
