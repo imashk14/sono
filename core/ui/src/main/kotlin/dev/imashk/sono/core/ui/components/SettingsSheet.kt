@@ -3,41 +3,49 @@ package dev.imashk.sono.core.ui.components
 import android.os.Build
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.ToggleButton
+import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import dev.imashk.sono.core.data.preferences.AppThemeMode
 import dev.imashk.sono.core.data.preferences.AudioPreferences
 import dev.imashk.sono.core.data.preferences.ThemePreferences
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun SettingsBottomSheet(
     themePreferences: ThemePreferences,
@@ -65,7 +73,7 @@ fun SettingsBottomSheet(
         ) {
             Text(
                 text = "Settings",
-                style = MaterialTheme.typography.titleLarge,
+                style = MaterialTheme.typography.titleLargeEmphasized,
                 color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.semantics { heading() },
             )
@@ -74,111 +82,7 @@ fun SettingsBottomSheet(
 
             Text(
                 text = "Theme",
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-
-            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                AppThemeMode.entries.forEachIndexed { index, mode ->
-                    val label = when (mode) {
-                        AppThemeMode.SYSTEM -> "System"
-                        AppThemeMode.LIGHT -> "Light"
-                        AppThemeMode.DARK -> "Dark"
-                    }
-                    SegmentedButton(
-                        selected = themePreferences.themeMode == mode,
-                        onClick = { onThemeModeChange(mode) },
-                        shape = SegmentedButtonDefaults.itemShape(
-                            index = index,
-                            count = AppThemeMode.entries.size,
-                        ),
-                    ) {
-                        Text(label)
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                    Text(
-                        text = "Dynamic color",
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    Text(
-                        text = "Adapt accents from your wallpaper",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Switch(
-                    checked = themePreferences.dynamicColor,
-                    onCheckedChange = onDynamicColorChange,
-                )
-            }
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                    Text(
-                        text = "Album art colors",
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    Text(
-                        text = "Adapt player palette from track artwork",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Switch(
-                    checked = themePreferences.albumDynamicColor,
-                    onCheckedChange = onAlbumDynamicColorChange,
-                )
-            }
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                    Text(
-                        text = "AMOLED pure black",
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    Text(
-                        text = "Use #000000 surfaces in dark theme",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Switch(
-                    checked = themePreferences.amoledBlack,
-                    onCheckedChange = onAmoledBlackChange,
-                )
-            }
-
-            Spacer(modifier = Modifier.height(22.dp))
-
-            Text(
-                text = "Audio",
-                style = MaterialTheme.typography.labelLarge,
+                style = MaterialTheme.typography.labelLargeEmphasized,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.semantics { heading() },
             )
@@ -186,54 +90,110 @@ fun SettingsBottomSheet(
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                    Text(
-                        text = "Bit-perfect USB audio",
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    Text(
-                        text = if (isBitPerfectUsbSupported) {
-                            "Bypass Android mixer on compatible USB DACs (disables software volume and mixing)"
-                        } else {
-                            "Requires Android 14 or newer"
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                val modes = AppThemeMode.entries
+                modes.forEachIndexed { index, mode ->
+                    val label = when (mode) {
+                        AppThemeMode.SYSTEM -> "System"
+                        AppThemeMode.LIGHT -> "Light"
+                        AppThemeMode.DARK -> "Dark"
+                    }
+                    val selected = themePreferences.themeMode == mode
+                    val shapes = when (index) {
+                        0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                        modes.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                        else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+                    }
+                    ToggleButton(
+                        checked = selected,
+                        onCheckedChange = { onThemeModeChange(mode) },
+                        shapes = shapes,
+                        colors = ToggleButtonDefaults.colors(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            checkedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                            checkedContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                        ),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .semantics { role = Role.RadioButton },
+                    ) {
+                        Text(
+                            text = label,
+                            style = if (selected) {
+                                MaterialTheme.typography.labelLargeEmphasized
+                            } else {
+                                MaterialTheme.typography.labelLarge
+                            },
+                            maxLines = 1,
+                        )
+                    }
                 }
-                Switch(
-                    checked = audioPreferences.bitPerfectUsbAudio && isBitPerfectUsbSupported,
-                    onCheckedChange = onBitPerfectUsbAudioChange,
-                    enabled = isBitPerfectUsbSupported,
-                )
             }
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                    Text(
-                        text = "Hardware audio offload",
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    Text(
-                        text = "Use device audio DSP when gapless offload is supported",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Switch(
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                SettingsSwitchRow(
+                    title = "Dynamic color",
+                    subtitle = "Adapt accents from your wallpaper",
+                    checked = themePreferences.dynamicColor,
+                    onCheckedChange = onDynamicColorChange,
+                    index = 0,
+                    count = 3,
+                )
+                SettingsSwitchRow(
+                    title = "Album art colors",
+                    subtitle = "Adapt player palette from track artwork",
+                    checked = themePreferences.albumDynamicColor,
+                    onCheckedChange = onAlbumDynamicColorChange,
+                    index = 1,
+                    count = 3,
+                )
+                SettingsSwitchRow(
+                    title = "AMOLED pure black",
+                    subtitle = "Use #000000 surfaces in dark theme",
+                    checked = themePreferences.amoledBlack,
+                    onCheckedChange = onAmoledBlackChange,
+                    index = 2,
+                    count = 3,
+                )
+            }
+
+            Spacer(modifier = Modifier.height(22.dp))
+
+            Text(
+                text = "Audio",
+                style = MaterialTheme.typography.labelLargeEmphasized,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.semantics { heading() },
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                SettingsSwitchRow(
+                    title = "Bit-perfect USB audio",
+                    subtitle = if (isBitPerfectUsbSupported) {
+                        "Bypass Android mixer on compatible USB DACs (disables software volume and mixing)"
+                    } else {
+                        "Requires Android 14 or newer"
+                    },
+                    checked = audioPreferences.bitPerfectUsbAudio && isBitPerfectUsbSupported,
+                    onCheckedChange = onBitPerfectUsbAudioChange,
+                    enabled = isBitPerfectUsbSupported,
+                    index = 0,
+                    count = 2,
+                )
+                SettingsSwitchRow(
+                    title = "Hardware audio offload",
+                    subtitle = "Use device audio DSP when gapless offload is supported",
                     checked = audioPreferences.audioOffloadEnabled,
                     onCheckedChange = onAudioOffloadChange,
+                    index = 1,
+                    count = 2,
                 )
             }
 
@@ -241,8 +201,9 @@ fun SettingsBottomSheet(
 
             Text(
                 text = "Library",
-                style = MaterialTheme.typography.labelLarge,
+                style = MaterialTheme.typography.labelLargeEmphasized,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.semantics { heading() },
             )
             Spacer(modifier = Modifier.height(10.dp))
 
@@ -256,8 +217,10 @@ fun SettingsBottomSheet(
                         onDismiss()
                     },
                     enabled = !isScanning,
-                    shape = CircleShape,
-                    modifier = Modifier.weight(1f),
+                    shapes = ButtonDefaults.shapes(),
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp),
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Refresh,
@@ -265,15 +228,20 @@ fun SettingsBottomSheet(
                         modifier = Modifier.size(18.dp),
                     )
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Full rescan")
+                    Text(
+                        text = "Full rescan",
+                        style = MaterialTheme.typography.labelLargeEmphasized,
+                    )
                 }
-                OutlinedButton(
+                FilledTonalButton(
                     onClick = {
                         onDismiss()
                         onChangeFolderClick()
                     },
-                    shape = CircleShape,
-                    modifier = Modifier.weight(1f),
+                    shapes = ButtonDefaults.shapes(),
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp),
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.FolderOpen,
@@ -281,9 +249,78 @@ fun SettingsBottomSheet(
                         modifier = Modifier.size(18.dp),
                     )
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Folder")
+                    Text(
+                        text = "Folder",
+                        style = MaterialTheme.typography.labelLargeEmphasized,
+                    )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun SettingsSwitchRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    index: Int,
+    count: Int,
+    enabled: Boolean = true,
+) {
+    Surface(
+        shape = segmentedListItemShape(index = index, count = count),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 12.dp),
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = if (enabled) {
+                        MaterialTheme.colorScheme.onSurface
+                    } else {
+                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
+                    },
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (enabled) {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+                    },
+                )
+            }
+            Switch(
+                checked = checked,
+                onCheckedChange = onCheckedChange,
+                enabled = enabled,
+                thumbContent = if (checked) {
+                    {
+                        Icon(
+                            imageVector = Icons.Rounded.Check,
+                            contentDescription = null,
+                            modifier = Modifier.size(SwitchDefaults.IconSize),
+                        )
+                    }
+                } else {
+                    null
+                },
+            )
         }
     }
 }

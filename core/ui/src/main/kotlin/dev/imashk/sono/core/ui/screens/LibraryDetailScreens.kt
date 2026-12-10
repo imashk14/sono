@@ -11,12 +11,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -24,8 +24,7 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -33,24 +32,32 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
+import androidx.compose.material3.carousel.HorizontalMultiBrowseCarousel
+import androidx.compose.material3.carousel.rememberCarouselState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.window.core.layout.WindowSizeClass
+import dev.imashk.sono.core.ui.components.NowPlayingEqualizerBadge
 import dev.imashk.sono.core.ui.components.TrackArtwork
 import dev.imashk.sono.core.ui.components.TrackListRow
+import dev.imashk.sono.core.ui.components.segmentedListItemShape
 import dev.imashk.sono.core.ui.model.UiAlbum
 import dev.imashk.sono.core.ui.model.UiArtist
 import dev.imashk.sono.core.ui.model.UiTrack
@@ -68,6 +75,7 @@ fun AlbumDetailScreen(
     onShuffleClick: () -> Unit,
     onTrackClick: (Long) -> Unit,
     modifier: Modifier = Modifier,
+    isPlaying: Boolean = false,
     onTrackLongClick: (Long) -> Unit = {},
 ) {
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
@@ -151,17 +159,22 @@ fun AlbumDetailScreen(
                             .fillMaxHeight(),
                         contentPadding = PaddingValues(bottom = navBarBottom + bottomClearance),
                     ) {
-                        items(
+                        itemsIndexed(
                             items = tracks,
-                            key = { it.id },
-                        ) { track ->
+                            key = { _, track -> track.id },
+                        ) { index, track ->
                             AlbumTrackRow(
                                 track = track,
+                                index = index,
+                                totalCount = tracks.size,
                                 isCurrentTrack = track.id == currentTrackId,
+                                isPlaying = isPlaying,
                                 onClick = { onTrackClick(track.id) },
                                 onLongClick = { onTrackLongClick(track.id) },
                             )
-                            Spacer(modifier = Modifier.height(SonoSpacing.xs))
+                            if (index < tracks.lastIndex) {
+                                Spacer(modifier = Modifier.height(2.dp))
+                            }
                         }
                     }
                 }
@@ -225,17 +238,22 @@ fun AlbumDetailScreen(
                     Spacer(modifier = Modifier.height(SonoSpacing.xl))
                 }
 
-                items(
+                itemsIndexed(
                     items = tracks,
-                    key = { it.id },
-                ) { track ->
+                    key = { _, track -> track.id },
+                ) { index, track ->
                     AlbumTrackRow(
                         track = track,
+                        index = index,
+                        totalCount = tracks.size,
                         isCurrentTrack = track.id == currentTrackId,
+                        isPlaying = isPlaying,
                         onClick = { onTrackClick(track.id) },
                         onLongClick = { onTrackLongClick(track.id) },
                     )
-                    Spacer(modifier = Modifier.height(SonoSpacing.xs))
+                    if (index < tracks.lastIndex) {
+                        Spacer(modifier = Modifier.height(2.dp))
+                    }
                 }
             }
         }
@@ -254,6 +272,7 @@ fun ArtistDetailScreen(
     onAlbumClick: (String) -> Unit,
     onTrackClick: (Long) -> Unit,
     modifier: Modifier = Modifier,
+    isPlaying: Boolean = false,
     onTrackLongClick: (Long) -> Unit = {},
 ) {
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
@@ -357,17 +376,25 @@ fun ArtistDetailScreen(
                                 Spacer(modifier = Modifier.height(SonoSpacing.md))
                             }
 
-                            items(
+                            itemsIndexed(
                                 items = tracks,
-                                key = { it.id },
-                            ) { track ->
+                                key = { _, track -> track.id },
+                            ) { index, track ->
                                 TrackListRow(
                                     track = track,
                                     isCurrentTrack = track.id == currentTrackId,
+                                    isPlaying = isPlaying,
                                     onClick = { onTrackClick(track.id) },
                                     onLongClick = { onTrackLongClick(track.id) },
+                                    containerShape = segmentedListItemShape(
+                                        index = index,
+                                        count = tracks.size,
+                                    ),
+                                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
                                 )
-                                Spacer(modifier = Modifier.height(SonoSpacing.xs))
+                                if (index < tracks.lastIndex) {
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                }
                             }
                         }
                     }
@@ -458,17 +485,25 @@ fun ArtistDetailScreen(
                         Spacer(modifier = Modifier.height(SonoSpacing.md))
                     }
 
-                    items(
+                    itemsIndexed(
                         items = tracks,
-                        key = { it.id },
-                    ) { track ->
+                        key = { _, track -> track.id },
+                    ) { index, track ->
                         TrackListRow(
                             track = track,
                             isCurrentTrack = track.id == currentTrackId,
+                            isPlaying = isPlaying,
                             onClick = { onTrackClick(track.id) },
                             onLongClick = { onTrackLongClick(track.id) },
+                            containerShape = segmentedListItemShape(
+                                index = index,
+                                count = tracks.size,
+                            ),
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
                         )
-                        Spacer(modifier = Modifier.height(SonoSpacing.xs))
+                        if (index < tracks.lastIndex) {
+                            Spacer(modifier = Modifier.height(2.dp))
+                        }
                     }
                 }
             }
@@ -476,39 +511,52 @@ fun ArtistDetailScreen(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun ArtistAlbumsRow(
     albums: List<UiAlbum>,
     onAlbumClick: (String) -> Unit,
 ) {
-    LazyRow(
-        horizontalArrangement = Arrangement.spacedBy(SonoSpacing.md),
-    ) {
-        items(
-            items = albums,
-            key = { it.albumKey },
-        ) { album ->
+    val carouselState = rememberCarouselState { albums.size }
+    HorizontalMultiBrowseCarousel(
+        state = carouselState,
+        preferredItemWidth = 148.dp,
+        itemSpacing = SonoSpacing.sm,
+        modifier = Modifier.fillMaxWidth(),
+    ) { index ->
+        val album = albums[index]
+        Box(
+            modifier = Modifier
+                .height(164.dp)
+                .maskClip(MaterialTheme.shapes.extraLarge)
+                .clickable { onAlbumClick(album.albumKey) },
+        ) {
+            TrackArtwork(
+                palette = album.artworkPalette,
+                artworkModel = album.artworkModel,
+                contentDescription = "${album.title} cover",
+                cornerRadius = 0.dp,
+                modifier = Modifier.fillMaxSize(),
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        brush = Brush.verticalGradient(
+                            0.35f to Color.Transparent,
+                            1.0f to Color.Black.copy(alpha = 0.78f),
+                        ),
+                    ),
+            )
             Column(
                 modifier = Modifier
-                    .width(136.dp)
-                    .clip(MaterialTheme.shapes.large)
-                    .clickable { onAlbumClick(album.albumKey) }
-                    .padding(bottom = SonoSpacing.xs),
+                    .align(Alignment.BottomStart)
+                    .padding(horizontal = SonoSpacing.md, vertical = SonoSpacing.md),
             ) {
-                TrackArtwork(
-                    palette = album.artworkPalette,
-                    artworkModel = album.artworkModel,
-                    contentDescription = "${album.title} cover",
-                    cornerRadius = 16.dp,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .aspectRatio(1f),
-                )
-                Spacer(modifier = Modifier.height(SonoSpacing.sm))
                 Text(
                     text = album.title,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    style = MaterialTheme.typography.titleSmallEmphasized,
+                    color = Color.White,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -516,7 +564,7 @@ private fun ArtistAlbumsRow(
                     Text(
                         text = album.releaseYear.toString(),
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = Color.White.copy(alpha = 0.82f),
                     )
                 }
             }
@@ -556,12 +604,14 @@ private fun DetailBackHeader(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun PlayAndShuffleRow(
     enabled: Boolean,
     onPlayAllClick: () -> Unit,
     onShuffleClick: () -> Unit,
 ) {
+    val buttonHeight = ButtonDefaults.MediumContainerHeight
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(SonoSpacing.md),
@@ -569,27 +619,40 @@ private fun PlayAndShuffleRow(
         Button(
             onClick = onPlayAllClick,
             enabled = enabled,
-            shape = CircleShape,
+            shapes = ButtonDefaults.shapes(),
             colors = ButtonDefaults.buttonColors(
                 containerColor = MaterialTheme.colorScheme.primary,
                 contentColor = MaterialTheme.colorScheme.onPrimary,
             ),
-            modifier = Modifier.weight(1f),
+            contentPadding = PaddingValues(horizontal = 20.dp),
+            modifier = Modifier
+                .weight(1.35f)
+                .heightIn(min = buttonHeight),
         ) {
             Icon(
                 imageVector = Icons.Rounded.PlayArrow,
                 contentDescription = null,
-                modifier = Modifier.size(18.dp),
+                modifier = Modifier.size(20.dp),
             )
-            Spacer(modifier = Modifier.width(6.dp))
-            Text("Play")
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = "Play",
+                style = MaterialTheme.typography.titleMediumEmphasized,
+            )
         }
 
-        OutlinedButton(
+        FilledTonalButton(
             onClick = onShuffleClick,
             enabled = enabled,
-            shape = CircleShape,
-            modifier = Modifier.weight(1f),
+            shapes = ButtonDefaults.shapes(),
+            colors = ButtonDefaults.filledTonalButtonColors(
+                containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+            ),
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            modifier = Modifier
+                .weight(1f)
+                .heightIn(min = buttonHeight),
         ) {
             Icon(
                 imageVector = Icons.Rounded.Shuffle,
@@ -597,7 +660,10 @@ private fun PlayAndShuffleRow(
                 modifier = Modifier.size(18.dp),
             )
             Spacer(modifier = Modifier.width(6.dp))
-            Text("Shuffle")
+            Text(
+                text = "Shuffle",
+                style = MaterialTheme.typography.labelLargeEmphasized,
+            )
         }
     }
 }
@@ -605,33 +671,62 @@ private fun PlayAndShuffleRow(
 @Composable
 private fun AlbumTrackRow(
     track: UiTrack,
+    index: Int,
+    totalCount: Int,
     isCurrentTrack: Boolean,
+    isPlaying: Boolean,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
 ) {
+    val rowShape = segmentedListItemShape(index = index, count = totalCount)
+    val containerColor = if (isCurrentTrack) {
+        MaterialTheme.colorScheme.secondaryContainer
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerLow
+    }
+    val primaryTextColor = if (isCurrentTrack) {
+        MaterialTheme.colorScheme.onSecondaryContainer
+    } else {
+        MaterialTheme.colorScheme.onSurface
+    }
+    val secondaryTextColor = if (isCurrentTrack) {
+        MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f)
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .defaultMinSize(minHeight = 56.dp)
-            .clip(MaterialTheme.shapes.medium)
+            .clip(rowShape)
+            .background(containerColor)
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = onLongClick,
             )
-            .padding(vertical = SonoSpacing.sm, horizontal = SonoSpacing.sm),
+            .padding(vertical = SonoSpacing.sm, horizontal = SonoSpacing.md),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            text = if (track.trackNumber > 0) track.trackNumber.toString() else "–",
-            style = MaterialTheme.typography.titleSmall,
-            color = if (isCurrentTrack) {
-                MaterialTheme.colorScheme.primary
-            } else {
-                MaterialTheme.colorScheme.onSurfaceVariant
-            },
-            textAlign = TextAlign.Center,
-            modifier = Modifier.width(30.dp),
-        )
+        if (isCurrentTrack) {
+            Box(
+                modifier = Modifier.width(30.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                NowPlayingEqualizerBadge(
+                    isPlaying = isPlaying,
+                    barColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                )
+            }
+        } else {
+            Text(
+                text = if (track.trackNumber > 0) track.trackNumber.toString() else "–",
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.width(30.dp),
+            )
+        }
         Spacer(modifier = Modifier.width(SonoSpacing.sm + 2.dp))
         Column(
             modifier = Modifier.weight(1f),
@@ -639,19 +734,19 @@ private fun AlbumTrackRow(
         ) {
             Text(
                 text = track.title,
-                style = MaterialTheme.typography.titleMedium,
-                color = if (isCurrentTrack) {
-                    MaterialTheme.colorScheme.primary
+                style = if (isCurrentTrack) {
+                    MaterialTheme.typography.titleMediumEmphasized
                 } else {
-                    MaterialTheme.colorScheme.onSurface
+                    MaterialTheme.typography.titleMedium
                 },
+                color = primaryTextColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
                 text = track.artist,
                 style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = secondaryTextColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -660,7 +755,7 @@ private fun AlbumTrackRow(
         Text(
             text = formatDuration(track.durationMs),
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = secondaryTextColor,
         )
     }
 }

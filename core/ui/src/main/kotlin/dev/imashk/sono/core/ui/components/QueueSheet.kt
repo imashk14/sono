@@ -1,6 +1,8 @@
 package dev.imashk.sono.core.ui.components
 
 import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -17,6 +19,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DragHandle
@@ -24,8 +28,11 @@ import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.RepeatOne
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalIconToggleButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
@@ -56,7 +63,7 @@ import dev.imashk.sono.core.ui.model.UiTrack
 import dev.imashk.sono.core.ui.theme.SonoMotion
 import dev.imashk.sono.core.ui.theme.SonoSpacing
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun QueueBottomSheet(
     queueTracks: List<UiTrack>,
@@ -73,6 +80,17 @@ fun QueueBottomSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val density = LocalDensity.current
     val itemHeightPx = with(density) { 64.dp.toPx() }
+    val toggleShapes = IconButtonDefaults.toggleableShapes(
+        shape = CircleShape,
+        pressedShape = RoundedCornerShape(12.dp),
+        checkedShape = RoundedCornerShape(14.dp),
+    )
+    val toggleColors = IconButtonDefaults.filledTonalIconToggleButtonColors(
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        checkedContainerColor = MaterialTheme.colorScheme.tertiaryContainer,
+        checkedContentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+    )
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -92,7 +110,7 @@ fun QueueBottomSheet(
                 Column {
                     Text(
                         text = "Playing queue",
-                        style = MaterialTheme.typography.titleLarge,
+                        style = MaterialTheme.typography.titleLargeEmphasized,
                         color = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.semantics { heading() },
                     )
@@ -103,19 +121,27 @@ fun QueueBottomSheet(
                     )
                 }
 
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onToggleShuffle) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(SonoSpacing.xs),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    FilledTonalIconToggleButton(
+                        checked = shuffleEnabled,
+                        onCheckedChange = { onToggleShuffle() },
+                        shapes = toggleShapes,
+                        colors = toggleColors,
+                    ) {
                         Icon(
                             imageVector = Icons.Rounded.Shuffle,
                             contentDescription = "Toggle shuffle",
-                            tint = if (shuffleEnabled) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
                         )
                     }
-                    IconButton(onClick = onCycleRepeat) {
+                    FilledTonalIconToggleButton(
+                        checked = repeatMode != 0,
+                        onCheckedChange = { onCycleRepeat() },
+                        shapes = toggleShapes,
+                        colors = toggleColors,
+                    ) {
                         Icon(
                             imageVector = if (repeatMode == 1) {
                                 Icons.Rounded.RepeatOne
@@ -123,11 +149,6 @@ fun QueueBottomSheet(
                                 Icons.Rounded.Repeat
                             },
                             contentDescription = "Cycle repeat mode",
-                            tint = if (repeatMode != 0) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
                         )
                     }
                 }
@@ -167,6 +188,16 @@ fun QueueBottomSheet(
                         val latestCount by rememberUpdatedState(queueTracks.size)
                         var isDragging by remember { mutableStateOf(false) }
                         var dragOffsetY by remember { mutableFloatStateOf(0f) }
+                        val dragScale by animateFloatAsState(
+                            targetValue = if (isDragging) 1.02f else 1f,
+                            animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+                            label = "queueDragScale",
+                        )
+                        val dragShadow by animateDpAsState(
+                            targetValue = if (isDragging) 6.dp else 0.dp,
+                            animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+                            label = "queueDragShadow",
+                        )
 
                         LaunchedEffect(isDragging) {
                             if (!isDragging && dragOffsetY != 0f) {
@@ -199,20 +230,29 @@ fun QueueBottomSheet(
                             }
                         }
 
+                        val rowShape = segmentedListItemShape(
+                            index = index,
+                            count = queueTracks.size,
+                        )
                         Surface(
-                            shape = MaterialTheme.shapes.medium,
+                            shape = rowShape,
                             color = if (isCurrent) {
                                 MaterialTheme.colorScheme.secondaryContainer
                             } else {
-                                MaterialTheme.colorScheme.surface
+                                MaterialTheme.colorScheme.surfaceContainerLow
                             },
+                            shadowElevation = dragShadow,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .defaultMinSize(minHeight = 56.dp)
                                 .animateItem(placementSpec = SonoMotion.spatialFast())
                                 .zIndex(if (isDragging || dragOffsetY != 0f) 1f else 0f)
-                                .graphicsLayer { translationY = dragOffsetY }
-                                .clip(MaterialTheme.shapes.medium)
+                                .graphicsLayer {
+                                    translationY = dragOffsetY
+                                    scaleX = dragScale
+                                    scaleY = dragScale
+                                }
+                                .clip(rowShape)
                                 .semantics {
                                     if (reorderActions.isNotEmpty()) {
                                         customActions = reorderActions
@@ -273,7 +313,11 @@ fun QueueBottomSheet(
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = track.title,
-                                        style = MaterialTheme.typography.titleSmall,
+                                        style = if (isCurrent) {
+                                            MaterialTheme.typography.titleSmallEmphasized
+                                        } else {
+                                            MaterialTheme.typography.titleSmall
+                                        },
                                         color = if (isCurrent) {
                                             MaterialTheme.colorScheme.onSecondaryContainer
                                         } else {
@@ -312,7 +356,9 @@ fun QueueBottomSheet(
                                 }
                             }
                         }
-                        Spacer(modifier = Modifier.height(SonoSpacing.xs))
+                        if (index < queueTracks.lastIndex) {
+                            Spacer(modifier = Modifier.height(2.dp))
+                        }
                     }
                 }
             }

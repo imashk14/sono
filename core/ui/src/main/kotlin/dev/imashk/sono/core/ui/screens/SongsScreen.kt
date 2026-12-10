@@ -3,6 +3,7 @@ package dev.imashk.sono.core.ui.screens
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,27 +25,28 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.DriveFileMove
 import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.rounded.Done
 import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.ToggleButton
+import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -58,7 +60,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -70,6 +76,7 @@ import dev.imashk.sono.core.ui.components.SonoSearchBar
 import dev.imashk.sono.core.ui.components.SonoTopLevelTab
 import dev.imashk.sono.core.ui.components.TrackArtwork
 import dev.imashk.sono.core.ui.components.TrackListRow
+import dev.imashk.sono.core.ui.components.segmentedListItemShape
 import dev.imashk.sono.core.ui.model.LibraryGrouping
 import dev.imashk.sono.core.ui.model.LibrarySection
 import dev.imashk.sono.core.ui.model.SonoSampleData
@@ -215,30 +222,46 @@ fun SongsScreen(
                     .padding(start = horizontalMargin, end = horizontalMargin - SonoSpacing.sm),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                LazyRow(
-                    modifier = Modifier.weight(1f),
-                    horizontalArrangement = Arrangement.spacedBy(SonoSpacing.sm),
+                @OptIn(ExperimentalMaterial3ExpressiveApi::class)
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    items(
-                        items = LibrarySection.entries,
-                        key = { it.name },
-                    ) { section ->
+                    val sections = LibrarySection.entries
+                    sections.forEachIndexed { index, section ->
                         val selected = section == selectedSection
-                        FilterChip(
-                            selected = selected,
-                            onClick = { selectedSection = section },
-                            label = {
-                                Text(
-                                    text = section.label,
-                                    style = MaterialTheme.typography.labelLarge,
-                                )
-                            },
-                            shape = CircleShape,
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                        val shapes = when (index) {
+                            0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                            sections.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                            else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+                        }
+                        ToggleButton(
+                            checked = selected,
+                            onCheckedChange = { selectedSection = section },
+                            shapes = shapes,
+                            colors = ToggleButtonDefaults.colors(
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                checkedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                checkedContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                             ),
-                        )
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                            modifier = Modifier.semantics { role = Role.RadioButton },
+                        ) {
+                            Text(
+                                text = section.label,
+                                style = if (selected) {
+                                    MaterialTheme.typography.labelLargeEmphasized
+                                } else {
+                                    MaterialTheme.typography.labelLarge
+                                },
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
                     }
                 }
 
@@ -305,17 +328,25 @@ fun SongsScreen(
                                     bottom = bottomPadding,
                                 ),
                             ) {
-                                items(
+                                itemsIndexed(
                                     items = filteredTracks,
-                                    key = { it.id },
-                                ) { track ->
+                                    key = { _, track -> track.id },
+                                ) { index, track ->
                                     TrackListRow(
                                         track = track,
                                         isCurrentTrack = track.id == uiState.playback.currentTrack?.id,
+                                        isPlaying = uiState.playback.isPlaying,
                                         onClick = { onTrackClick(track.id) },
                                         onLongClick = { onTrackLongClick(track.id) },
+                                        containerShape = segmentedListItemShape(
+                                            index = index,
+                                            count = filteredTracks.size,
+                                        ),
+                                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
                                     )
-                                    Spacer(modifier = Modifier.height(SonoSpacing.sm))
+                                    if (index < filteredTracks.lastIndex) {
+                                        Spacer(modifier = Modifier.height(2.dp))
+                                    }
                                 }
                             }
 
@@ -388,15 +419,21 @@ fun SongsScreen(
                                     bottom = bottomPadding,
                                 ),
                             ) {
-                                items(
+                                itemsIndexed(
                                     items = filteredArtists,
-                                    key = { it.name },
-                                ) { artist ->
+                                    key = { _, artist -> artist.name },
+                                ) { index, artist ->
                                     ArtistListRow(
                                         artist = artist,
                                         onClick = { onArtistClick(artist.name) },
+                                        containerShape = segmentedListItemShape(
+                                            index = index,
+                                            count = filteredArtists.size,
+                                        ),
                                     )
-                                    Spacer(modifier = Modifier.height(SonoSpacing.sm))
+                                    if (index < filteredArtists.lastIndex) {
+                                        Spacer(modifier = Modifier.height(2.dp))
+                                    }
                                 }
                             }
 
@@ -432,7 +469,7 @@ fun SongsScreen(
                             if (currentFolderPath.isNotEmpty() && query.isEmpty()) {
                                 item(key = "folder_parent") {
                                     Surface(
-                                        shape = MaterialTheme.shapes.medium,
+                                        shape = MaterialTheme.shapes.largeIncreased,
                                         color = MaterialTheme.colorScheme.surfaceContainerLow,
                                         onClick = {
                                             currentFolderPath = currentFolderPath.substringBeforeLast('/', "")
@@ -479,28 +516,48 @@ fun SongsScreen(
                                     )
                                 }
                             } else {
-                                items(
+                                itemsIndexed(
                                     items = filteredSubfolders,
-                                    key = { "folder_${it.path}" },
-                                ) { folder ->
+                                    key = { _, folder -> "folder_${folder.path}" },
+                                ) { index, folder ->
                                     FolderRow(
                                         folder = folder,
                                         onClick = { currentFolderPath = folder.path },
+                                        containerShape = segmentedListItemShape(
+                                            index = index,
+                                            count = filteredSubfolders.size,
+                                        ),
                                     )
-                                    Spacer(modifier = Modifier.height(SonoSpacing.sm))
+                                    if (index < filteredSubfolders.lastIndex) {
+                                        Spacer(modifier = Modifier.height(2.dp))
+                                    }
                                 }
 
-                                items(
+                                if (filteredSubfolders.isNotEmpty() && filteredFolderTracks.isNotEmpty()) {
+                                    item(key = "folder_tracks_gap") {
+                                        Spacer(modifier = Modifier.height(SonoSpacing.md))
+                                    }
+                                }
+
+                                itemsIndexed(
                                     items = filteredFolderTracks,
-                                    key = { it.id },
-                                ) { track ->
+                                    key = { _, track -> track.id },
+                                ) { index, track ->
                                     TrackListRow(
                                         track = track,
                                         isCurrentTrack = track.id == uiState.playback.currentTrack?.id,
+                                        isPlaying = uiState.playback.isPlaying,
                                         onClick = { onFolderTrackClick(folderQueueIds, track.id) },
                                         onLongClick = { onTrackLongClick(track.id) },
+                                        containerShape = segmentedListItemShape(
+                                            index = index,
+                                            count = filteredFolderTracks.size,
+                                        ),
+                                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
                                     )
-                                    Spacer(modifier = Modifier.height(SonoSpacing.sm))
+                                    if (index < filteredFolderTracks.lastIndex) {
+                                        Spacer(modifier = Modifier.height(2.dp))
+                                    }
                                 }
                             }
                         }
@@ -569,6 +626,7 @@ private fun ArtistListRow(
     artist: UiArtist,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    containerShape: Shape = MaterialTheme.shapes.medium,
 ) {
     val albumLabel = if (artist.albumCount == 1) "1 album" else "${artist.albumCount} albums"
     val songLabel = if (artist.trackIds.size == 1) "1 song" else "${artist.trackIds.size} songs"
@@ -577,9 +635,10 @@ private fun ArtistListRow(
         modifier = modifier
             .fillMaxWidth()
             .defaultMinSize(minHeight = 56.dp)
-            .clip(MaterialTheme.shapes.medium)
+            .clip(containerShape)
+            .background(MaterialTheme.colorScheme.surfaceContainerLow)
             .clickable(onClick = onClick)
-            .padding(vertical = SonoSpacing.xs + 2.dp, horizontal = SonoSpacing.xs),
+            .padding(vertical = SonoSpacing.xs + 2.dp, horizontal = SonoSpacing.md),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         TrackArtwork(
@@ -614,6 +673,7 @@ private fun FolderRow(
     folder: UiFolder,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    containerShape: Shape = MaterialTheme.shapes.medium,
 ) {
     val subtitle = buildString {
         if (folder.subfolderCount > 0) {
@@ -627,9 +687,10 @@ private fun FolderRow(
         modifier = modifier
             .fillMaxWidth()
             .defaultMinSize(minHeight = 56.dp)
-            .clip(MaterialTheme.shapes.medium)
+            .clip(containerShape)
+            .background(MaterialTheme.colorScheme.surfaceContainerLow)
             .clickable(onClick = onClick)
-            .padding(vertical = SonoSpacing.xs + 2.dp, horizontal = SonoSpacing.xs),
+            .padding(vertical = SonoSpacing.xs + 2.dp, horizontal = SonoSpacing.md),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Surface(
@@ -679,6 +740,7 @@ private fun SongsScreenPreview() {
             SonoFloatingBottomBar(
                 selectedTab = SonoTopLevelTab.Songs,
                 isPlaying = false,
+                currentTrack = SonoSampleData.initialState.playback.currentTrack,
                 onTabSelected = {},
                 onNowPlayingClick = {},
                 modifier = Modifier.align(Alignment.BottomCenter),

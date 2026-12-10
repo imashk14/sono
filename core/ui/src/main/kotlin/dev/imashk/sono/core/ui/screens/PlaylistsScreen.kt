@@ -31,6 +31,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
@@ -51,8 +52,11 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -85,6 +89,7 @@ import dev.imashk.sono.core.ui.components.SonoSearchBar
 import dev.imashk.sono.core.ui.components.SonoTopLevelTab
 import dev.imashk.sono.core.ui.components.TrackArtwork
 import dev.imashk.sono.core.ui.components.TrackListRow
+import dev.imashk.sono.core.ui.components.segmentedListItemShape
 import dev.imashk.sono.core.ui.model.SonoArtworkPalettes
 import dev.imashk.sono.core.ui.model.SonoSampleData
 import dev.imashk.sono.core.ui.model.SonoUiState
@@ -154,6 +159,7 @@ fun PlaylistsScreen(
                 key = "search_bar",
                 span = { GridItemSpan(maxLineSpan) },
             ) {
+                @OptIn(ExperimentalMaterial3ExpressiveApi::class)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(SonoSpacing.md),
@@ -164,19 +170,22 @@ fun PlaylistsScreen(
                         onQueryChange = onSearchQueryChange,
                         modifier = Modifier.weight(1f),
                     )
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    FilledTonalIconButton(
                         onClick = { showCreateDialog = true },
+                        shapes = IconButtonDefaults.shapes(
+                            shape = RoundedCornerShape(18.dp),
+                            pressedShape = RoundedCornerShape(12.dp),
+                        ),
+                        colors = IconButtonDefaults.filledTonalIconButtonColors(
+                            containerColor = MaterialTheme.colorScheme.primaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        ),
                         modifier = Modifier.size(56.dp),
                     ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Rounded.Add,
-                                contentDescription = "Create playlist",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
+                        Icon(
+                            imageVector = Icons.Rounded.Add,
+                            contentDescription = "Create playlist",
+                        )
                     }
                 }
             }
@@ -484,7 +493,7 @@ private fun PlaylistGridCard(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun PlaylistDetailScreen(
     playlist: UiPlaylist,
@@ -494,6 +503,7 @@ fun PlaylistDetailScreen(
     onPlayAllClick: () -> Unit,
     onTrackClick: (Long) -> Unit,
     modifier: Modifier = Modifier,
+    isPlaying: Boolean = false,
     onAddTrack: (Long) -> Unit = {},
     onRemoveEntry: (Long, Int) -> Unit = { _, _ -> },
     onMoveEntry: (Int, Int) -> Unit = { _, _ -> },
@@ -611,22 +621,23 @@ fun PlaylistDetailScreen(
                         Button(
                             onClick = onPlayAllClick,
                             enabled = resolvedTrackCount > 0,
-                            shape = CircleShape,
+                            shapes = ButtonDefaults.shapes(),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = MaterialTheme.colorScheme.primary,
                                 contentColor = MaterialTheme.colorScheme.onPrimary,
                             ),
-                            contentPadding = PaddingValues(horizontal = 24.dp, vertical = 10.dp),
+                            contentPadding = PaddingValues(horizontal = 24.dp),
+                            modifier = Modifier.heightIn(min = ButtonDefaults.MediumContainerHeight),
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.PlayArrow,
                                 contentDescription = null,
-                                modifier = Modifier.size(18.dp),
+                                modifier = Modifier.size(20.dp),
                             )
-                            Spacer(modifier = Modifier.width(6.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
                             Text(
                                 text = "Play",
-                                style = MaterialTheme.typography.labelLarge,
+                                style = MaterialTheme.typography.labelLargeEmphasized,
                             )
                         }
                     }
@@ -657,13 +668,14 @@ fun PlaylistDetailScreen(
                                     totalCount = playlist.entries.size,
                                     isEditMode = isEditMode,
                                     isCurrentTrack = entry.track?.id != null && entry.track.id == currentTrackId,
+                                    isPlaying = isPlaying,
                                     onPlayTrack = { entry.track?.let { onTrackClick(it.id) } },
                                     onMoveUp = { onMoveEntry(index, index - 1) },
                                     onMoveDown = { onMoveEntry(index, index + 1) },
                                     onRemove = { onRemoveEntry(entry.entryId, index) },
                                     modifier = Modifier
                                         .animateItem(placementSpec = SonoMotion.spatialFast())
-                                        .padding(bottom = SonoSpacing.sm),
+                                        .padding(bottom = if (index < playlist.entries.lastIndex) 2.dp else 0.dp),
                                 )
                             }
                         }
@@ -745,22 +757,23 @@ fun PlaylistDetailScreen(
                             Button(
                                 onClick = onPlayAllClick,
                                 enabled = resolvedTrackCount > 0,
-                                shape = CircleShape,
+                                shapes = ButtonDefaults.shapes(),
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = MaterialTheme.colorScheme.primary,
                                     contentColor = MaterialTheme.colorScheme.onPrimary,
                                 ),
-                                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
+                                contentPadding = PaddingValues(horizontal = 24.dp),
+                                modifier = Modifier.heightIn(min = ButtonDefaults.MediumContainerHeight),
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.PlayArrow,
                                     contentDescription = null,
-                                    modifier = Modifier.size(18.dp),
+                                    modifier = Modifier.size(20.dp),
                                 )
-                                Spacer(modifier = Modifier.width(6.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
                                 Text(
                                     text = "Play",
-                                    style = MaterialTheme.typography.labelLarge,
+                                    style = MaterialTheme.typography.labelLargeEmphasized,
                                 )
                             }
                         }
@@ -788,13 +801,14 @@ fun PlaylistDetailScreen(
                             totalCount = playlist.entries.size,
                             isEditMode = isEditMode,
                             isCurrentTrack = entry.track?.id != null && entry.track.id == currentTrackId,
+                            isPlaying = isPlaying,
                             onPlayTrack = { entry.track?.let { onTrackClick(it.id) } },
                             onMoveUp = { onMoveEntry(index, index - 1) },
                             onMoveDown = { onMoveEntry(index, index + 1) },
                             onRemove = { onRemoveEntry(entry.entryId, index) },
                             modifier = Modifier
                                 .animateItem(placementSpec = SonoMotion.spatialFast())
-                                .padding(bottom = SonoSpacing.sm),
+                                .padding(bottom = if (index < playlist.entries.lastIndex) 2.dp else 0.dp),
                         )
                     }
                 }
@@ -948,12 +962,14 @@ private fun PlaylistEntryRow(
     totalCount: Int,
     isEditMode: Boolean,
     isCurrentTrack: Boolean,
+    isPlaying: Boolean,
     onPlayTrack: () -> Unit,
     onMoveUp: () -> Unit,
     onMoveDown: () -> Unit,
     onRemove: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val rowShape = segmentedListItemShape(index = index, count = totalCount)
     Row(
         modifier = modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -963,13 +979,18 @@ private fun PlaylistEntryRow(
                 TrackListRow(
                     track = entry.track,
                     isCurrentTrack = isCurrentTrack,
+                    isPlaying = isPlaying,
                     onClick = onPlayTrack,
+                    containerShape = rowShape,
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
                 )
             } else {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(vertical = SonoSpacing.xs + 2.dp, horizontal = SonoSpacing.xs),
+                        .clip(rowShape)
+                        .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                        .padding(vertical = SonoSpacing.xs + 2.dp, horizontal = SonoSpacing.md),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Surface(
@@ -1172,6 +1193,7 @@ private fun PlaylistsScreenPreview() {
             SonoFloatingBottomBar(
                 selectedTab = SonoTopLevelTab.Playlists,
                 isPlaying = false,
+                currentTrack = SonoSampleData.initialState.playback.currentTrack,
                 onTabSelected = {},
                 onNowPlayingClick = {},
                 modifier = Modifier.align(Alignment.BottomCenter),

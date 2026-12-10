@@ -1,5 +1,6 @@
 package dev.imashk.sono.core.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -8,6 +9,11 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -22,6 +28,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -36,7 +43,6 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
@@ -497,16 +503,6 @@ private fun NowPlayingOrbTrigger(
     Box(
         modifier = modifier
             .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-            .graphicsLayer {
-                shape = MorphingPolygonShape(
-                    morph = morph,
-                    progress = morphProgress,
-                    rotationDegrees = maskRotation,
-                )
-                clip = true
-                shadowElevation = 3.dp.toPx()
-            }
-            .background(MaterialTheme.colorScheme.primaryContainer)
             .semantics {
                 contentDescription = "Open Now Playing"
             }
@@ -517,48 +513,96 @@ private fun NowPlayingOrbTrigger(
             ),
         contentAlignment = Alignment.Center,
     ) {
-        if (currentTrack != null) {
-            TrackArtwork(
-                palette = currentTrack.artworkPalette,
-                artworkModel = currentTrack.artworkModel,
-                contentDescription = null,
-                cornerRadius = 0.dp,
-                modifier = Modifier.fillMaxSize(),
-            )
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.24f)),
-            )
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    shape = MorphingPolygonShape(
+                        morph = morph,
+                        progress = morphProgress,
+                        rotationDegrees = maskRotation,
+                    )
+                    clip = true
+                    shadowElevation = 3.dp.toPx()
+                }
+                .background(MaterialTheme.colorScheme.primaryContainer),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (currentTrack != null) {
+                TrackArtwork(
+                    palette = currentTrack.artworkPalette,
+                    artworkModel = currentTrack.artworkModel,
+                    contentDescription = null,
+                    cornerRadius = 0.dp,
+                    modifier = Modifier.fillMaxSize(),
+                )
+                AnimatedVisibility(
+                    visible = !isPlaying,
+                    enter = fadeIn(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec()),
+                    exit = fadeOut(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec()),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Color.Black.copy(alpha = 0.28f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.92f),
+                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.size(28.dp),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Pause,
+                                    contentDescription = "Paused",
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            } else {
+                Icon(
+                    imageVector = if (isPlaying) {
+                        Icons.Outlined.PauseCircle
+                    } else {
+                        Icons.Outlined.PlayCircle
+                    },
+                    contentDescription = "Now playing",
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.size(26.dp),
+                )
+            }
+        }
+
+        AnimatedVisibility(
+            visible = currentTrack != null && isPlaying,
+            enter = fadeIn(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec()) +
+                scaleIn(animationSpec = MaterialTheme.motionScheme.fastSpatialSpec()),
+            exit = fadeOut(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec()) +
+                scaleOut(animationSpec = MaterialTheme.motionScheme.fastSpatialSpec()),
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .offset(x = 2.dp, y = 2.dp),
+        ) {
             Surface(
                 shape = CircleShape,
-                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.90f),
+                color = MaterialTheme.colorScheme.primaryContainer,
                 contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                modifier = Modifier.size(30.dp),
+                border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.surface),
+                shadowElevation = 2.dp,
+                modifier = Modifier.size(22.dp),
             ) {
                 Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = if (isPlaying) {
-                            Icons.Rounded.Pause
-                        } else {
-                            Icons.Rounded.PlayArrow
-                        },
-                        contentDescription = if (isPlaying) "Playing" else "Paused",
-                        modifier = Modifier.size(18.dp),
+                    NowPlayingEqualizerBadge(
+                        isPlaying = true,
+                        barColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.size(11.dp),
                     )
                 }
             }
-        } else {
-            Icon(
-                imageVector = if (isPlaying) {
-                    Icons.Outlined.PauseCircle
-                } else {
-                    Icons.Outlined.PlayCircle
-                },
-                contentDescription = "Now playing",
-                tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                modifier = Modifier.size(26.dp),
-            )
         }
     }
 }

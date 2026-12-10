@@ -24,6 +24,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -35,7 +36,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
@@ -43,6 +44,7 @@ import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
@@ -50,6 +52,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
 import androidx.compose.runtime.Composable
@@ -66,6 +69,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -88,6 +92,7 @@ import dev.imashk.sono.core.ui.components.SonoFloatingBottomBar
 import dev.imashk.sono.core.ui.components.SonoNavigationDrawerContent
 import dev.imashk.sono.core.ui.components.SonoNavigationRail
 import dev.imashk.sono.core.ui.components.SonoTopLevelTab
+import dev.imashk.sono.core.ui.components.segmentedListItemShape
 import dev.imashk.sono.core.ui.model.SonoSampleData
 import dev.imashk.sono.core.ui.model.SonoUiState
 import dev.imashk.sono.core.ui.model.UiPlaylist
@@ -596,6 +601,9 @@ fun SonoAppContent(
                                 onContinueCardClick = { navState.navigate(SonoRoute.NowPlaying) },
                                 onTogglePlayPause = onTogglePlayPause,
                                 onTrackClick = onTrackClick,
+                                onAlbumClick = { albumKey ->
+                                    navState.navigate(SonoRoute.AlbumDetail(albumKey))
+                                },
                                 onRescanClick = onRescanClick,
                                 onChangeFolderClick = onChangeFolderClick,
                                 onTrackLongClick = { trackId -> pendingTrackActionId = trackId },
@@ -640,6 +648,7 @@ fun SonoAppContent(
                                     album = album,
                                     tracks = albumTracks,
                                     currentTrackId = uiState.playback.currentTrack?.id,
+                                    isPlaying = uiState.playback.isPlaying,
                                     onBackClick = { navState.navigateBack() },
                                     onPlayAllClick = {
                                         onPlayAlbum(album.albumKey, false, null)
@@ -676,6 +685,7 @@ fun SonoAppContent(
                                     albums = artistAlbums,
                                     tracks = artistTracks,
                                     currentTrackId = uiState.playback.currentTrack?.id,
+                                    isPlaying = uiState.playback.isPlaying,
                                     onBackClick = { navState.navigateBack() },
                                     onPlayAllClick = {
                                         onPlayArtist(artist.name, false, null)
@@ -723,6 +733,7 @@ fun SonoAppContent(
                                     playlist = playlist,
                                     availableTracks = uiState.tracks,
                                     currentTrackId = uiState.playback.currentTrack?.id,
+                                    isPlaying = uiState.playback.isPlaying,
                                     onBackClick = { navState.navigateBack() },
                                     onPlayAllClick = {
                                         onPlayPlaylist(playlist.id)
@@ -970,6 +981,7 @@ fun SonoAppContent(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun TrackActionsSheet(
     title: String,
@@ -979,19 +991,26 @@ private fun TrackActionsSheet(
     onAddToPlaylist: () -> Unit,
 ) {
     val transparentListColors = ListItemDefaults.colors(containerColor = Color.Transparent)
+    val actions = listOf(
+        Triple("Play next", Icons.Rounded.SkipNext, onPlayNext),
+        Triple("Add to queue", Icons.AutoMirrored.Rounded.QueueMusic, onAddToQueue),
+        Triple("Add to playlist", Icons.AutoMirrored.Rounded.PlaylistAdd, onAddToPlaylist),
+    )
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .padding(horizontal = SonoSpacing.lg)
             .padding(bottom = SonoSpacing.xl),
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = SonoSpacing.xl),
+                .padding(horizontal = SonoSpacing.sm),
         ) {
             Text(
                 text = title,
-                style = MaterialTheme.typography.titleMedium,
+                style = MaterialTheme.typography.titleMediumEmphasized,
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -1004,49 +1023,37 @@ private fun TrackActionsSheet(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        Spacer(modifier = Modifier.height(SonoSpacing.sm))
+        Spacer(modifier = Modifier.height(SonoSpacing.md))
 
-        ListItem(
-            headlineContent = { Text("Play next") },
-            leadingContent = {
-                Icon(
-                    imageVector = Icons.Rounded.SkipNext,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            },
-            colors = transparentListColors,
-            modifier = Modifier.clickable(onClick = onPlayNext),
-        )
-
-        ListItem(
-            headlineContent = { Text("Add to queue") },
-            leadingContent = {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            },
-            colors = transparentListColors,
-            modifier = Modifier.clickable(onClick = onAddToQueue),
-        )
-
-        ListItem(
-            headlineContent = { Text("Add to playlist") },
-            leadingContent = {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.PlaylistAdd,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            },
-            colors = transparentListColors,
-            modifier = Modifier.clickable(onClick = onAddToPlaylist),
-        )
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            actions.forEachIndexed { index, (label, icon, onClick) ->
+                val shape = segmentedListItemShape(index = index, count = actions.size)
+                Surface(
+                    shape = shape,
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(shape)
+                        .clickable(onClick = onClick),
+                ) {
+                    ListItem(
+                        headlineContent = { Text(label) },
+                        leadingContent = {
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        },
+                        colors = transparentListColors,
+                    )
+                }
+            }
+        }
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun AddToPlaylistPickerSheet(
     trackTitle: String,
@@ -1058,68 +1065,90 @@ private fun AddToPlaylistPickerSheet(
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .padding(horizontal = SonoSpacing.lg)
             .padding(bottom = SonoSpacing.xl),
     ) {
         Text(
             text = "Add \"$trackTitle\" to playlist",
-            style = MaterialTheme.typography.titleMedium,
+            style = MaterialTheme.typography.titleMediumEmphasized,
             color = MaterialTheme.colorScheme.onSurface,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = SonoSpacing.xl),
+            modifier = Modifier.padding(horizontal = SonoSpacing.sm),
         )
+        Spacer(modifier = Modifier.height(SonoSpacing.md))
+        Surface(
+            shape = MaterialTheme.shapes.largeIncreased,
+            color = MaterialTheme.colorScheme.primaryContainer,
+            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(MaterialTheme.shapes.largeIncreased)
+                .clickable(onClick = onCreateNewPlaylist),
+        ) {
+            ListItem(
+                headlineContent = {
+                    Text(
+                        text = "Create new playlist",
+                        style = MaterialTheme.typography.titleSmallEmphasized,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    )
+                },
+                leadingContent = {
+                    Icon(
+                        imageVector = Icons.Rounded.Add,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    )
+                },
+                colors = transparentListColors,
+            )
+        }
         Spacer(modifier = Modifier.height(SonoSpacing.sm))
-        ListItem(
-            headlineContent = {
-                Text(
-                    text = "Create new playlist",
-                    color = MaterialTheme.colorScheme.primary,
-                )
-            },
-            leadingContent = {
-                Icon(
-                    imageVector = Icons.Rounded.Add,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                )
-            },
-            colors = transparentListColors,
-            modifier = Modifier.clickable(onClick = onCreateNewPlaylist),
-        )
         LazyColumn(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(max = 320.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            items(
+            itemsIndexed(
                 items = playlists,
-                key = { it.id },
-            ) { playlist ->
-                ListItem(
-                    headlineContent = {
-                        Text(
-                            text = playlist.name,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    },
-                    leadingContent = {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.PlaylistPlay,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    },
-                    trailingContent = {
-                        Text(
-                            text = "${playlist.trackIds.size}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    },
-                    colors = transparentListColors,
-                    modifier = Modifier.clickable { onSelectPlaylist(playlist.id) },
-                )
+                key = { _, it -> it.id },
+            ) { index, playlist ->
+                val shape = segmentedListItemShape(index = index, count = playlists.size)
+                Surface(
+                    shape = shape,
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(shape)
+                        .clickable { onSelectPlaylist(playlist.id) },
+                ) {
+                    ListItem(
+                        headlineContent = {
+                            Text(
+                                text = playlist.name,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        },
+                        leadingContent = {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.PlaylistPlay,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        },
+                        trailingContent = {
+                            Text(
+                                text = "${playlist.trackIds.size}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        },
+                        colors = transparentListColors,
+                    )
+                }
             }
         }
     }
