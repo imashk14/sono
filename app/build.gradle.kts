@@ -14,12 +14,25 @@ android {
         version = release(37)
     }
 
+    val appVersionName = providers.gradleProperty("versionName").orNull
+        ?.takeIf { it.isNotBlank() }
+        ?: providers.environmentVariable("VERSION_NAME").orNull?.takeIf { it.isNotBlank() }
+        ?: "0.1.0"
+    val appVersionCode = (
+        providers.gradleProperty("versionCode").orNull
+            ?: providers.environmentVariable("VERSION_CODE").orNull
+        )
+        ?.trim()
+        ?.toIntOrNull()
+        ?.takeIf { it > 0 }
+        ?: 1
+
     defaultConfig {
         applicationId = "dev.imashk.sono"
         minSdk = 31
         targetSdk = 37
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = appVersionCode
+        versionName = appVersionName
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

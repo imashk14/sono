@@ -47,6 +47,61 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      - name: Resolve version
+        id: version
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          if [[ "${{ github.ref }}" == refs/tags/* ]]; then
+            RAW_TAG="${{ github.ref_name }}"
+          elif [ -n "$INPUT_TAG" ]; then
+            RAW_TAG="$INPUT_TAG"
+          else
+            RAW_TAG=""
+          fi
+
+          if [ -n "$RAW_TAG" ]; then
+            VERSION_TAG="$RAW_TAG"
+            VERSION_NAME="${RAW_TAG#v}"
+          else
+            VERSION_TAG="sha-${GITHUB_SHA::7}"
+            VERSION_NAME="0.1.0-sha.${GITHUB_SHA::7}"
+          fi
+
+          if [ -n "$RAW_TAG" ] && [[ "$VERSION_NAME" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)(-(.+))?$ ]]; then
+            MAJOR="${BASH_REMATCH[1]}"
+            MINOR="${BASH_REMATCH[2]}"
+            PATCH="${BASH_REMATCH[3]}"
+            PRERELEASE="${BASH_REMATCH[5]}"
+
+            if [ -z "$PRERELEASE" ]; then
+              OFFSET=99
+            elif [[ "$PRERELEASE" =~ ^alpha\.?([0-9]+)?$ ]]; then
+              OFFSET=$(( 10#${BASH_REMATCH[1]:-0} ))
+              OFFSET=$(( OFFSET > 19 ? 19 : OFFSET ))
+            elif [[ "$PRERELEASE" =~ ^beta\.?([0-9]+)?$ ]]; then
+              OFFSET=$(( 20 + 10#${BASH_REMATCH[1]:-0} ))
+              OFFSET=$(( OFFSET > 49 ? 49 : OFFSET ))
+            elif [[ "$PRERELEASE" =~ ^rc\.?([0-9]+)?$ ]]; then
+              OFFSET=$(( 50 + 10#${BASH_REMATCH[1]:-0} ))
+              OFFSET=$(( OFFSET > 98 ? 98 : OFFSET ))
+            else
+              OFFSET=0
+            fi
+
+            VERSION_CODE=$(( 10#$MAJOR * 1000000 + 10#$MINOR * 10000 + 10#$PATCH * 100 + OFFSET ))
+          else
+            VERSION_CODE=$(( 10#$RUN_NUMBER ))
+          fi
+
+          echo "VERSION_NAME=$VERSION_NAME" >> "$GITHUB_ENV"
+          echo "VERSION_CODE=$VERSION_CODE" >> "$GITHUB_ENV"
+          echo "tag=$VERSION_TAG" >> "$GITHUB_OUTPUT"
+          echo "name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
+          echo "code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
+          echo "Resolved version: tag=$VERSION_TAG versionName=$VERSION_NAME versionCode=$VERSION_CODE"
+
       - name: Run unit tests
         run: ./gradlew testDebugUnitTest --stacktrace
 
@@ -80,16 +135,8 @@ jobs:
         id: package
         env:
           SIGNED_MODE: ${{ steps.signing.outputs.signed_mode }}
-          INPUT_TAG: ${{ inputs.tag }}
+          VERSION: ${{ steps.version.outputs.tag }}
         run: |
-          if [[ "${{ github.ref }}" == refs/tags/* ]]; then
-            VERSION="${{ github.ref_name }}"
-          elif [ -n "$INPUT_TAG" ]; then
-            VERSION="$INPUT_TAG"
-          else
-            VERSION="sha-${GITHUB_SHA::7}"
-          fi
-
           SUFFIX=""
           if [ "$SIGNED_MODE" != "release" ]; then
             SUFFIX="-debug"
