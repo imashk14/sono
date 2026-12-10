@@ -23,7 +23,9 @@ object DatabaseModule {
         context,
         SonoDatabase::class.java,
         "sono.db",
-    ).build()
+    )
+        .addMigrations(SonoDatabase.MIGRATION_1_2)
+        .build()
 
     @Provides
     fun provideLibraryDao(database: SonoDatabase): LibraryDao = database.libraryDao()

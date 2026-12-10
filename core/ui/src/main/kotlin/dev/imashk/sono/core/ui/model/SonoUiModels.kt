@@ -103,7 +103,22 @@ data class UiTrack(
     val trackNumber: Int = 0,
     val discNumber: Int = 1,
     val releaseYear: Int = 0,
+    val bitrateKbps: Int = 0,
+    val sampleRateHz: Int = 0,
+    val isLossless: Boolean = false,
+    val formatLabel: String? = null,
 )
+
+@Immutable
+data class AudioQualityUi(
+    val isLossless: Boolean,
+    val bitrateKbps: Int = 0,
+    val sampleRateHz: Int = 0,
+    val formatLabel: String? = null,
+) {
+    val hasDetails: Boolean
+        get() = isLossless || bitrateKbps > 0 || sampleRateHz > 0 || !formatLabel.isNullOrBlank()
+}
 
 @Immutable
 data class UiAlbum(
@@ -161,6 +176,7 @@ data class PlaybackUiState(
     val currentQueueIndex: Int = 0,
     val shuffleEnabled: Boolean = false,
     val repeatMode: Int = 0,
+    val audioQuality: AudioQualityUi? = null,
 ) {
     val progress: Float
         get() {
@@ -174,9 +190,17 @@ data class PlaybackUiState(
 }
 
 @Immutable
+data class UiLyricWord(
+    val startMs: Long,
+    val endMs: Long?,
+    val text: String,
+)
+
+@Immutable
 data class UiLyricLine(
     val timestampMs: Long?,
     val text: String,
+    val words: List<UiLyricWord> = emptyList(),
 )
 
 @Immutable
@@ -240,6 +264,34 @@ fun formatDuration(durationMs: Long): String {
     return "$minutes:${seconds.toString().padStart(2, '0')}"
 }
 
+fun formatBitrateKbps(bitrateKbps: Int): String? =
+    if (bitrateKbps > 0) "$bitrateKbps kb/s" else null
+
+fun formatSampleRateKhz(sampleRateHz: Int): String? {
+    if (sampleRateHz <= 0) return null
+    return if (sampleRateHz % 1000 == 0) {
+        "${sampleRateHz / 1000} kHz"
+    } else {
+        val roundedTenths = (sampleRateHz + 50) / 100
+        val whole = roundedTenths / 10
+        val tenth = roundedTenths % 10
+        if (tenth == 0) "$whole kHz" else "$whole.$tenth kHz"
+    }
+}
+
+fun AudioQualityUi.formattedDetails(): String {
+    val parts = buildList {
+        if (isLossless) {
+            add("Lossless")
+        } else if (!formatLabel.isNullOrBlank()) {
+            add(formatLabel)
+        }
+        formatBitrateKbps(bitrateKbps)?.let(::add)
+        formatSampleRateKhz(sampleRateHz)?.let(::add)
+    }
+    return parts.joinToString(separator = " · ")
+}
+
 object SonoSampleData {
     val tracks: List<UiTrack> = listOf(
         UiTrack(
@@ -252,6 +304,10 @@ object SonoSampleData {
             folderPath = "Electronic",
             trackNumber = 1,
             releaseYear = 2025,
+            bitrateKbps = 980,
+            sampleRateHz = 44_100,
+            isLossless = true,
+            formatLabel = "FLAC",
         ),
         UiTrack(
             id = 2L,
@@ -263,6 +319,10 @@ object SonoSampleData {
             folderPath = "Electronic",
             trackNumber = 2,
             releaseYear = 2025,
+            bitrateKbps = 320,
+            sampleRateHz = 44_100,
+            isLossless = false,
+            formatLabel = "MP3",
         ),
         UiTrack(
             id = 3L,
@@ -367,6 +427,38 @@ object SonoSampleData {
         samplePlaylist(id = 6L, name = "Favorites", trackIds = listOf(1L, 3L, 5L)),
     )
 
+    val sampleSyncedLyrics: LyricsUiState = LyricsUiState(
+        trackId = 1L,
+        isSynced = true,
+        isLoading = false,
+        lines = listOf(
+            UiLyricLine(
+                timestampMs = 78_000L,
+                text = "Signals fading out across the bay",
+            ),
+            UiLyricLine(
+                timestampMs = 82_500L,
+                text = "Hold the frequency until the dawn",
+                words = listOf(
+                    UiLyricWord(82_500L, 83_000L, "Hold "),
+                    UiLyricWord(83_000L, 83_300L, "the "),
+                    UiLyricWord(83_300L, 84_200L, "frequency "),
+                    UiLyricWord(84_200L, 84_800L, "until "),
+                    UiLyricWord(84_800L, 85_100L, "the "),
+                    UiLyricWord(85_100L, 86_000L, "dawn"),
+                ),
+            ),
+            UiLyricLine(
+                timestampMs = 86_500L,
+                text = "Every quiet echo pulls us home",
+            ),
+            UiLyricLine(
+                timestampMs = 91_000L,
+                text = "Drifting through the amber city glow",
+            ),
+        ),
+    )
+
     val initialState: SonoUiState = SonoUiState(
         isPreferencesLoaded = true,
         musicTreeUri = "content://sample/music",
@@ -380,6 +472,12 @@ object SonoSampleData {
             positionMs = 84_000L, // 1:24
             isPlaying = false,
             queueTrackIds = tracks.map { it.id },
+            audioQuality = AudioQualityUi(
+                isLossless = true,
+                bitrateKbps = 980,
+                sampleRateHz = 44_100,
+                formatLabel = "FLAC",
+            ),
         ),
     )
 }

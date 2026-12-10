@@ -44,6 +44,10 @@ data class TrackEntity(
     val releaseYear: Int,
     @ColumnInfo(name = "duration_ms")
     val durationMs: Long,
+    @ColumnInfo(name = "bitrate_kbps", defaultValue = "0")
+    val bitrateKbps: Int = 0,
+    @ColumnInfo(name = "sample_rate_hz", defaultValue = "0")
+    val sampleRateHz: Int = 0,
     @ColumnInfo(name = "has_embedded_art")
     val hasEmbeddedArt: Boolean,
 )

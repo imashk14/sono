@@ -177,6 +177,22 @@ class LibraryRepository @Inject constructor(
         }
     }
 
+    suspend fun ensureTrackAudioProperties(track: Track) {
+        if (track.bitrateKbps > 0 && track.sampleRateHz > 0) return
+        withContext(Dispatchers.IO) {
+            val props = tagLibMetadataReader.readAudioProperties(track.documentUri) ?: return@withContext
+            val bitrate = props.bitrate.coerceAtLeast(0)
+            val sampleRate = props.sampleRate.coerceAtLeast(0)
+            if (bitrate > 0 || sampleRate > 0) {
+                libraryDao.updateTrackAudioProperties(
+                    id = track.id,
+                    bitrateKbps = bitrate,
+                    sampleRateHz = sampleRate,
+                )
+            }
+        }
+    }
+
     suspend fun syncLibrary(forceFullRescan: Boolean = false) {
         syncMutex.withLock {
             val treeUriString = userPreferencesRepository.musicTreeUri.first()
@@ -331,6 +347,8 @@ class LibraryRepository @Inject constructor(
             discNumber = track.discNumber,
             releaseYear = track.releaseYear,
             durationMs = track.durationMs,
+            bitrateKbps = track.bitrateKbps,
+            sampleRateHz = track.sampleRateHz,
             hasEmbeddedArt = track.hasEmbeddedArt,
             lastModified = track.lastModified,
             fileSize = track.fileSize,

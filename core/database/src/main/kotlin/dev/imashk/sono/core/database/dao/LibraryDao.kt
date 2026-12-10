@@ -149,6 +149,9 @@ interface LibraryDao {
     @Query("UPDATE tracks SET document_uri = :documentUri WHERE id = :id")
     suspend fun updateTrackDocumentUri(id: Long, documentUri: String)
 
+    @Query("UPDATE tracks SET bitrate_kbps = :bitrateKbps, sample_rate_hz = :sampleRateHz WHERE id = :id")
+    suspend fun updateTrackAudioProperties(id: Long, bitrateKbps: Int, sampleRateHz: Int)
+
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertTrack(track: TrackEntity): Long
 

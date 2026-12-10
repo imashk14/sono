@@ -57,6 +57,14 @@ class TagLibMetadataReader @Inject constructor(
     } catch (_: Exception) {
         null
     }
+
+    fun readAudioProperties(documentUri: String): AudioProperties? = try {
+        context.contentResolver.openFileDescriptor(documentUri.toUri(), "r")?.use { pfd ->
+            TagLib.getAudioProperties(pfd.detachFd(), AudioPropertiesReadStyle.Average)
+        }
+    } catch (_: Exception) {
+        null
+    }
 }
 
 internal object TagMetadataMapper {
@@ -87,6 +95,8 @@ internal object TagMetadataMapper {
         val discNumber = parseLeadingInt(firstValue(props, "DISCNUMBER", "DISC")) ?: 1
         val releaseYear = parseYear(firstValue(props, "DATE", "YEAR", "ORIGINALDATE")) ?: 0
         val durationMs = (audioProperties?.length ?: 0).coerceAtLeast(0).toLong()
+        val bitrateKbps = (audioProperties?.bitrate ?: 0).coerceAtLeast(0)
+        val sampleRateHz = (audioProperties?.sampleRate ?: 0).coerceAtLeast(0)
         val hasEmbeddedArt = metadata?.pictures?.isNotEmpty() == true
 
         val entity = TrackEntity(
@@ -105,6 +115,8 @@ internal object TagMetadataMapper {
             discNumber = discNumber,
             releaseYear = releaseYear,
             durationMs = durationMs,
+            bitrateKbps = bitrateKbps,
+            sampleRateHz = sampleRateHz,
             hasEmbeddedArt = hasEmbeddedArt,
         )
 

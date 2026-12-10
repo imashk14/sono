@@ -66,6 +66,8 @@ class TagMetadataMapperTest {
         assertEquals(2, payload.entity.discNumber)
         assertEquals(2025, payload.entity.releaseYear)
         assertEquals(222_000L, payload.entity.durationMs)
+        assertEquals(980, payload.entity.bitrateKbps)
+        assertEquals(44_100, payload.entity.sampleRateHz)
         assertTrue(payload.entity.hasEmbeddedArt)
     }
 
@@ -93,6 +95,8 @@ class TagMetadataMapperTest {
         assertEquals(1, payload.entity.discNumber)
         assertEquals(0, payload.entity.releaseYear)
         assertEquals(0L, payload.entity.durationMs)
+        assertEquals(0, payload.entity.bitrateKbps)
+        assertEquals(0, payload.entity.sampleRateHz)
         assertFalse(payload.entity.hasEmbeddedArt)
     }
 }

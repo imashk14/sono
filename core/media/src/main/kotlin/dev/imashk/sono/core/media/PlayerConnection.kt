@@ -2,8 +2,12 @@ package dev.imashk.sono.core.media
 
 import android.content.ComponentName
 import android.content.Context
+import androidx.annotation.OptIn
 import androidx.core.content.ContextCompat
+import androidx.media3.common.C
+import androidx.media3.common.Format
 import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
@@ -34,6 +38,9 @@ data class SonoPlayerState(
     val durationMs: Long = 0L,
     val shuffleEnabled: Boolean = false,
     val repeatMode: Int = Player.REPEAT_MODE_OFF,
+    val audioMimeType: String? = null,
+    val audioBitrateKbps: Int = 0,
+    val audioSampleRateHz: Int = 0,
 )
 
 @Singleton
@@ -276,6 +283,7 @@ class PlayerConnection @Inject constructor(
         }
     }
 
+    @OptIn(UnstableApi::class)
     private fun syncFromPlayer(player: Player) {
         val count = player.mediaItemCount
         val queueIds = buildList(count) {
@@ -285,6 +293,35 @@ class PlayerConnection @Inject constructor(
         }
         val currentId = player.currentMediaItem?.mediaId?.toLongOrNull()
         val duration = player.duration.takeIf { it > 0L } ?: 0L
+
+        var audioMimeType: String? = null
+        var audioBitrateKbps = 0
+        var audioSampleRateHz = 0
+        for (group in player.currentTracks.groups) {
+            if (group.type == C.TRACK_TYPE_AUDIO && group.isSelected) {
+                for (i in 0 until group.length) {
+                    if (group.isTrackSelected(i)) {
+                        val format = group.getTrackFormat(i)
+                        audioMimeType = format.sampleMimeType ?: format.containerMimeType
+                        if (format.sampleRate != Format.NO_VALUE && format.sampleRate > 0) {
+                            audioSampleRateHz = format.sampleRate
+                        }
+                        val bps = when {
+                            format.bitrate != Format.NO_VALUE && format.bitrate > 0 -> format.bitrate
+                            format.averageBitrate != Format.NO_VALUE && format.averageBitrate > 0 -> {
+                                format.averageBitrate
+                            }
+                            else -> 0
+                        }
+                        if (bps > 0) {
+                            audioBitrateKbps = (bps + 500) / 1000
+                        }
+                        break
+                    }
+                }
+                break
+            }
+        }
 
         _playerState.value = SonoPlayerState(
             isConnected = true,
@@ -296,6 +333,9 @@ class PlayerConnection @Inject constructor(
             durationMs = duration,
             shuffleEnabled = player.shuffleModeEnabled,
             repeatMode = player.repeatMode,
+            audioMimeType = audioMimeType,
+            audioBitrateKbps = audioBitrateKbps,
+            audioSampleRateHz = audioSampleRateHz,
         )
     }
 

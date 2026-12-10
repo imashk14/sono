@@ -15,15 +15,18 @@ import dev.imashk.sono.core.model.LibraryScanState
 import dev.imashk.sono.core.model.Playlist
 import dev.imashk.sono.core.model.Track
 import dev.imashk.sono.core.ui.coil.TrackCoverRequest
+import dev.imashk.sono.core.ui.model.AudioQualityUi
 import dev.imashk.sono.core.ui.model.LibraryGrouping
 import dev.imashk.sono.core.ui.model.LyricsUiState
 import dev.imashk.sono.core.ui.model.PlaybackUiState
 import dev.imashk.sono.core.ui.model.SonoArtworkPalettes
 import dev.imashk.sono.core.ui.model.SonoUiState
 import dev.imashk.sono.core.ui.model.UiLyricLine
+import dev.imashk.sono.core.ui.model.UiLyricWord
 import dev.imashk.sono.core.ui.model.UiPlaylist
 import dev.imashk.sono.core.ui.model.UiPlaylistEntry
 import dev.imashk.sono.core.ui.model.UiTrack
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -54,6 +57,8 @@ class SonoUiViewModel @Inject constructor(
     private var latestDomainPlaylists: List<Playlist> = emptyList()
     private var latestRecentIds: List<Long> = emptyList()
     private var lastRecordedTrackId: Long? = null
+    private var lyricsLoadJob: Job? = null
+    private val backfilledAudioPropertyTrackIds = HashSet<Long>()
 
     val uiState: StateFlow<SonoUiState> = combine(
         userPreferencesRepository.musicTreeUri,
@@ -153,6 +158,7 @@ class SonoUiViewModel @Inject constructor(
                 currentQueueIndex = playerState.currentIndex,
                 shuffleEnabled = playerState.shuffleEnabled,
                 repeatMode = playerState.repeatMode,
+                audioQuality = resolveAudioQuality(currentTrack, playerState),
             ),
             favoriteTrackIds = localState.favoriteTrackIds,
             searchQuery = localState.searchQuery,
@@ -182,6 +188,9 @@ class SonoUiViewModel @Inject constructor(
         viewModelScope.launch {
             playerConnection.playerState.collect { playerState ->
                 val activeId = playerState.currentTrackId
+                if (activeId != null) {
+                    ensureAudioPropertiesBackfilled(activeId)
+                }
                 if (activeId != null && playerState.isPlaying && activeId != lastRecordedTrackId) {
                     val previousId = lastRecordedTrackId
                     lastRecordedTrackId = activeId
@@ -239,10 +248,12 @@ class SonoUiViewModel @Inject constructor(
 
     fun loadLyricsForTrack(trackId: Long) {
         val track = latestSortedDomainTracks.find { it.id == trackId } ?: return
+        ensureAudioPropertiesBackfilled(trackId)
+        lyricsLoadJob?.cancel()
         localUiState.update {
             it.copy(lyrics = LyricsUiState(trackId = trackId, isLoading = true))
         }
-        viewModelScope.launch {
+        lyricsLoadJob = viewModelScope.launch {
             val parsed = libraryRepository.loadLyricsForTrack(track)
             localUiState.update { state ->
                 if (state.lyrics.trackId != trackId) {
@@ -251,7 +262,19 @@ class SonoUiViewModel @Inject constructor(
                     state.copy(
                         lyrics = LyricsUiState(
                             trackId = trackId,
-                            lines = parsed?.lines?.map { UiLyricLine(it.timestampMs, it.text) }.orEmpty(),
+                            lines = parsed?.lines?.map { line ->
+                                UiLyricLine(
+                                    timestampMs = line.timestampMs,
+                                    text = line.text,
+                                    words = line.words.map { word ->
+                                        UiLyricWord(
+                                            startMs = word.startMs,
+                                            endMs = word.endMs,
+                                            text = word.text,
+                                        )
+                                    },
+                                )
+                            }.orEmpty(),
                             isSynced = parsed?.isSynced == true,
                             isLoading = false,
                         ),
@@ -576,6 +599,59 @@ class SonoUiViewModel @Inject constructor(
         }
     }
 
+    private fun ensureAudioPropertiesBackfilled(trackId: Long) {
+        val track = latestSortedDomainTracks.find { it.id == trackId } ?: return
+        if (track.bitrateKbps > 0 && track.sampleRateHz > 0) return
+        if (!backfilledAudioPropertyTrackIds.add(trackId)) return
+        viewModelScope.launch {
+            libraryRepository.ensureTrackAudioProperties(track)
+        }
+    }
+
+    private fun resolveAudioQuality(
+        track: UiTrack?,
+        playerState: SonoPlayerState,
+    ): AudioQualityUi? {
+        if (track == null) return null
+        val isPlayerForTrack = playerState.currentTrackId == track.id
+        val mime = if (isPlayerForTrack) playerState.audioMimeType?.lowercase() else null
+        val isLossless = when {
+            mime != null && mime in LOSSLESS_MIME_TYPES -> true
+            mime != null && mime in LOSSY_MIME_TYPES -> false
+            else -> track.isLossless
+        }
+        val bitrateKbps = when {
+            track.bitrateKbps > 0 -> track.bitrateKbps
+            isPlayerForTrack && playerState.audioBitrateKbps > 0 -> playerState.audioBitrateKbps
+            else -> 0
+        }
+        val sampleRateHz = when {
+            isPlayerForTrack && playerState.audioSampleRateHz > 0 -> playerState.audioSampleRateHz
+            track.sampleRateHz > 0 -> track.sampleRateHz
+            else -> 0
+        }
+        val formatLabel = formatLabelFromMime(mime) ?: track.formatLabel
+        val quality = AudioQualityUi(
+            isLossless = isLossless,
+            bitrateKbps = bitrateKbps,
+            sampleRateHz = sampleRateHz,
+            formatLabel = formatLabel,
+        )
+        return quality.takeIf { it.hasDetails }
+    }
+
+    private fun formatLabelFromMime(mime: String?): String? = when (mime) {
+        "audio/flac", "audio/x-flac" -> "FLAC"
+        "audio/alac" -> "ALAC"
+        "audio/wav", "audio/x-wav", "audio/raw" -> "WAV"
+        "audio/aiff", "audio/x-aiff" -> "AIFF"
+        "audio/mpeg", "audio/mp3" -> "MP3"
+        "audio/mp4a-latm", "audio/aac" -> "AAC"
+        "audio/opus" -> "OPUS"
+        "audio/vorbis", "audio/ogg" -> "OGG"
+        else -> null
+    }
+
     private fun Track.toUiTrack(folderArtUri: String?): UiTrack = UiTrack(
         id = id,
         title = title,
@@ -596,5 +672,36 @@ class SonoUiViewModel @Inject constructor(
         trackNumber = trackNumber,
         discNumber = discNumber,
         releaseYear = releaseYear,
+        bitrateKbps = bitrateKbps,
+        sampleRateHz = sampleRateHz,
+        isLossless = isLossless,
+        formatLabel = fileExtension.takeIf { it.isNotEmpty() }?.uppercase(),
     )
+
+    companion object {
+        private val LOSSLESS_MIME_TYPES = setOf(
+            "audio/flac",
+            "audio/x-flac",
+            "audio/alac",
+            "audio/raw",
+            "audio/wav",
+            "audio/x-wav",
+            "audio/aiff",
+            "audio/x-aiff",
+            "audio/dsd",
+            "audio/true-hd",
+            "audio/mlp",
+        )
+        private val LOSSY_MIME_TYPES = setOf(
+            "audio/mpeg",
+            "audio/mp3",
+            "audio/mp4a-latm",
+            "audio/aac",
+            "audio/opus",
+            "audio/vorbis",
+            "audio/ogg",
+            "audio/ac3",
+            "audio/eac3",
+        )
+    }
 }

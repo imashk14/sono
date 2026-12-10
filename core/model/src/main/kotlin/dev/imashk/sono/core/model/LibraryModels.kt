@@ -16,10 +16,33 @@ data class Track(
     val discNumber: Int,
     val releaseYear: Int,
     val durationMs: Long,
+    val bitrateKbps: Int = 0,
+    val sampleRateHz: Int = 0,
     val hasEmbeddedArt: Boolean,
     val lastModified: Long,
     val fileSize: Long,
-)
+) {
+    val fileExtension: String
+        get() = relativePath.substringAfterLast('.', "").lowercase()
+
+    val isLossless: Boolean
+        get() = fileExtension in LOSSLESS_EXTENSIONS
+
+    companion object {
+        val LOSSLESS_EXTENSIONS: Set<String> = setOf(
+            "flac",
+            "wav",
+            "alac",
+            "aiff",
+            "aif",
+            "ape",
+            "wv",
+            "pcm",
+            "dsf",
+            "dff",
+        )
+    }
+}
 
 data class Album(
     val albumKey: String,
