@@ -389,6 +389,8 @@ fun SonoAppShell(
                     onThemeModeChange = viewModel::setThemeMode,
                     onDynamicColorChange = viewModel::setDynamicColor,
                     onAmoledBlackChange = viewModel::setAmoledBlack,
+                    onBitPerfectUsbAudioChange = viewModel::setBitPerfectUsbAudio,
+                    onAudioOffloadChange = viewModel::setAudioOffloadEnabled,
                     onSortOrderChange = viewModel::setSongSortOrder,
                     modifier = modifier,
                 )
@@ -438,6 +440,8 @@ fun SonoAppContent(
     onThemeModeChange: (AppThemeMode) -> Unit = {},
     onDynamicColorChange: (Boolean) -> Unit = {},
     onAmoledBlackChange: (Boolean) -> Unit = {},
+    onBitPerfectUsbAudioChange: (Boolean) -> Unit = {},
+    onAudioOffloadChange: (Boolean) -> Unit = {},
     onSortOrderChange: (SongSortOrder) -> Unit = {},
 ) {
     val navState = remember { SonoNavigationState(SonoRoute.Home) }
@@ -946,11 +950,14 @@ fun SonoAppContent(
     if (showSettingsSheet) {
         SettingsBottomSheet(
             themePreferences = uiState.themePreferences,
+            audioPreferences = uiState.audioPreferences,
             isScanning = uiState.scanState.isScanning,
             onDismiss = { showSettingsSheet = false },
             onThemeModeChange = onThemeModeChange,
             onDynamicColorChange = onDynamicColorChange,
             onAmoledBlackChange = onAmoledBlackChange,
+            onBitPerfectUsbAudioChange = onBitPerfectUsbAudioChange,
+            onAudioOffloadChange = onAudioOffloadChange,
             onForceRescanClick = onForceRescanClick,
             onChangeFolderClick = onChangeFolderClick,
         )

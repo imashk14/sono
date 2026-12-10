@@ -1,6 +1,7 @@
 package dev.imashk.sono.core.media
 
 import android.app.PendingIntent
+import android.content.Context
 import android.content.Intent
 import androidx.annotation.OptIn
 import androidx.core.net.toUri
@@ -9,8 +10,13 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionParameters
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.AudioTrackAudioOutputProvider
+import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.mp3.Mp3Extractor
@@ -22,6 +28,7 @@ import androidx.media3.session.SessionError
 import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.ListenableFuture
 import dagger.hilt.android.AndroidEntryPoint
+import dev.imashk.sono.core.data.preferences.AudioPreferences
 import dev.imashk.sono.core.data.preferences.PersistedPlaybackState
 import dev.imashk.sono.core.data.preferences.UserPreferencesRepository
 import dev.imashk.sono.core.data.repository.LibraryRepository
@@ -32,6 +39,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.guava.future
 import kotlinx.coroutines.launch
@@ -58,6 +66,7 @@ class SonoMediaLibraryService : MediaLibraryService() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var mediaLibrarySession: MediaLibrarySession? = null
     private var persistenceTickerJob: Job? = null
+    private var bitPerfectAudioOutputProvider: BitPerfectUsbAudioOutputProvider? = null
 
     private val playerListener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -340,7 +349,24 @@ class SonoMediaLibraryService : MediaLibraryService() {
             .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
             .build()
 
+        val baseOutputProvider = AudioTrackAudioOutputProvider.Builder(this).build()
+        val bitPerfectProvider = BitPerfectUsbAudioOutputProvider(this, baseOutputProvider)
+        bitPerfectAudioOutputProvider = bitPerfectProvider
+
+        val renderersFactory = object : DefaultRenderersFactory(this) {
+            override fun buildAudioSink(
+                context: Context,
+                enableFloatOutput: Boolean,
+                enableAudioOutputPlaybackParameters: Boolean,
+            ): AudioSink = DefaultAudioSink.Builder(context)
+                .setEnableFloatOutput(enableFloatOutput)
+                .setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParameters)
+                .setAudioOutputProvider(bitPerfectProvider)
+                .build()
+        }.setEnableAudioFloatOutput(true)
+
         val player = ExoPlayer.Builder(this)
+            .setRenderersFactory(renderersFactory)
             .setMediaSourceFactory(DefaultMediaSourceFactory(this, extractorsFactory))
             .setAudioAttributes(audioAttributes, true)
             .setHandleAudioBecomingNoisy(true)
@@ -356,6 +382,14 @@ class SonoMediaLibraryService : MediaLibraryService() {
         createLaunchPendingIntent()?.let { sessionBuilder.setSessionActivity(it) }
 
         mediaLibrarySession = sessionBuilder.build()
+
+        serviceScope.launch {
+            userPreferencesRepository.audioPreferences
+                .distinctUntilChanged()
+                .collect { prefs ->
+                    applyAudioPreferences(player, prefs)
+                }
+        }
 
         restorePlaybackIfEmpty(player)
     }
@@ -380,9 +414,35 @@ class SonoMediaLibraryService : MediaLibraryService() {
             player.release()
             release()
         }
+        bitPerfectAudioOutputProvider = null
         mediaLibrarySession = null
         serviceScope.cancel()
         super.onDestroy()
+    }
+
+    private fun applyAudioPreferences(
+        player: Player,
+        prefs: AudioPreferences,
+    ) {
+        bitPerfectAudioOutputProvider?.setBitPerfectUsbEnabled(prefs.bitPerfectUsbAudio)
+
+        val offloadMode = if (prefs.audioOffloadEnabled) {
+            TrackSelectionParameters.AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_ENABLED
+        } else {
+            TrackSelectionParameters.AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_DISABLED
+        }
+        val offloadPrefs = TrackSelectionParameters.AudioOffloadPreferences.Builder()
+            .setAudioOffloadMode(offloadMode)
+            .setIsGaplessSupportRequired(true)
+            .setIsSpeedChangeSupportRequired(false)
+            .build()
+
+        val currentParams = player.trackSelectionParameters
+        if (currentParams.audioOffloadPreferences != offloadPrefs) {
+            player.trackSelectionParameters = currentParams.buildUpon()
+                .setAudioOffloadPreferences(offloadPrefs)
+                .build()
+        }
     }
 
     private suspend fun searchTracks(query: String): List<Track> {
@@ -414,8 +474,10 @@ class SonoMediaLibraryService : MediaLibraryService() {
                 restoredTracks.indexOfFirst { it.id == id }.takeIf { it >= 0 }
             } ?: 0
 
+            val audioPrefs = userPreferencesRepository.audioPreferences.first()
             if (player.mediaItemCount > 0) return@launch
 
+            applyAudioPreferences(player, audioPrefs)
             player.setMediaItems(items, targetIndex, saved.positionMs.coerceAtLeast(0L))
             player.shuffleModeEnabled = saved.shuffleEnabled
             player.repeatMode = saved.repeatMode

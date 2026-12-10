@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dev.imashk.sono.core.data.preferences.AppThemeMode
+import dev.imashk.sono.core.data.preferences.AudioPreferences
 import dev.imashk.sono.core.data.preferences.SongSortOrder
 import dev.imashk.sono.core.data.preferences.ThemePreferences
 import dev.imashk.sono.core.data.preferences.UserPreferencesRepository
@@ -66,6 +67,7 @@ class SonoUiViewModel @Inject constructor(
         userPreferencesRepository.songSortOrder,
         playerConnection.playerState,
         localUiState,
+        userPreferencesRepository.audioPreferences,
     ) { values ->
         val treeUri = values[0] as String?
         @Suppress("UNCHECKED_CAST")
@@ -83,6 +85,7 @@ class SonoUiViewModel @Inject constructor(
         val songSortOrder = values[8] as SongSortOrder
         val playerState = values[9] as SonoPlayerState
         val localState = values[10] as LocalUiState
+        val audioPreferences = values[11] as AudioPreferences
 
         val sortedTracks = LibraryGrouping.sortTracks(domainTracks, songSortOrder)
         latestSortedDomainTracks = sortedTracks
@@ -155,6 +158,7 @@ class SonoUiViewModel @Inject constructor(
             searchQuery = localState.searchQuery,
             songSortOrder = songSortOrder,
             themePreferences = themePreferences,
+            audioPreferences = audioPreferences,
             lyrics = localState.lyrics,
             scanState = mergedScanState,
             statusMessage = localState.statusMessage,
@@ -272,6 +276,18 @@ class SonoUiViewModel @Inject constructor(
     fun setAmoledBlack(enabled: Boolean) {
         viewModelScope.launch {
             userPreferencesRepository.setAmoledBlack(enabled)
+        }
+    }
+
+    fun setBitPerfectUsbAudio(enabled: Boolean) {
+        viewModelScope.launch {
+            userPreferencesRepository.setBitPerfectUsbAudio(enabled)
+        }
+    }
+
+    fun setAudioOffloadEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            userPreferencesRepository.setAudioOffloadEnabled(enabled)
         }
     }
 

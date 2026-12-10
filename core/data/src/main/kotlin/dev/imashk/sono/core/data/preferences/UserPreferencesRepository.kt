@@ -39,6 +39,11 @@ data class ThemePreferences(
     val amoledBlack: Boolean = false,
 )
 
+data class AudioPreferences(
+    val bitPerfectUsbAudio: Boolean = false,
+    val audioOffloadEnabled: Boolean = true,
+)
+
 data class PersistedPlaybackState(
     val queueTrackIds: List<Long> = emptyList(),
     val currentTrackId: Long? = null,
@@ -74,6 +79,8 @@ class UserPreferencesRepository @Inject constructor(
         val DYNAMIC_COLOR = booleanPreferencesKey("dynamic_color")
         val AMOLED_BLACK = booleanPreferencesKey("amoled_black")
         val SONG_SORT_ORDER = stringPreferencesKey("song_sort_order")
+        val BIT_PERFECT_USB_AUDIO = booleanPreferencesKey("bit_perfect_usb_audio")
+        val AUDIO_OFFLOAD_ENABLED = booleanPreferencesKey("audio_offload_enabled")
     }
 
     val musicTreeUri: Flow<String?> = context.userPreferencesDataStore.data.map { prefs ->
@@ -106,6 +113,13 @@ class UserPreferencesRepository @Inject constructor(
             themeMode = mode,
             dynamicColor = prefs[Keys.DYNAMIC_COLOR] ?: true,
             amoledBlack = prefs[Keys.AMOLED_BLACK] ?: false,
+        )
+    }
+
+    val audioPreferences: Flow<AudioPreferences> = context.userPreferencesDataStore.data.map { prefs ->
+        AudioPreferences(
+            bitPerfectUsbAudio = prefs[Keys.BIT_PERFECT_USB_AUDIO] ?: false,
+            audioOffloadEnabled = prefs[Keys.AUDIO_OFFLOAD_ENABLED] ?: true,
         )
     }
 
@@ -175,6 +189,18 @@ class UserPreferencesRepository @Inject constructor(
     suspend fun setAmoledBlack(enabled: Boolean) {
         context.userPreferencesDataStore.edit { prefs ->
             prefs[Keys.AMOLED_BLACK] = enabled
+        }
+    }
+
+    suspend fun setBitPerfectUsbAudio(enabled: Boolean) {
+        context.userPreferencesDataStore.edit { prefs ->
+            prefs[Keys.BIT_PERFECT_USB_AUDIO] = enabled
+        }
+    }
+
+    suspend fun setAudioOffloadEnabled(enabled: Boolean) {
+        context.userPreferencesDataStore.edit { prefs ->
+            prefs[Keys.AUDIO_OFFLOAD_ENABLED] = enabled
         }
     }
 
