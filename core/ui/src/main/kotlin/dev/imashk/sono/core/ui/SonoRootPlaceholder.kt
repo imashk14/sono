@@ -286,6 +286,7 @@ fun SonoAppShell(
         darkTheme = darkTheme,
         dynamicColor = uiState.themePreferences.dynamicColor,
         amoledBlack = uiState.themePreferences.amoledBlack,
+        albumDynamicColor = uiState.themePreferences.albumDynamicColor,
     ) {
         when {
             !uiState.isPreferencesLoaded -> {
@@ -389,6 +390,7 @@ fun SonoAppShell(
                     onThemeModeChange = viewModel::setThemeMode,
                     onDynamicColorChange = viewModel::setDynamicColor,
                     onAmoledBlackChange = viewModel::setAmoledBlack,
+                    onAlbumDynamicColorChange = viewModel::setAlbumDynamicColor,
                     onBitPerfectUsbAudioChange = viewModel::setBitPerfectUsbAudio,
                     onAudioOffloadChange = viewModel::setAudioOffloadEnabled,
                     onSortOrderChange = viewModel::setSongSortOrder,
@@ -440,6 +442,7 @@ fun SonoAppContent(
     onThemeModeChange: (AppThemeMode) -> Unit = {},
     onDynamicColorChange: (Boolean) -> Unit = {},
     onAmoledBlackChange: (Boolean) -> Unit = {},
+    onAlbumDynamicColorChange: (Boolean) -> Unit = {},
     onBitPerfectUsbAudioChange: (Boolean) -> Unit = {},
     onAudioOffloadChange: (Boolean) -> Unit = {},
     onSortOrderChange: (SongSortOrder) -> Unit = {},
@@ -507,6 +510,7 @@ fun SonoAppContent(
                 SonoNavigationRail(
                     selectedTab = navState.currentTab,
                     isPlaying = uiState.playback.isPlaying,
+                    currentTrack = uiState.playback.currentTrack,
                     onTabSelected = selectTab,
                     onNowPlayingClick = { navState.navigate(SonoRoute.NowPlaying) },
                 )
@@ -846,6 +850,7 @@ fun SonoAppContent(
                     SonoFloatingBottomBar(
                         selectedTab = navState.currentTab,
                         isPlaying = uiState.playback.isPlaying,
+                        currentTrack = uiState.playback.currentTrack,
                         onTabSelected = selectTab,
                         onNowPlayingClick = { navState.navigate(SonoRoute.NowPlaying) },
                     )
@@ -956,6 +961,7 @@ fun SonoAppContent(
             onThemeModeChange = onThemeModeChange,
             onDynamicColorChange = onDynamicColorChange,
             onAmoledBlackChange = onAmoledBlackChange,
+            onAlbumDynamicColorChange = onAlbumDynamicColorChange,
             onBitPerfectUsbAudioChange = onBitPerfectUsbAudioChange,
             onAudioOffloadChange = onAudioOffloadChange,
             onForceRescanClick = onForceRescanClick,

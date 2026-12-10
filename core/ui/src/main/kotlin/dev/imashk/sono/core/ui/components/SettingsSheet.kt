@@ -46,6 +46,7 @@ fun SettingsBottomSheet(
     onDismiss: () -> Unit,
     onThemeModeChange: (AppThemeMode) -> Unit,
     onDynamicColorChange: (Boolean) -> Unit,
+    onAlbumDynamicColorChange: (Boolean) -> Unit,
     onAmoledBlackChange: (Boolean) -> Unit,
     onBitPerfectUsbAudioChange: (Boolean) -> Unit,
     onAudioOffloadChange: (Boolean) -> Unit,
@@ -120,6 +121,31 @@ fun SettingsBottomSheet(
                 Switch(
                     checked = themePreferences.dynamicColor,
                     onCheckedChange = onDynamicColorChange,
+                )
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                    Text(
+                        text = "Album art colors",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = "Adapt player palette from track artwork",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(
+                    checked = themePreferences.albumDynamicColor,
+                    onCheckedChange = onAlbumDynamicColorChange,
                 )
             }
 

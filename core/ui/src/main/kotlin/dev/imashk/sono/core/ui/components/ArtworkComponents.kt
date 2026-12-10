@@ -48,6 +48,7 @@ import kotlin.math.sin
 data class ExtractedArtworkColors(
     val ambientGlow: Color,
     val radialAccent: Color,
+    val seedColor: Color,
 )
 
 @Composable
@@ -62,6 +63,7 @@ fun rememberExtractedArtworkColors(
             ExtractedArtworkColors(
                 ambientGlow = fallback.ambientGlow,
                 radialAccent = fallback.planet,
+                seedColor = fallback.planet,
             ),
         )
     }
@@ -71,6 +73,7 @@ fun rememberExtractedArtworkColors(
             extracted = ExtractedArtworkColors(
                 ambientGlow = fallback.ambientGlow,
                 radialAccent = fallback.planet,
+                seedColor = fallback.planet,
             )
             return@LaunchedEffect
         }
@@ -93,12 +96,20 @@ fun rememberExtractedArtworkColors(
                 val accentInt = palette.getVibrantColor(
                     palette.getDominantColor(ambientInt),
                 )
-                if (ambientInt == 0 && accentInt == 0) {
+                val seedInt = palette.getVibrantColor(
+                    palette.getLightVibrantColor(
+                        palette.getDarkVibrantColor(
+                            palette.getDominantColor(ambientInt),
+                        ),
+                    ),
+                )
+                if (ambientInt == 0 && accentInt == 0 && seedInt == 0) {
                     null
                 } else {
                     ExtractedArtworkColors(
                         ambientGlow = if (ambientInt != 0) Color(ambientInt) else fallback.ambientGlow,
                         radialAccent = if (accentInt != 0) Color(accentInt) else fallback.planet,
+                        seedColor = if (seedInt != 0) Color(seedInt) else fallback.planet,
                     )
                 }
             }.getOrNull()

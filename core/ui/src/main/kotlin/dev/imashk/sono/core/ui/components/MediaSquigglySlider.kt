@@ -9,6 +9,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.SliderState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -93,10 +94,18 @@ fun MediaSquigglySlider(
         }
     }
 
+    val sliderState = remember { SliderState(value = value) }
+    if (!sliderState.isDragging) {
+        sliderState.value = value
+    }
+
     Slider(
-        value = value,
+        state = sliderState,
         enabled = enabled,
-        onValueChange = onValueChange,
+        onValueChange = { newValue ->
+            sliderState.value = newValue
+            onValueChange(newValue)
+        },
         onValueChangeFinished = onValueChangeFinished,
         interactionSource = interactionSource,
         colors = colors,
@@ -108,10 +117,10 @@ fun MediaSquigglySlider(
                 thumbSize = MediaThumbSize,
             )
         },
-        track = { sliderState ->
+        track = { activeSliderState ->
             val fraction = (
-                (sliderState.value - sliderState.valueRange.start) /
-                    (sliderState.valueRange.endInclusive - sliderState.valueRange.start)
+                (activeSliderState.value - activeSliderState.trackRange.start) /
+                    (activeSliderState.trackRange.endInclusive - activeSliderState.trackRange.start)
                         .coerceAtLeast(0.0001f)
                 ).coerceIn(0f, 1f)
 

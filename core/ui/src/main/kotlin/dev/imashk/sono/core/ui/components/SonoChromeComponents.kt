@@ -1,6 +1,13 @@
 package dev.imashk.sono.core.ui.components
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -11,6 +18,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -18,7 +26,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -28,11 +35,13 @@ import androidx.compose.material.icons.outlined.PlayCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material3.FloatingActionButton
-import androidx.compose.material3.FloatingActionButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.NavigationRail
@@ -44,12 +53,15 @@ import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
@@ -59,9 +71,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.graphics.shapes.Morph
 import dev.imashk.sono.core.ui.model.UiTrack
 import dev.imashk.sono.core.ui.model.formatDuration
-import dev.imashk.sono.core.ui.theme.SonoMotion
 import dev.imashk.sono.core.ui.theme.SonoSpacing
 
 enum class SonoTopLevelTab(
@@ -200,17 +212,46 @@ fun TrackListRow(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     onLongClick: (() -> Unit)? = null,
+    isPlaying: Boolean = false,
+    containerShape: Shape = MaterialTheme.shapes.medium,
+    containerColor: Color = Color.Transparent,
 ) {
+    val resolvedContainerColor by animateColorAsState(
+        targetValue = if (isCurrentTrack) {
+            MaterialTheme.colorScheme.secondaryContainer
+        } else {
+            containerColor
+        },
+        animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+        label = "trackRowContainer",
+    )
+    val titleColor = if (isCurrentTrack) {
+        MaterialTheme.colorScheme.onSecondaryContainer
+    } else {
+        MaterialTheme.colorScheme.onSurface
+    }
+    val secondaryColor = if (isCurrentTrack) {
+        MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f)
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    val horizontalPadding = if (isCurrentTrack || containerColor != Color.Transparent) {
+        SonoSpacing.md
+    } else {
+        SonoSpacing.xs
+    }
+
     Row(
         modifier = modifier
             .fillMaxWidth()
             .defaultMinSize(minHeight = 56.dp)
-            .clip(MaterialTheme.shapes.medium)
+            .clip(containerShape)
+            .background(resolvedContainerColor)
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = onLongClick,
             )
-            .padding(vertical = SonoSpacing.xs + 2.dp, horizontal = SonoSpacing.xs),
+            .padding(vertical = SonoSpacing.xs + 2.dp, horizontal = horizontalPadding),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         TrackArtwork(
@@ -227,32 +268,40 @@ fun TrackListRow(
         ) {
             Text(
                 text = track.title,
-                style = MaterialTheme.typography.titleMedium,
-                color = if (isCurrentTrack) {
-                    MaterialTheme.colorScheme.primary
+                style = if (isCurrentTrack) {
+                    MaterialTheme.typography.titleMediumEmphasized
                 } else {
-                    MaterialTheme.colorScheme.onSurface
+                    MaterialTheme.typography.titleMedium
                 },
+                color = titleColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
                 text = track.artist,
                 style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = secondaryColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (isCurrentTrack) {
+            Spacer(modifier = Modifier.width(SonoSpacing.sm))
+            NowPlayingEqualizerBadge(
+                isPlaying = isPlaying,
+                barColor = MaterialTheme.colorScheme.onSecondaryContainer,
             )
         }
         Spacer(modifier = Modifier.width(SonoSpacing.md))
         Text(
             text = formatDuration(track.durationMs),
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = secondaryColor,
         )
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun SonoFloatingBottomBar(
     selectedTab: SonoTopLevelTab,
@@ -260,7 +309,11 @@ fun SonoFloatingBottomBar(
     onTabSelected: (SonoTopLevelTab) -> Unit,
     onNowPlayingClick: () -> Unit,
     modifier: Modifier = Modifier,
+    currentTrack: UiTrack? = null,
 ) {
+    val spatialSpec = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
+    val effectsSpec = MaterialTheme.motionScheme.fastEffectsSpec<Color>()
+
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -282,7 +335,7 @@ fun SonoFloatingBottomBar(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = SonoSpacing.xs + 2.dp, vertical = SonoSpacing.xs + 2.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(SonoSpacing.xs),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 SonoTopLevelTab.entries.forEach { tab ->
@@ -293,7 +346,7 @@ fun SonoFloatingBottomBar(
                         } else {
                             Color.Transparent
                         },
-                        animationSpec = SonoMotion.effectsDefault(),
+                        animationSpec = effectsSpec,
                         label = "navPillContainer",
                     )
                     val contentColor by animateColorAsState(
@@ -302,13 +355,18 @@ fun SonoFloatingBottomBar(
                         } else {
                             MaterialTheme.colorScheme.onSurfaceVariant
                         },
-                        animationSpec = SonoMotion.effectsDefault(),
+                        animationSpec = effectsSpec,
                         label = "navPillContent",
+                    )
+                    val tabWeight by animateFloatAsState(
+                        targetValue = if (isSelected) 1.08f else 0.96f,
+                        animationSpec = spatialSpec,
+                        label = "navPillWeight",
                     )
 
                     Row(
                         modifier = Modifier
-                            .weight(1f)
+                            .weight(tabWeight)
                             .fillMaxHeight()
                             .defaultMinSize(minHeight = 48.dp)
                             .clip(CircleShape)
@@ -333,7 +391,11 @@ fun SonoFloatingBottomBar(
                         Spacer(modifier = Modifier.width(SonoSpacing.xs + 1.dp))
                         Text(
                             text = tab.label,
-                            style = MaterialTheme.typography.labelLarge,
+                            style = if (isSelected) {
+                                MaterialTheme.typography.labelLargeEmphasized
+                            } else {
+                                MaterialTheme.typography.labelLarge
+                            },
                             color = contentColor,
                             maxLines = 1,
                             softWrap = false,
@@ -344,34 +406,17 @@ fun SonoFloatingBottomBar(
             }
         }
 
-        // Adjacent floating Now Playing button
-        Surface(
-            modifier = Modifier
-                .size(62.dp)
-                .semantics {
-                    contentDescription = "Open Now Playing"
-                },
-            shape = RoundedCornerShape(20.dp),
-            color = MaterialTheme.colorScheme.primaryContainer,
-            shadowElevation = 3.dp,
+        // Adjacent expressive morphing Now Playing trigger
+        NowPlayingOrbTrigger(
+            currentTrack = currentTrack,
+            isPlaying = isPlaying,
             onClick = onNowPlayingClick,
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = if (isPlaying) {
-                        Icons.Outlined.PauseCircle
-                    } else {
-                        Icons.Outlined.PlayCircle
-                    },
-                    contentDescription = "Now playing",
-                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                    modifier = Modifier.size(26.dp),
-                )
-            }
-        }
+            modifier = Modifier.size(62.dp),
+        )
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun SonoNavigationRail(
     selectedTab: SonoTopLevelTab,
@@ -379,27 +424,19 @@ fun SonoNavigationRail(
     onTabSelected: (SonoTopLevelTab) -> Unit,
     onNowPlayingClick: () -> Unit,
     modifier: Modifier = Modifier,
+    currentTrack: UiTrack? = null,
 ) {
     NavigationRail(
         modifier = modifier,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         header = {
             Spacer(modifier = Modifier.height(SonoSpacing.sm))
-            FloatingActionButton(
+            NowPlayingOrbTrigger(
+                currentTrack = currentTrack,
+                isPlaying = isPlaying,
                 onClick = onNowPlayingClick,
-                containerColor = MaterialTheme.colorScheme.primaryContainer,
-                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                elevation = FloatingActionButtonDefaults.loweredElevation(),
-            ) {
-                Icon(
-                    imageVector = if (isPlaying) {
-                        Icons.Outlined.PauseCircle
-                    } else {
-                        Icons.Outlined.PlayCircle
-                    },
-                    contentDescription = "Open Now Playing",
-                )
-            }
+                modifier = Modifier.size(56.dp),
+            )
         },
     ) {
         Spacer(modifier = Modifier.height(SonoSpacing.lg))
@@ -420,6 +457,107 @@ fun SonoNavigationRail(
                         overflow = TextOverflow.Ellipsis,
                     )
                 },
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun NowPlayingOrbTrigger(
+    currentTrack: UiTrack?,
+    isPlaying: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val morph = remember {
+        Morph(start = MaterialShapes.Square, end = MaterialShapes.Cookie9Sided)
+    }
+    val morphProgress by animateFloatAsState(
+        targetValue = if (isPlaying) 1f else 0f,
+        animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+        label = "nowPlayingTriggerMorph",
+    )
+    val maskRotation = if (isPlaying) {
+        val transition = rememberInfiniteTransition(label = "nowPlayingTriggerRotate")
+        val animatedRotation by transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 18_000, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "nowPlayingTriggerAngle",
+        )
+        animatedRotation
+    } else {
+        0f
+    }
+
+    Box(
+        modifier = modifier
+            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+            .graphicsLayer {
+                shape = MorphingPolygonShape(
+                    morph = morph,
+                    progress = morphProgress,
+                    rotationDegrees = maskRotation,
+                )
+                clip = true
+                shadowElevation = 3.dp.toPx()
+            }
+            .background(MaterialTheme.colorScheme.primaryContainer)
+            .semantics {
+                contentDescription = "Open Now Playing"
+            }
+            .clickable(
+                role = Role.Button,
+                onClickLabel = "Open Now Playing",
+                onClick = onClick,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (currentTrack != null) {
+            TrackArtwork(
+                palette = currentTrack.artworkPalette,
+                artworkModel = currentTrack.artworkModel,
+                contentDescription = null,
+                cornerRadius = 0.dp,
+                modifier = Modifier.fillMaxSize(),
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.24f)),
+            )
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.90f),
+                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier.size(30.dp),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = if (isPlaying) {
+                            Icons.Rounded.Pause
+                        } else {
+                            Icons.Rounded.PlayArrow
+                        },
+                        contentDescription = if (isPlaying) "Playing" else "Paused",
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
+        } else {
+            Icon(
+                imageVector = if (isPlaying) {
+                    Icons.Outlined.PauseCircle
+                } else {
+                    Icons.Outlined.PlayCircle
+                },
+                contentDescription = "Now playing",
+                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier.size(26.dp),
             )
         }
     }

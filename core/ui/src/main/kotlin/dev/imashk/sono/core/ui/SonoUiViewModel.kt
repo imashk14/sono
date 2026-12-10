@@ -296,6 +296,12 @@ class SonoUiViewModel @Inject constructor(
         }
     }
 
+    fun setAlbumDynamicColor(enabled: Boolean) {
+        viewModelScope.launch {
+            userPreferencesRepository.setAlbumDynamicColor(enabled)
+        }
+    }
+
     fun setAmoledBlack(enabled: Boolean) {
         viewModelScope.launch {
             userPreferencesRepository.setAmoledBlack(enabled)

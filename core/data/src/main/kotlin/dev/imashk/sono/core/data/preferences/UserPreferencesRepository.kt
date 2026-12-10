@@ -36,6 +36,7 @@ enum class SongSortOrder(val label: String) {
 data class ThemePreferences(
     val themeMode: AppThemeMode = AppThemeMode.SYSTEM,
     val dynamicColor: Boolean = true,
+    val albumDynamicColor: Boolean = true,
     val amoledBlack: Boolean = false,
 )
 
@@ -77,6 +78,7 @@ class UserPreferencesRepository @Inject constructor(
         val RECENT_TRACK_IDS = stringPreferencesKey("recent_track_ids")
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val DYNAMIC_COLOR = booleanPreferencesKey("dynamic_color")
+        val ALBUM_DYNAMIC_COLOR = booleanPreferencesKey("album_dynamic_color")
         val AMOLED_BLACK = booleanPreferencesKey("amoled_black")
         val SONG_SORT_ORDER = stringPreferencesKey("song_sort_order")
         val BIT_PERFECT_USB_AUDIO = booleanPreferencesKey("bit_perfect_usb_audio")
@@ -112,6 +114,7 @@ class UserPreferencesRepository @Inject constructor(
         ThemePreferences(
             themeMode = mode,
             dynamicColor = prefs[Keys.DYNAMIC_COLOR] ?: true,
+            albumDynamicColor = prefs[Keys.ALBUM_DYNAMIC_COLOR] ?: true,
             amoledBlack = prefs[Keys.AMOLED_BLACK] ?: false,
         )
     }
@@ -183,6 +186,12 @@ class UserPreferencesRepository @Inject constructor(
     suspend fun setDynamicColor(enabled: Boolean) {
         context.userPreferencesDataStore.edit { prefs ->
             prefs[Keys.DYNAMIC_COLOR] = enabled
+        }
+    }
+
+    suspend fun setAlbumDynamicColor(enabled: Boolean) {
+        context.userPreferencesDataStore.edit { prefs ->
+            prefs[Keys.ALBUM_DYNAMIC_COLOR] = enabled
         }
     }
 

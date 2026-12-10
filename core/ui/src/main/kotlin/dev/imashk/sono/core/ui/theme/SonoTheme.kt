@@ -6,7 +6,9 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.MaterialExpressiveTheme
+import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
@@ -14,11 +16,18 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.DeviceFontFamilyName
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -43,7 +52,10 @@ object SonoMotion {
         spring(dampingRatio = 0.8f, stiffness = 380f)
 
     fun <T> spatialFast(): FiniteAnimationSpec<T> =
-        spring(dampingRatio = 0.8f, stiffness = 800f)
+        spring(dampingRatio = 0.6f, stiffness = 800f)
+
+    fun <T> spatialSlow(): FiniteAnimationSpec<T> =
+        spring(dampingRatio = 0.8f, stiffness = 200f)
 
     fun <T> effectsDefault(): FiniteAnimationSpec<T> =
         spring(dampingRatio = 1.0f, stiffness = 1600f)
@@ -55,7 +67,77 @@ object SonoMotion {
         )
 }
 
+@Immutable
+data class SonoThemeConfig(
+    val isDark: Boolean = false,
+    val amoledBlack: Boolean = false,
+    val albumDynamicColor: Boolean = true,
+)
+
 val LocalSonoBottomPadding = compositionLocalOf { 16.dp }
+val LocalSonoThemeConfig = compositionLocalOf { SonoThemeConfig() }
+
+private fun createRobotoFlexFamily(width: Float = 100f): FontFamily {
+    val systemFlexName = DeviceFontFamilyName("roboto-flex")
+    val fallbackSansName = DeviceFontFamilyName("sans-serif")
+    return FontFamily(
+        Font(
+            familyName = systemFlexName,
+            weight = FontWeight.Normal,
+            variationSettings = FontVariation.Settings(
+                FontVariation.weight(400),
+                FontVariation.width(width),
+            ),
+        ),
+        Font(
+            familyName = systemFlexName,
+            weight = FontWeight.Medium,
+            variationSettings = FontVariation.Settings(
+                FontVariation.weight(500),
+                FontVariation.width(width),
+            ),
+        ),
+        Font(
+            familyName = systemFlexName,
+            weight = FontWeight.SemiBold,
+            variationSettings = FontVariation.Settings(
+                FontVariation.weight(600),
+                FontVariation.width(width),
+            ),
+        ),
+        Font(
+            familyName = systemFlexName,
+            weight = FontWeight.Bold,
+            variationSettings = FontVariation.Settings(
+                FontVariation.weight(700),
+                FontVariation.width(width),
+            ),
+        ),
+        Font(
+            familyName = fallbackSansName,
+            weight = FontWeight.Normal,
+            style = FontStyle.Normal,
+        ),
+        Font(
+            familyName = fallbackSansName,
+            weight = FontWeight.Medium,
+            style = FontStyle.Normal,
+        ),
+        Font(
+            familyName = fallbackSansName,
+            weight = FontWeight.SemiBold,
+            style = FontStyle.Normal,
+        ),
+        Font(
+            familyName = fallbackSansName,
+            weight = FontWeight.Bold,
+            style = FontStyle.Normal,
+        ),
+    )
+}
+
+private val SonoBrandFontFamily = createRobotoFlexFamily(width = 106f)
+private val SonoPlainFontFamily = createRobotoFlexFamily(width = 100f)
 
 private val SonoLightColorScheme = lightColorScheme(
     primary = Color(0xFF5D4394),
@@ -133,90 +215,210 @@ private val SonoDarkColorScheme = darkColorScheme(
 
 private val SonoTypography = Typography(
     displayLarge = TextStyle(
+        fontFamily = SonoBrandFontFamily,
         fontWeight = FontWeight.Normal,
         fontSize = 57.sp,
         lineHeight = 64.sp,
         letterSpacing = (-0.25).sp,
     ),
     displayMedium = TextStyle(
+        fontFamily = SonoBrandFontFamily,
         fontWeight = FontWeight.Normal,
         fontSize = 45.sp,
         lineHeight = 52.sp,
         letterSpacing = 0.sp,
     ),
     displaySmall = TextStyle(
-        fontWeight = FontWeight.Normal,
+        fontFamily = SonoBrandFontFamily,
+        fontWeight = FontWeight.Medium,
         fontSize = 36.sp,
         lineHeight = 44.sp,
         letterSpacing = 0.sp,
     ),
     headlineLarge = TextStyle(
-        fontWeight = FontWeight.Normal,
+        fontFamily = SonoBrandFontFamily,
+        fontWeight = FontWeight.SemiBold,
         fontSize = 32.sp,
         lineHeight = 40.sp,
         letterSpacing = (-0.25).sp,
     ),
     headlineMedium = TextStyle(
+        fontFamily = SonoBrandFontFamily,
         fontWeight = FontWeight.Bold,
         fontSize = 28.sp,
         lineHeight = 36.sp,
         letterSpacing = (-0.25).sp,
     ),
     headlineSmall = TextStyle(
+        fontFamily = SonoBrandFontFamily,
         fontWeight = FontWeight.Bold,
         fontSize = 24.sp,
         lineHeight = 32.sp,
         letterSpacing = (-0.15).sp,
     ),
     titleLarge = TextStyle(
+        fontFamily = SonoPlainFontFamily,
         fontWeight = FontWeight.Bold,
         fontSize = 22.sp,
         lineHeight = 28.sp,
         letterSpacing = (-0.1).sp,
     ),
     titleMedium = TextStyle(
+        fontFamily = SonoPlainFontFamily,
         fontWeight = FontWeight.SemiBold,
         fontSize = 16.sp,
         lineHeight = 24.sp,
         letterSpacing = 0.15.sp,
     ),
     titleSmall = TextStyle(
+        fontFamily = SonoPlainFontFamily,
         fontWeight = FontWeight.SemiBold,
         fontSize = 14.sp,
         lineHeight = 20.sp,
         letterSpacing = 0.1.sp,
     ),
     bodyLarge = TextStyle(
+        fontFamily = SonoPlainFontFamily,
         fontWeight = FontWeight.Normal,
         fontSize = 16.sp,
         lineHeight = 24.sp,
         letterSpacing = 0.5.sp,
     ),
     bodyMedium = TextStyle(
+        fontFamily = SonoPlainFontFamily,
         fontWeight = FontWeight.Normal,
         fontSize = 14.sp,
         lineHeight = 20.sp,
         letterSpacing = 0.25.sp,
     ),
     bodySmall = TextStyle(
+        fontFamily = SonoPlainFontFamily,
         fontWeight = FontWeight.Normal,
         fontSize = 12.sp,
         lineHeight = 16.sp,
         letterSpacing = 0.4.sp,
     ),
     labelLarge = TextStyle(
+        fontFamily = SonoPlainFontFamily,
         fontWeight = FontWeight.SemiBold,
         fontSize = 14.sp,
         lineHeight = 20.sp,
         letterSpacing = 0.1.sp,
     ),
     labelMedium = TextStyle(
+        fontFamily = SonoPlainFontFamily,
         fontWeight = FontWeight.SemiBold,
         fontSize = 12.sp,
         lineHeight = 16.sp,
         letterSpacing = 0.5.sp,
     ),
     labelSmall = TextStyle(
+        fontFamily = SonoPlainFontFamily,
+        fontWeight = FontWeight.Bold,
+        fontSize = 11.sp,
+        lineHeight = 16.sp,
+        letterSpacing = 0.5.sp,
+    ),
+    displayLargeEmphasized = TextStyle(
+        fontFamily = SonoBrandFontFamily,
+        fontWeight = FontWeight.Bold,
+        fontSize = 57.sp,
+        lineHeight = 64.sp,
+        letterSpacing = (-0.25).sp,
+    ),
+    displayMediumEmphasized = TextStyle(
+        fontFamily = SonoBrandFontFamily,
+        fontWeight = FontWeight.Bold,
+        fontSize = 45.sp,
+        lineHeight = 52.sp,
+        letterSpacing = 0.sp,
+    ),
+    displaySmallEmphasized = TextStyle(
+        fontFamily = SonoBrandFontFamily,
+        fontWeight = FontWeight.Bold,
+        fontSize = 36.sp,
+        lineHeight = 44.sp,
+        letterSpacing = 0.sp,
+    ),
+    headlineLargeEmphasized = TextStyle(
+        fontFamily = SonoBrandFontFamily,
+        fontWeight = FontWeight.Bold,
+        fontSize = 32.sp,
+        lineHeight = 40.sp,
+        letterSpacing = (-0.25).sp,
+    ),
+    headlineMediumEmphasized = TextStyle(
+        fontFamily = SonoBrandFontFamily,
+        fontWeight = FontWeight.Bold,
+        fontSize = 28.sp,
+        lineHeight = 36.sp,
+        letterSpacing = (-0.25).sp,
+    ),
+    headlineSmallEmphasized = TextStyle(
+        fontFamily = SonoBrandFontFamily,
+        fontWeight = FontWeight.Bold,
+        fontSize = 24.sp,
+        lineHeight = 32.sp,
+        letterSpacing = (-0.15).sp,
+    ),
+    titleLargeEmphasized = TextStyle(
+        fontFamily = SonoPlainFontFamily,
+        fontWeight = FontWeight.Bold,
+        fontSize = 22.sp,
+        lineHeight = 28.sp,
+        letterSpacing = (-0.1).sp,
+    ),
+    titleMediumEmphasized = TextStyle(
+        fontFamily = SonoPlainFontFamily,
+        fontWeight = FontWeight.Bold,
+        fontSize = 16.sp,
+        lineHeight = 24.sp,
+        letterSpacing = 0.15.sp,
+    ),
+    titleSmallEmphasized = TextStyle(
+        fontFamily = SonoPlainFontFamily,
+        fontWeight = FontWeight.Bold,
+        fontSize = 14.sp,
+        lineHeight = 20.sp,
+        letterSpacing = 0.1.sp,
+    ),
+    bodyLargeEmphasized = TextStyle(
+        fontFamily = SonoPlainFontFamily,
+        fontWeight = FontWeight.Medium,
+        fontSize = 16.sp,
+        lineHeight = 24.sp,
+        letterSpacing = 0.5.sp,
+    ),
+    bodyMediumEmphasized = TextStyle(
+        fontFamily = SonoPlainFontFamily,
+        fontWeight = FontWeight.Medium,
+        fontSize = 14.sp,
+        lineHeight = 20.sp,
+        letterSpacing = 0.25.sp,
+    ),
+    bodySmallEmphasized = TextStyle(
+        fontFamily = SonoPlainFontFamily,
+        fontWeight = FontWeight.Medium,
+        fontSize = 12.sp,
+        lineHeight = 16.sp,
+        letterSpacing = 0.4.sp,
+    ),
+    labelLargeEmphasized = TextStyle(
+        fontFamily = SonoPlainFontFamily,
+        fontWeight = FontWeight.Bold,
+        fontSize = 14.sp,
+        lineHeight = 20.sp,
+        letterSpacing = 0.1.sp,
+    ),
+    labelMediumEmphasized = TextStyle(
+        fontFamily = SonoPlainFontFamily,
+        fontWeight = FontWeight.Bold,
+        fontSize = 12.sp,
+        lineHeight = 16.sp,
+        letterSpacing = 0.5.sp,
+    ),
+    labelSmallEmphasized = TextStyle(
+        fontFamily = SonoPlainFontFamily,
         fontWeight = FontWeight.Bold,
         fontSize = 11.sp,
         lineHeight = 16.sp,
@@ -229,14 +431,19 @@ private val SonoShapes = Shapes(
     small = RoundedCornerShape(8.dp),
     medium = RoundedCornerShape(12.dp),
     large = RoundedCornerShape(16.dp),
+    largeIncreased = RoundedCornerShape(20.dp),
     extraLarge = RoundedCornerShape(28.dp),
+    extraLargeIncreased = RoundedCornerShape(32.dp),
+    extraExtraLarge = RoundedCornerShape(48.dp),
 )
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun SonoTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     dynamicColor: Boolean = true,
     amoledBlack: Boolean = false,
+    albumDynamicColor: Boolean = true,
     content: @Composable () -> Unit,
 ) {
     val useDynamic = dynamicColor && !LocalInspectionMode.current
@@ -259,10 +466,19 @@ fun SonoTheme(
         baseScheme
     }
 
-    MaterialTheme(
-        colorScheme = colorScheme,
-        typography = SonoTypography,
-        shapes = SonoShapes,
-        content = content,
+    val themeConfig = SonoThemeConfig(
+        isDark = darkTheme,
+        amoledBlack = amoledBlack,
+        albumDynamicColor = albumDynamicColor,
     )
+
+    CompositionLocalProvider(LocalSonoThemeConfig provides themeConfig) {
+        MaterialExpressiveTheme(
+            colorScheme = colorScheme,
+            motionScheme = MotionScheme.expressive(),
+            typography = SonoTypography,
+            shapes = SonoShapes,
+            content = content,
+        )
+    }
 }
