@@ -394,6 +394,7 @@ fun SonoAppShell(
                     onDismissConflict = viewModel::dismissConflictFile,
                     onKeepConflict = viewModel::keepConflictPlaylist,
                     onRequestLyrics = viewModel::loadLyricsForTrack,
+                    onFetchLyrics = viewModel::fetchLyricsForTrack,
                     onCreatePlaylist = { name, initialTrackId ->
                         viewModel.createPlaylist(name = name, initialTrackId = initialTrackId)
                     },
@@ -408,6 +409,7 @@ fun SonoAppShell(
                     onAlbumDynamicColorChange = viewModel::setAlbumDynamicColor,
                     onBitPerfectUsbAudioChange = viewModel::setBitPerfectUsbAudio,
                     onAudioOffloadChange = viewModel::setAudioOffloadEnabled,
+                    onAutoFetchLyricsChange = viewModel::setAutoFetchLyrics,
                     onSortOrderChange = viewModel::setSongSortOrder,
                     modifier = modifier,
                 )
@@ -451,6 +453,7 @@ fun SonoAppContent(
     onDismissConflict: (String) -> Unit = {},
     onKeepConflict: (String) -> Unit = {},
     onRequestLyrics: (Long) -> Unit = {},
+    onFetchLyrics: (Long) -> Unit = {},
     onCreatePlaylist: (String, Long?) -> Unit = { _, _ -> },
     onAddTrackToPlaylist: (Long, Long) -> Unit = { _, _ -> },
     onRemovePlaylistEntry: (Long, Long, Int) -> Unit = { _, _, _ -> },
@@ -463,6 +466,7 @@ fun SonoAppContent(
     onAlbumDynamicColorChange: (Boolean) -> Unit = {},
     onBitPerfectUsbAudioChange: (Boolean) -> Unit = {},
     onAudioOffloadChange: (Boolean) -> Unit = {},
+    onAutoFetchLyricsChange: (Boolean) -> Unit = {},
     onSortOrderChange: (SongSortOrder) -> Unit = {},
 ) {
     val navState = remember { SonoNavigationState(SonoRoute.Home) }
@@ -846,6 +850,7 @@ fun SonoAppContent(
                                 onSkipNext = onSkipNext,
                                 lyrics = uiState.lyrics,
                                 onRequestLyrics = onRequestLyrics,
+                                onFetchLyrics = onFetchLyrics,
                                 onToggleShuffle = onToggleShuffle,
                                 onCycleRepeat = onCycleRepeat,
                                 onOpenQueue = { showQueueSheet = true },
@@ -993,6 +998,7 @@ fun SonoAppContent(
         SettingsBottomSheet(
             themePreferences = uiState.themePreferences,
             audioPreferences = uiState.audioPreferences,
+            lyricsPreferences = uiState.lyricsPreferences,
             isScanning = uiState.scanState.isScanning,
             onDismiss = { showSettingsSheet = false },
             onThemeModeChange = onThemeModeChange,
@@ -1001,6 +1007,7 @@ fun SonoAppContent(
             onAlbumDynamicColorChange = onAlbumDynamicColorChange,
             onBitPerfectUsbAudioChange = onBitPerfectUsbAudioChange,
             onAudioOffloadChange = onAudioOffloadChange,
+            onAutoFetchLyricsChange = onAutoFetchLyricsChange,
             onForceRescanClick = onForceRescanClick,
             onChangeFolderClick = onChangeFolderClick,
         )

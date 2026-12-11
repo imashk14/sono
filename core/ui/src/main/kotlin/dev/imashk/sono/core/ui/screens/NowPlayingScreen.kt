@@ -58,6 +58,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.GraphicEq
@@ -69,10 +70,12 @@ import androidx.compose.material.icons.rounded.RepeatOne
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ButtonGroup
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilledTonalIconToggleButton
 import androidx.compose.material3.FloatingToolbarDefaults
@@ -245,6 +248,7 @@ fun NowPlayingScreen(
     onSwipePrevious: () -> Unit = onSkipPrevious,
     lyrics: LyricsUiState = LyricsUiState(),
     onRequestLyrics: (Long) -> Unit = {},
+    onFetchLyrics: (Long) -> Unit = {},
     onToggleShuffle: () -> Unit = {},
     onCycleRepeat: () -> Unit = {},
     onOpenQueue: () -> Unit = {},
@@ -447,6 +451,7 @@ fun NowPlayingScreen(
                             onSwipeNext = handleSkipNext,
                             onSeekTo = onSeekTo,
                             onExpandLyrics = { showLyrics = true },
+                            onFetchLyrics = { track?.id?.let(onFetchLyrics) },
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxHeight(),
@@ -513,6 +518,7 @@ fun NowPlayingScreen(
                             onSwipeNext = handleSkipNext,
                             onSeekTo = onSeekTo,
                             onExpandLyrics = { showLyrics = true },
+                            onFetchLyrics = { track?.id?.let(onFetchLyrics) },
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxWidth()
@@ -569,6 +575,7 @@ fun NowPlayingScreen(
                         onSwipeNext = handleSkipNext,
                         onSeekTo = onSeekTo,
                         onExpandLyrics = { showLyrics = true },
+                        onFetchLyrics = { track?.id?.let(onFetchLyrics) },
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxWidth(),
@@ -888,6 +895,7 @@ private fun NowPlayingVisualStage(
     onSwipeNext: () -> Unit,
     onSeekTo: (Long) -> Unit,
     onExpandLyrics: () -> Unit,
+    onFetchLyrics: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val artworkScale by animateFloatAsState(
@@ -929,6 +937,7 @@ private fun NowPlayingVisualStage(
                 positionMs = displayedPositionMs,
                 trackDurationMs = durationMs,
                 onSeekTo = onSeekTo,
+                onFetchLyrics = onFetchLyrics,
                 modifier = Modifier.fillMaxSize(),
             )
         } else {
@@ -1884,6 +1893,7 @@ private fun LyricsPanel(
     positionMs: Long,
     trackDurationMs: Long,
     onSeekTo: (Long) -> Unit,
+    onFetchLyrics: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val listState = rememberLazyListState()
@@ -1908,18 +1918,36 @@ private fun LyricsPanel(
             }
 
             lyrics.lines.isEmpty() -> {
-                Box(
-                    contentAlignment = Alignment.Center,
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(SonoSpacing.xl),
                 ) {
                     Text(
-                        text = "No .lrc sidecar or embedded lyrics found for this song.",
+                        text = lyrics.statusMessage
+                            ?: "No .lrc sidecar or embedded lyrics found for this song.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,
                     )
+                    Spacer(modifier = Modifier.height(SonoSpacing.lg))
+                    FilledTonalButton(
+                        onClick = onFetchLyrics,
+                        shapes = ButtonDefaults.shapes(),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.CloudDownload,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.width(SonoSpacing.sm))
+                        Text(
+                            text = "Fetch lyrics",
+                            style = MaterialTheme.typography.labelLargeEmphasized,
+                        )
+                    }
                 }
             }
 

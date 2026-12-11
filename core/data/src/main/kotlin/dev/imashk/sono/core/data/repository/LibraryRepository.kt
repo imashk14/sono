@@ -4,10 +4,13 @@ import android.content.Context
 import androidx.core.net.toUri
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dev.imashk.sono.core.data.metadata.LrcParser
+import dev.imashk.sono.core.data.metadata.LrclibClient
+import dev.imashk.sono.core.data.metadata.LrclibFetchResult
 import dev.imashk.sono.core.data.metadata.ParsedLyrics
 import dev.imashk.sono.core.data.metadata.TagLibMetadataReader
 import dev.imashk.sono.core.data.playlist.M3uSyncEngine
 import dev.imashk.sono.core.data.preferences.UserPreferencesRepository
+import dev.imashk.sono.core.data.saf.SafLyricsWriter
 import dev.imashk.sono.core.data.saf.SafPathUtils
 import dev.imashk.sono.core.data.saf.SafTreeScanner
 import dev.imashk.sono.core.data.saf.ScannedAudioFile
@@ -35,15 +38,24 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 import javax.inject.Inject
 import javax.inject.Singleton
+
+data class LyricsLoadResult(
+    val parsed: ParsedLyrics? = null,
+    val savedToSidecar: Boolean = false,
+    val errorMessage: String? = null,
+)
 
 @Singleton
 class LibraryRepository @Inject constructor(
     @param:ApplicationContext private val context: Context,
     private val libraryDao: LibraryDao,
     private val safTreeScanner: SafTreeScanner,
+    private val safLyricsWriter: SafLyricsWriter,
+    private val lrclibClient: LrclibClient,
     private val tagLibMetadataReader: TagLibMetadataReader,
     private val userPreferencesRepository: UserPreferencesRepository,
     private val m3uSyncEngine: M3uSyncEngine,
@@ -57,6 +69,8 @@ class LibraryRepository @Inject constructor(
     val folderArtUris: StateFlow<Map<String, String>> = _folderArtUris.asStateFlow()
 
     private val _lyricsUris = MutableStateFlow<Map<String, String>>(emptyMap())
+    private val _folderDocIds = MutableStateFlow<Map<String, String>>(emptyMap())
+    private val notFoundLyricsTrackIds: MutableSet<Long> = ConcurrentHashMap.newKeySet()
 
     val conflictFiles: StateFlow<List<String>> = m3uSyncEngine.conflictFiles
 
@@ -156,9 +170,30 @@ class LibraryRepository @Inject constructor(
         return result
     }
 
-    suspend fun loadLyricsForTrack(track: Track): ParsedLyrics? = withContext(Dispatchers.IO) {
+    suspend fun loadLyricsForTrack(
+        track: Track,
+        forceFetchOnline: Boolean = false,
+    ): LyricsLoadResult = withContext(Dispatchers.IO) {
         val key = SafPathUtils.basePathWithoutExtension(track.relativePath)
-        val lrcUri = _lyricsUris.value[key]
+        val treeUriString = userPreferencesRepository.musicTreeUri.first()
+        val treeUri = treeUriString?.takeIf { it.isNotBlank() }?.toUri()
+        val lrcFileName = SafPathUtils.sidecarLrcFileName(track.relativePath)
+
+        // 1. Local .lrc sidecar (cached from scan, or discovered on-demand before scan finishes)
+        var lrcUri = _lyricsUris.value[key]
+        if (lrcUri.isNullOrBlank() && treeUri != null) {
+            lrcUri = runCatching {
+                safLyricsWriter.findExistingSidecarUri(
+                    treeUri = treeUri,
+                    folderPath = track.folderPath,
+                    cachedFolderDocId = _folderDocIds.value[track.folderPath],
+                    lrcFileName = lrcFileName,
+                )
+            }.getOrNull()
+            if (!lrcUri.isNullOrBlank()) {
+                _lyricsUris.update { it + (key to lrcUri) }
+            }
+        }
         if (!lrcUri.isNullOrBlank()) {
             val sidecarText = runCatching {
                 context.contentResolver.openInputStream(lrcUri.toUri())?.use { stream ->
@@ -166,14 +201,72 @@ class LibraryRepository @Inject constructor(
                 }
             }.getOrNull()
             if (!sidecarText.isNullOrBlank()) {
-                LrcParser.parse(sidecarText)?.let { return@withContext it }
+                LrcParser.parse(sidecarText)?.let {
+                    return@withContext LyricsLoadResult(parsed = it)
+                }
             }
         }
+
+        // 2. Embedded lyrics (Vorbis / ID3 tags via TagLib)
         val embeddedText = tagLibMetadataReader.readEmbeddedLyrics(track.documentUri)
         if (!embeddedText.isNullOrBlank()) {
-            LrcParser.parse(embeddedText)
-        } else {
-            null
+            LrcParser.parse(embeddedText)?.let {
+                return@withContext LyricsLoadResult(parsed = it)
+            }
+        }
+
+        // 3. Online automatic lookup via LRCLIB + persist as .lrc sidecar
+        val autoFetchEnabled = userPreferencesRepository.lyricsPreferences.first().autoFetchLyrics
+        val shouldFetch = forceFetchOnline || (autoFetchEnabled && track.id !in notFoundLyricsTrackIds)
+        if (!shouldFetch) {
+            return@withContext LyricsLoadResult()
+        }
+
+        when (val fetchResult = lrclibClient.fetchLyrics(track)) {
+            is LrclibFetchResult.Found -> {
+                val parsed = LrcParser.parse(fetchResult.rawLyrics)
+                if (parsed == null) {
+                    notFoundLyricsTrackIds.add(track.id)
+                    return@withContext LyricsLoadResult(
+                        errorMessage = if (forceFetchOnline) "No usable lyrics found for this song." else null,
+                    )
+                }
+                notFoundLyricsTrackIds.remove(track.id)
+
+                var savedUri: String? = null
+                if (treeUri != null) {
+                    savedUri = runCatching {
+                        safLyricsWriter.writeSidecar(
+                            treeUri = treeUri,
+                            folderPath = track.folderPath,
+                            cachedFolderDocId = _folderDocIds.value[track.folderPath],
+                            lrcFileName = lrcFileName,
+                            content = fetchResult.rawLyrics,
+                        )
+                    }.getOrNull()
+                    if (!savedUri.isNullOrBlank()) {
+                        _lyricsUris.update { it + (key to savedUri) }
+                    }
+                }
+
+                LyricsLoadResult(
+                    parsed = parsed,
+                    savedToSidecar = savedUri != null,
+                )
+            }
+
+            LrclibFetchResult.NotFound -> {
+                notFoundLyricsTrackIds.add(track.id)
+                LyricsLoadResult(
+                    errorMessage = if (forceFetchOnline) "No lyrics found on LRCLIB for this song." else null,
+                )
+            }
+
+            is LrclibFetchResult.Error -> {
+                LyricsLoadResult(
+                    errorMessage = if (forceFetchOnline) fetchResult.message else null,
+                )
+            }
         }
     }
 
@@ -217,6 +310,7 @@ class LibraryRepository @Inject constructor(
 
                 _folderArtUris.value = scanResult.folderArtUris
                 _lyricsUris.value = scanResult.lyricsUris
+                _folderDocIds.value = scanResult.folderDocIds
 
                 val existingKeys = withContext(Dispatchers.IO) {
                     libraryDao.getAllTrackCacheKeys().associateBy { it.relativePath }

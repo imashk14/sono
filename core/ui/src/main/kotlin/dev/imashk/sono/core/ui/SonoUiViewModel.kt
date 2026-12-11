@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dev.imashk.sono.core.data.preferences.AppThemeMode
 import dev.imashk.sono.core.data.preferences.AudioPreferences
+import dev.imashk.sono.core.data.preferences.LyricsPreferences
 import dev.imashk.sono.core.data.preferences.SongSortOrder
 import dev.imashk.sono.core.data.preferences.ThemePreferences
 import dev.imashk.sono.core.data.preferences.UserPreferencesRepository
@@ -73,6 +74,7 @@ class SonoUiViewModel @Inject constructor(
         playerConnection.playerState,
         localUiState,
         userPreferencesRepository.audioPreferences,
+        userPreferencesRepository.lyricsPreferences,
     ) { values ->
         val treeUri = values[0] as String?
         @Suppress("UNCHECKED_CAST")
@@ -91,6 +93,7 @@ class SonoUiViewModel @Inject constructor(
         val playerState = values[9] as SonoPlayerState
         val localState = values[10] as LocalUiState
         val audioPreferences = values[11] as AudioPreferences
+        val lyricsPreferences = values[12] as LyricsPreferences
 
         val sortedTracks = LibraryGrouping.sortTracks(domainTracks, songSortOrder)
         latestSortedDomainTracks = sortedTracks
@@ -167,6 +170,7 @@ class SonoUiViewModel @Inject constructor(
             songSortOrder = songSortOrder,
             themePreferences = themePreferences,
             audioPreferences = audioPreferences,
+            lyricsPreferences = lyricsPreferences,
             lyrics = localState.lyrics,
             scanState = mergedScanState,
             statusMessage = localState.statusMessage,
@@ -249,6 +253,17 @@ class SonoUiViewModel @Inject constructor(
     }
 
     fun loadLyricsForTrack(trackId: Long) {
+        loadLyricsForTrackInternal(trackId = trackId, forceFetchOnline = false)
+    }
+
+    fun fetchLyricsForTrack(trackId: Long) {
+        loadLyricsForTrackInternal(trackId = trackId, forceFetchOnline = true)
+    }
+
+    private fun loadLyricsForTrackInternal(
+        trackId: Long,
+        forceFetchOnline: Boolean,
+    ) {
         val track = latestSortedDomainTracks.find { it.id == trackId } ?: return
         ensureAudioPropertiesBackfilled(trackId)
         lyricsLoadJob?.cancel()
@@ -256,7 +271,11 @@ class SonoUiViewModel @Inject constructor(
             it.copy(lyrics = LyricsUiState(trackId = trackId, isLoading = true))
         }
         lyricsLoadJob = viewModelScope.launch {
-            val parsed = libraryRepository.loadLyricsForTrack(track)
+            val result = libraryRepository.loadLyricsForTrack(
+                track = track,
+                forceFetchOnline = forceFetchOnline,
+            )
+            val parsed = result.parsed
             localUiState.update { state ->
                 if (state.lyrics.trackId != trackId) {
                     state
@@ -279,9 +298,13 @@ class SonoUiViewModel @Inject constructor(
                             }.orEmpty(),
                             isSynced = parsed?.isSynced == true,
                             isLoading = false,
+                            statusMessage = result.errorMessage,
                         ),
                     )
                 }
+            }
+            if (forceFetchOnline && result.savedToSidecar) {
+                showStatus("Saved lyrics as .lrc")
             }
         }
     }
@@ -319,6 +342,12 @@ class SonoUiViewModel @Inject constructor(
     fun setAudioOffloadEnabled(enabled: Boolean) {
         viewModelScope.launch {
             userPreferencesRepository.setAudioOffloadEnabled(enabled)
+        }
+    }
+
+    fun setAutoFetchLyrics(enabled: Boolean) {
+        viewModelScope.launch {
+            userPreferencesRepository.setAutoFetchLyrics(enabled)
         }
     }
 

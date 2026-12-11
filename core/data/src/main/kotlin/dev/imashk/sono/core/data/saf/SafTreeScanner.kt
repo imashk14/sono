@@ -38,6 +38,7 @@ data class SafScanResult(
     val folderArtUris: Map<String, String>,
     val conflictFiles: List<String>,
     val lyricsUris: Map<String, String> = emptyMap(),
+    val folderDocIds: Map<String, String> = emptyMap(),
 )
 
 @Singleton
@@ -135,6 +136,8 @@ class SafTreeScanner @Inject constructor(
         val folderArtUris = HashMap<String, String>()
         val conflictFiles = ArrayList<String>()
         val lyricsUris = HashMap<String, String>()
+        val folderDocIds = HashMap<String, String>()
+        folderDocIds[""] = rootDocId
 
         val queue = ArrayDeque<Pair<String, String>>()
         queue.add(rootDocId to "")
@@ -179,6 +182,7 @@ class SafTreeScanner @Inject constructor(
                     }
 
                     if (mimeType == DocumentsContract.Document.MIME_TYPE_DIR) {
+                        folderDocIds[relativePath] = docId
                         queue.add(docId to relativePath)
                         continue
                     }
@@ -246,6 +250,7 @@ class SafTreeScanner @Inject constructor(
             folderArtUris = folderArtUris,
             conflictFiles = conflictFiles,
             lyricsUris = lyricsUris,
+            folderDocIds = folderDocIds,
         )
     }
 }
@@ -317,6 +322,12 @@ internal object SafPathUtils {
 
     fun basePathWithoutExtension(relativePath: String): String =
         normalizeNfc(relativePath.substringBeforeLast('.', relativePath)).lowercase()
+
+    fun sidecarLrcFileName(relativePath: String): String {
+        val fileName = normalizeNfc(relativePath.substringAfterLast('/'))
+        val baseName = fileName.substringBeforeLast('.', fileName)
+        return "$baseName.lrc"
+    }
 
     fun isFolderCoverArt(name: String): Boolean = name.lowercase() in folderArtNames
 }

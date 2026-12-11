@@ -43,6 +43,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import dev.imashk.sono.core.data.preferences.AppThemeMode
 import dev.imashk.sono.core.data.preferences.AudioPreferences
+import dev.imashk.sono.core.data.preferences.LyricsPreferences
 import dev.imashk.sono.core.data.preferences.ThemePreferences
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
@@ -50,6 +51,7 @@ import dev.imashk.sono.core.data.preferences.ThemePreferences
 fun SettingsBottomSheet(
     themePreferences: ThemePreferences,
     audioPreferences: AudioPreferences,
+    lyricsPreferences: LyricsPreferences,
     isScanning: Boolean,
     onDismiss: () -> Unit,
     onThemeModeChange: (AppThemeMode) -> Unit,
@@ -58,6 +60,7 @@ fun SettingsBottomSheet(
     onAmoledBlackChange: (Boolean) -> Unit,
     onBitPerfectUsbAudioChange: (Boolean) -> Unit,
     onAudioOffloadChange: (Boolean) -> Unit,
+    onAutoFetchLyricsChange: (Boolean) -> Unit,
     onForceRescanClick: () -> Unit,
     onChangeFolderClick: () -> Unit,
 ) {
@@ -194,6 +197,27 @@ fun SettingsBottomSheet(
                     onCheckedChange = onAudioOffloadChange,
                     index = 1,
                     count = 2,
+                )
+            }
+
+            Spacer(modifier = Modifier.height(22.dp))
+
+            Text(
+                text = "Lyrics",
+                style = MaterialTheme.typography.labelLargeEmphasized,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.semantics { heading() },
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                SettingsSwitchRow(
+                    title = "Auto-fetch lyrics",
+                    subtitle = "Download missing lyrics from LRCLIB and save as .lrc sidecars",
+                    checked = lyricsPreferences.autoFetchLyrics,
+                    onCheckedChange = onAutoFetchLyricsChange,
+                    index = 0,
+                    count = 1,
                 )
             }
 

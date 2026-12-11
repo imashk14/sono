@@ -3,6 +3,7 @@ package dev.imashk.sono.core.ui.model
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
 import dev.imashk.sono.core.data.preferences.AudioPreferences
+import dev.imashk.sono.core.data.preferences.LyricsPreferences
 import dev.imashk.sono.core.data.preferences.SongSortOrder
 import dev.imashk.sono.core.data.preferences.ThemePreferences
 import dev.imashk.sono.core.model.LibraryScanState
@@ -211,6 +212,7 @@ data class LyricsUiState(
     val lines: List<UiLyricLine> = emptyList(),
     val isSynced: Boolean = false,
     val isLoading: Boolean = false,
+    val statusMessage: String? = null,
 )
 
 @Immutable
@@ -228,6 +230,7 @@ data class SonoUiState(
     val songSortOrder: SongSortOrder = SongSortOrder.TITLE_ASC,
     val themePreferences: ThemePreferences = ThemePreferences(),
     val audioPreferences: AudioPreferences = AudioPreferences(),
+    val lyricsPreferences: LyricsPreferences = LyricsPreferences(),
     val lyrics: LyricsUiState = LyricsUiState(),
     val scanState: LibraryScanState = LibraryScanState(),
     val statusMessage: String? = null,

@@ -61,4 +61,21 @@ class SafPathUtilsTest {
             SafPathUtils.basePlaylistNameFromConflict("Late Night.sync-conflict-20261209-120000-XYZ.m3u8"),
         )
     }
+
+    @Test
+    fun `derives NFC-normalized sidecar lrc filename from track relative path`() {
+        assertEquals(
+            "Midnight Signal.lrc",
+            SafPathUtils.sidecarLrcFileName("Electronic/Midnight Signal.flac"),
+        )
+        assertEquals(
+            "01. Track.Name.lrc",
+            SafPathUtils.sidecarLrcFileName("01. Track.Name.mp3"),
+        )
+        val nfdPath = Normalizer.normalize("Polska/Łódź.flac", Normalizer.Form.NFD)
+        assertEquals(
+            "Łódź.lrc",
+            SafPathUtils.sidecarLrcFileName(nfdPath),
+        )
+    }
 }

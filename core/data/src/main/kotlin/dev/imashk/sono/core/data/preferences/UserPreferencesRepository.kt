@@ -45,6 +45,10 @@ data class AudioPreferences(
     val audioOffloadEnabled: Boolean = true,
 )
 
+data class LyricsPreferences(
+    val autoFetchLyrics: Boolean = true,
+)
+
 data class PersistedPlaybackState(
     val queueTrackIds: List<Long> = emptyList(),
     val currentTrackId: Long? = null,
@@ -83,6 +87,7 @@ class UserPreferencesRepository @Inject constructor(
         val SONG_SORT_ORDER = stringPreferencesKey("song_sort_order")
         val BIT_PERFECT_USB_AUDIO = booleanPreferencesKey("bit_perfect_usb_audio")
         val AUDIO_OFFLOAD_ENABLED = booleanPreferencesKey("audio_offload_enabled")
+        val AUTO_FETCH_LYRICS = booleanPreferencesKey("auto_fetch_lyrics")
     }
 
     val musicTreeUri: Flow<String?> = context.userPreferencesDataStore.data.map { prefs ->
@@ -123,6 +128,12 @@ class UserPreferencesRepository @Inject constructor(
         AudioPreferences(
             bitPerfectUsbAudio = prefs[Keys.BIT_PERFECT_USB_AUDIO] ?: false,
             audioOffloadEnabled = prefs[Keys.AUDIO_OFFLOAD_ENABLED] ?: true,
+        )
+    }
+
+    val lyricsPreferences: Flow<LyricsPreferences> = context.userPreferencesDataStore.data.map { prefs ->
+        LyricsPreferences(
+            autoFetchLyrics = prefs[Keys.AUTO_FETCH_LYRICS] ?: true,
         )
     }
 
@@ -210,6 +221,12 @@ class UserPreferencesRepository @Inject constructor(
     suspend fun setAudioOffloadEnabled(enabled: Boolean) {
         context.userPreferencesDataStore.edit { prefs ->
             prefs[Keys.AUDIO_OFFLOAD_ENABLED] = enabled
+        }
+    }
+
+    suspend fun setAutoFetchLyrics(enabled: Boolean) {
+        context.userPreferencesDataStore.edit { prefs ->
+            prefs[Keys.AUTO_FETCH_LYRICS] = enabled
         }
     }
 
