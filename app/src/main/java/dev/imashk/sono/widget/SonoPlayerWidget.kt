@@ -27,6 +27,7 @@ import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.action.ActionCallback
 import androidx.glance.appwidget.action.actionRunCallback
+import androidx.glance.appwidget.appWidgetBackground
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.provideContent
 import androidx.glance.background
@@ -38,7 +39,6 @@ import androidx.glance.layout.ContentScale
 import androidx.glance.layout.Row
 import androidx.glance.layout.Spacer
 import androidx.glance.layout.fillMaxSize
-import androidx.glance.layout.fillMaxWidth
 import androidx.glance.layout.padding
 import androidx.glance.layout.size
 import androidx.glance.layout.width
@@ -54,6 +54,7 @@ import dagger.hilt.components.SingletonComponent
 import dev.imashk.sono.MainActivity
 import dev.imashk.sono.R
 import dev.imashk.sono.core.data.preferences.UserPreferencesRepository
+import dev.imashk.sono.core.data.repository.LibraryRepository
 import dev.imashk.sono.core.media.PlayerConnection
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -71,9 +72,17 @@ object SonoWidgetStateKeys {
 @InstallIn(SingletonComponent::class)
 interface SonoWidgetEntryPoint {
     fun artworkCache(): WidgetArtworkCache
+    fun libraryRepository(): LibraryRepository
     fun playerConnection(): PlayerConnection
     fun userPreferencesRepository(): UserPreferencesRepository
 }
+
+private data class InitialWidgetSnapshot(
+    val trackId: Long? = null,
+    val title: String? = null,
+    val artist: String? = null,
+    val bitmap: Bitmap? = null,
+)
 
 class SonoPlayerWidget : GlanceAppWidget() {
 
@@ -91,21 +100,37 @@ class SonoPlayerWidget : GlanceAppWidget() {
             context.applicationContext,
             SonoWidgetEntryPoint::class.java,
         )
-        val savedPlayback = entryPoint.userPreferencesRepository().persistedPlaybackState.first()
-        val initialBitmap = entryPoint.artworkCache().getOrLoad(savedPlayback.currentTrackId)
+        val initialSnapshot = withContext(Dispatchers.IO) {
+            runCatching {
+                val savedPlayback = entryPoint.userPreferencesRepository().persistedPlaybackState.first()
+                val trackId = savedPlayback.currentTrackId
+                val track = trackId?.let { targetId ->
+                    entryPoint.libraryRepository().tracks.first().find { it.id == targetId }
+                }
+                val bitmap = entryPoint.artworkCache().getOrLoad(trackId)
+                InitialWidgetSnapshot(
+                    trackId = trackId,
+                    title = track?.title,
+                    artist = track?.artistsDisplay,
+                    bitmap = bitmap,
+                )
+            }.getOrDefault(InitialWidgetSnapshot())
+        }
 
         provideContent {
             val prefs = currentState<Preferences>()
-            val trackId = prefs[SonoWidgetStateKeys.TRACK_ID] ?: savedPlayback.currentTrackId
+            val trackId = prefs[SonoWidgetStateKeys.TRACK_ID] ?: initialSnapshot.trackId
             val revision = prefs[SonoWidgetStateKeys.REVISION] ?: 0L
-            val title = prefs[SonoWidgetStateKeys.TITLE] ?: "Sono"
-            val artist = prefs[SonoWidgetStateKeys.ARTIST] ?: "Tap to play your library"
+            val title = prefs[SonoWidgetStateKeys.TITLE] ?: initialSnapshot.title ?: "Sono"
+            val artist = prefs[SonoWidgetStateKeys.ARTIST]
+                ?: initialSnapshot.artist
+                ?: "Tap to play your library"
             val isPlaying = prefs[SonoWidgetStateKeys.IS_PLAYING] ?: false
 
             val cachedBitmap = if (revision >= 0L) {
-                entryPoint.artworkCache().getCachedIfReady(trackId) ?: initialBitmap
+                entryPoint.artworkCache().getCachedIfReady(trackId) ?: initialSnapshot.bitmap
             } else {
-                initialBitmap
+                initialSnapshot.bitmap
             }
 
             GlanceTheme {
@@ -144,6 +169,7 @@ private fun SonoPlayerWidgetContent(
     Row(
         modifier = GlanceModifier
             .fillMaxSize()
+            .appWidgetBackground()
             .cornerRadius(24.dp)
             .background(GlanceTheme.colors.widgetBackground)
             .padding(horizontal = 12.dp, vertical = 10.dp),
@@ -183,7 +209,7 @@ private fun SonoPlayerWidgetContent(
 
             Spacer(modifier = GlanceModifier.width(12.dp))
 
-            Column(modifier = GlanceModifier.fillMaxWidth()) {
+            Column(modifier = GlanceModifier.defaultWeight()) {
                 Text(
                     text = title,
                     maxLines = 1,
