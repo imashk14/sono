@@ -3,6 +3,8 @@ package dev.imashk.sono.core.ui.screens
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,40 +20,49 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
+import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.WavyProgressIndicatorDefaults
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
 import androidx.compose.material3.carousel.HorizontalMultiBrowseCarousel
 import androidx.compose.material3.carousel.rememberCarouselState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -60,6 +71,7 @@ import androidx.compose.ui.unit.dp
 import androidx.window.core.layout.WindowSizeClass
 import dev.imashk.sono.core.model.LibraryScanState
 import dev.imashk.sono.core.ui.components.SonoFloatingBottomBar
+import dev.imashk.sono.core.ui.components.SonoPinnedSearchHeader
 import dev.imashk.sono.core.ui.components.SonoSearchBarButton
 import dev.imashk.sono.core.ui.components.SonoTopLevelTab
 import dev.imashk.sono.core.ui.components.TrackArtwork
@@ -77,6 +89,7 @@ import dev.imashk.sono.core.ui.theme.SonoSpacing
 import dev.imashk.sono.core.ui.theme.SonoTheme
 import dev.imashk.sono.core.ui.theme.rememberAlbumColorScheme
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun HomeScreen(
     uiState: SonoUiState,
@@ -88,11 +101,15 @@ fun HomeScreen(
     onRescanClick: () -> Unit,
     onChangeFolderClick: () -> Unit,
     modifier: Modifier = Modifier,
+    onSkipNext: () -> Unit = {},
+    onShuffleAll: () -> Unit = {},
+    onPlayFavorites: () -> Unit = {},
+    onSeeAllAlbums: () -> Unit = {},
+    onOpenPlaylists: () -> Unit = {},
     onTrackLongClick: (Long) -> Unit = {},
     onOpenSettingsClick: () -> Unit = {},
     onAlbumClick: (String) -> Unit = {},
 ) {
-    val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val bottomClearance = LocalSonoBottomPadding.current
     val isMediumOrWider = currentWindowAdaptiveInfoV2().windowSizeClass.isWidthAtLeastBreakpoint(
@@ -100,37 +117,68 @@ fun HomeScreen(
     )
     val horizontalMargin = if (isMediumOrWider) SonoSpacing.xl else SonoSpacing.lg
 
-    Box(
+    val listState = rememberLazyListState()
+    val isScrolled by remember {
+        derivedStateOf { listState.canScrollBackward }
+    }
+
+    val headerSubtitle = remember(uiState.tracks.size, uiState.albums.size) {
+        if (uiState.tracks.isEmpty()) {
+            "Pick up where you left off."
+        } else {
+            val songCount = if (uiState.tracks.size == 1) "1 song" else "${uiState.tracks.size} songs"
+            val albumCount = if (uiState.albums.size == 1) "1 album" else "${uiState.albums.size} albums"
+            "$songCount · $albumCount"
+        }
+    }
+
+    val headerActionShapes = IconButtonDefaults.shapes(
+        shape = CircleShape,
+        pressedShape = RoundedCornerShape(12.dp),
+    )
+    val headerActionColors = IconButtonDefaults.filledTonalIconButtonColors(
+        containerColor = Color.Transparent,
+        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        disabledContainerColor = Color.Transparent,
+    )
+
+    Column(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.surface),
-        contentAlignment = Alignment.TopCenter,
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
+        SonoPinnedSearchHeader(
+            isScrolled = isScrolled,
+            horizontalPadding = horizontalMargin,
+        ) {
+            SonoSearchBarButton(
+                query = uiState.searchQuery,
+                onClick = onSearchClick,
+                onClearClick = onClearSearch,
+                placeholder = "Search music",
+                isElevated = isScrolled,
+            )
+        }
+
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .widthIn(max = SonoSpacing.maxContentWidth)
-                .fillMaxSize(),
+                .weight(1f)
+                .fillMaxWidth(),
             contentPadding = PaddingValues(
                 start = horizontalMargin,
                 end = horizontalMargin,
-                top = statusBarTop + SonoSpacing.md,
+                top = SonoSpacing.sm,
                 bottom = navBarBottom + bottomClearance,
             ),
         ) {
-            item(key = "search_bar") {
-                SonoSearchBarButton(
-                    query = uiState.searchQuery,
-                    onClick = onSearchClick,
-                    onClearClick = onClearSearch,
-                )
-                Spacer(modifier = Modifier.height(SonoSpacing.xl))
-            }
-
             item(key = "home_header") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.Top,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(
                         modifier = Modifier
@@ -139,14 +187,14 @@ fun HomeScreen(
                     ) {
                         Text(
                             text = "Home",
-                            style = MaterialTheme.typography.headlineLarge,
+                            style = MaterialTheme.typography.headlineLargeEmphasized,
                             color = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.semantics { heading() },
                         )
-                        Spacer(modifier = Modifier.height(SonoSpacing.xs))
+                        Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = "Pick up where you left off.",
-                            style = MaterialTheme.typography.bodyLarge,
+                            text = headerSubtitle,
+                            style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
@@ -155,31 +203,44 @@ fun HomeScreen(
                         color = MaterialTheme.colorScheme.surfaceContainerLow,
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = SonoSpacing.xs),
+                            modifier = Modifier.padding(horizontal = SonoSpacing.xs, vertical = 2.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            IconButton(
+                            FilledTonalIconButton(
                                 onClick = onRescanClick,
                                 enabled = !uiState.scanState.isScanning,
+                                shapes = headerActionShapes,
+                                colors = headerActionColors,
+                                modifier = Modifier.size(44.dp),
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Refresh,
                                     contentDescription = "Rescan library",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(20.dp),
                                 )
                             }
-                            IconButton(onClick = onChangeFolderClick) {
+                            FilledTonalIconButton(
+                                onClick = onChangeFolderClick,
+                                shapes = headerActionShapes,
+                                colors = headerActionColors,
+                                modifier = Modifier.size(44.dp),
+                            ) {
                                 Icon(
                                     imageVector = Icons.Rounded.FolderOpen,
                                     contentDescription = "Change music folder",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(20.dp),
                                 )
                             }
-                            IconButton(onClick = onOpenSettingsClick) {
+                            FilledTonalIconButton(
+                                onClick = onOpenSettingsClick,
+                                shapes = headerActionShapes,
+                                colors = headerActionColors,
+                                modifier = Modifier.size(44.dp),
+                            ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Tune,
                                     contentDescription = "Appearance and settings",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(20.dp),
                                 )
                             }
                         }
@@ -203,8 +264,9 @@ fun HomeScreen(
                         playback = uiState.playback,
                         onCardClick = onContinueCardClick,
                         onResumeClick = onTogglePlayPause,
+                        onSkipNextClick = onSkipNext,
                     )
-                    Spacer(modifier = Modifier.height(SonoSpacing.xl))
+                    Spacer(modifier = Modifier.height(SonoSpacing.md))
                 }
             } else if (!uiState.scanState.isScanning) {
                 item(key = "empty_library_card") {
@@ -217,15 +279,43 @@ fun HomeScreen(
                 }
             }
 
+            if (uiState.tracks.isNotEmpty()) {
+                item(key = "quick_actions") {
+                    HomeQuickActionsRow(
+                        favoriteCount = uiState.favoriteTrackIds.size,
+                        playlistCount = uiState.playlists.size,
+                        onShuffleAll = onShuffleAll,
+                        onPlayFavorites = onPlayFavorites,
+                        onOpenPlaylists = onOpenPlaylists,
+                    )
+                    Spacer(modifier = Modifier.height(SonoSpacing.xl))
+                }
+            }
+
             if (uiState.albums.isNotEmpty()) {
                 item(key = "albums_carousel_header") {
-                    Text(
-                        text = "Albums",
-                        style = MaterialTheme.typography.titleLarge,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.semantics { heading() },
-                    )
-                    Spacer(modifier = Modifier.height(SonoSpacing.md))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "Albums",
+                            style = MaterialTheme.typography.titleLargeEmphasized,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.semantics { heading() },
+                        )
+                        TextButton(
+                            onClick = onSeeAllAlbums,
+                            shapes = ButtonDefaults.shapes(),
+                        ) {
+                            Text(
+                                text = "See all",
+                                style = MaterialTheme.typography.labelLargeEmphasized,
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(SonoSpacing.sm))
                 }
 
                 item(key = "albums_carousel") {
@@ -241,7 +331,7 @@ fun HomeScreen(
                 item(key = "recently_played_header") {
                     Text(
                         text = "Recently played",
-                        style = MaterialTheme.typography.titleLarge,
+                        style = MaterialTheme.typography.titleLargeEmphasized,
                         color = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.semantics { heading() },
                     )
@@ -273,6 +363,102 @@ fun HomeScreen(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun HomeQuickActionsRow(
+    favoriteCount: Int,
+    playlistCount: Int,
+    onShuffleAll: () -> Unit,
+    onPlayFavorites: () -> Unit,
+    onOpenPlaylists: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(SonoSpacing.sm),
+    ) {
+        FilledTonalButton(
+            onClick = onShuffleAll,
+            shapes = ButtonDefaults.shapes(),
+            colors = ButtonDefaults.filledTonalButtonColors(
+                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            ),
+            contentPadding = PaddingValues(horizontal = SonoSpacing.md, vertical = 12.dp),
+            modifier = Modifier
+                .weight(1f)
+                .heightIn(min = 52.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Shuffle,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = "Shuffle all",
+                style = MaterialTheme.typography.labelLargeEmphasized,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+
+        if (favoriteCount > 0) {
+            FilledTonalButton(
+                onClick = onPlayFavorites,
+                shapes = ButtonDefaults.shapes(),
+                colors = ButtonDefaults.filledTonalButtonColors(
+                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                ),
+                contentPadding = PaddingValues(horizontal = SonoSpacing.md, vertical = 12.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 52.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Favorite,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "Favorites ($favoriteCount)",
+                    style = MaterialTheme.typography.labelLargeEmphasized,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        } else {
+            FilledTonalButton(
+                onClick = onOpenPlaylists,
+                shapes = ButtonDefaults.shapes(),
+                colors = ButtonDefaults.filledTonalButtonColors(
+                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                ),
+                contentPadding = PaddingValues(horizontal = SonoSpacing.md, vertical = 12.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 52.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.PlaylistPlay,
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp),
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = if (playlistCount > 0) "Playlists ($playlistCount)" else "Playlists",
+                    style = MaterialTheme.typography.labelLargeEmphasized,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun HomeAlbumsCarousel(
@@ -283,14 +469,14 @@ private fun HomeAlbumsCarousel(
     val carouselState = rememberCarouselState { albums.size }
     HorizontalMultiBrowseCarousel(
         state = carouselState,
-        preferredItemWidth = 156.dp,
+        preferredItemWidth = 160.dp,
         itemSpacing = SonoSpacing.sm,
         modifier = modifier.fillMaxWidth(),
     ) { index ->
         val album = albums[index]
         Box(
             modifier = Modifier
-                .height(172.dp)
+                .height(176.dp)
                 .maskClip(MaterialTheme.shapes.extraLarge)
                 .clickable { onAlbumClick(album.albumKey) },
         ) {
@@ -307,7 +493,7 @@ private fun HomeAlbumsCarousel(
                     .background(
                         brush = Brush.verticalGradient(
                             0.35f to Color.Transparent,
-                            1.0f to Color.Black.copy(alpha = 0.78f),
+                            1.0f to Color.Black.copy(alpha = 0.80f),
                         ),
                     ),
             )
@@ -326,7 +512,7 @@ private fun HomeAlbumsCarousel(
                 Text(
                     text = album.artist,
                     style = MaterialTheme.typography.bodySmall,
-                    color = Color.White.copy(alpha = 0.82f),
+                    color = Color.White.copy(alpha = 0.84f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -343,7 +529,7 @@ private fun ScanStatusBanner(
 ) {
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.large,
+        shape = MaterialTheme.shapes.largeIncreased,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
         Column(
@@ -358,7 +544,7 @@ private fun ScanStatusBanner(
             }
             Text(
                 text = label,
-                style = MaterialTheme.typography.labelLarge,
+                style = MaterialTheme.typography.labelLargeEmphasized,
                 color = MaterialTheme.colorScheme.primary,
             )
             Spacer(modifier = Modifier.height(SonoSpacing.sm))
@@ -399,7 +585,7 @@ private fun EmptyLibraryCard(
         ) {
             Text(
                 text = if (errorMessage != null) "Unable to scan folder" else "No tracks found",
-                style = MaterialTheme.typography.titleLarge,
+                style = MaterialTheme.typography.titleLargeEmphasized,
                 color = MaterialTheme.colorScheme.onSurface,
             )
             Spacer(modifier = Modifier.height(SonoSpacing.xs))
@@ -435,6 +621,7 @@ private fun ContinueListeningCard(
     playback: PlaybackUiState,
     onCardClick: () -> Unit,
     onResumeClick: () -> Unit,
+    onSkipNextClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val extractedColors = rememberExtractedArtworkColors(
@@ -447,19 +634,38 @@ private fun ContinueListeningCard(
         animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
         label = "continueCardWaveAmplitude",
     )
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val cardScale by animateFloatAsState(
+        targetValue = if (isPressed) 0.985f else 1f,
+        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+        label = "continueCardPressScale",
+    )
 
     MaterialTheme(colorScheme = albumScheme) {
+        val tonalWash = Brush.linearGradient(
+            colors = listOf(
+                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.34f),
+                MaterialTheme.colorScheme.surfaceContainerLow,
+            ),
+        )
+
         Surface(
-            modifier = modifier
-                .fillMaxWidth()
-                .clip(MaterialTheme.shapes.extraLarge)
-                .clickable(onClick = onCardClick),
+            onClick = onCardClick,
+            interactionSource = interactionSource,
             shape = MaterialTheme.shapes.extraLarge,
             color = MaterialTheme.colorScheme.surfaceContainerLow,
+            modifier = modifier
+                .fillMaxWidth()
+                .graphicsLayer {
+                    scaleX = cardScale
+                    scaleY = cardScale
+                },
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .background(tonalWash)
                     .padding(SonoSpacing.lg + 4.dp),
             ) {
                 Row(
@@ -473,7 +679,7 @@ private fun ContinueListeningCard(
                             .padding(end = SonoSpacing.lg),
                     ) {
                         Text(
-                            text = "CONTINUE LISTENING",
+                            text = if (playback.isPlaying) "NOW PLAYING" else "CONTINUE LISTENING",
                             style = MaterialTheme.typography.labelSmallEmphasized,
                             color = MaterialTheme.colorScheme.primary,
                         )
@@ -499,8 +705,9 @@ private fun ContinueListeningCard(
                         palette = track.artworkPalette,
                         artworkModel = track.artworkModel,
                         contentDescription = "${track.title} artwork",
-                        cornerRadius = 18.dp,
-                        modifier = Modifier.size(116.dp),
+                        cornerRadius = 20.dp,
+                        retainPreviousArtwork = true,
+                        modifier = Modifier.size(112.dp),
                     )
                 }
 
@@ -524,35 +731,61 @@ private fun ContinueListeningCard(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = "${formatDuration(playback.positionMs)} of ${formatDuration(track.durationMs)}",
-                        style = MaterialTheme.typography.bodySmall,
+                        text = "${formatDuration(playback.positionMs)} / ${formatDuration(track.durationMs)}",
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontFeatureSettings = "tnum",
+                        ),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
 
-                    Button(
-                        onClick = onResumeClick,
-                        shapes = ButtonDefaults.shapes(),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.primary,
-                            contentColor = MaterialTheme.colorScheme.onPrimary,
-                        ),
-                        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp),
-                        modifier = Modifier.heightIn(min = 44.dp),
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(SonoSpacing.xs),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Icon(
-                            imageVector = if (playback.isPlaying) {
-                                Icons.Rounded.Pause
-                            } else {
-                                Icons.Rounded.PlayArrow
-                            },
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = if (playback.isPlaying) "Pause" else "Resume",
-                            style = MaterialTheme.typography.labelLargeEmphasized,
-                        )
+                        Button(
+                            onClick = onResumeClick,
+                            shapes = ButtonDefaults.shapes(),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.primary,
+                                contentColor = MaterialTheme.colorScheme.onPrimary,
+                            ),
+                            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp),
+                            modifier = Modifier.heightIn(min = 44.dp),
+                        ) {
+                            Icon(
+                                imageVector = if (playback.isPlaying) {
+                                    Icons.Rounded.Pause
+                                } else {
+                                    Icons.Rounded.PlayArrow
+                                },
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = if (playback.isPlaying) "Pause" else "Resume",
+                                style = MaterialTheme.typography.labelLargeEmphasized,
+                            )
+                        }
+
+                        FilledTonalIconButton(
+                            onClick = onSkipNextClick,
+                            shapes = IconButtonDefaults.shapes(
+                                shape = CircleShape,
+                                pressedShape = RoundedCornerShape(14.dp),
+                            ),
+                            colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                            ),
+                            modifier = Modifier.size(44.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.SkipNext,
+                                contentDescription = "Next track",
+                                modifier = Modifier.size(22.dp),
+                            )
+                        }
                     }
                 }
             }

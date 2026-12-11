@@ -342,6 +342,19 @@ class SonoUiViewModel @Inject constructor(
         playTrackWithQueue(target = target, queue = tracks)
     }
 
+    fun shuffleAll() {
+        val tracks = latestSortedDomainTracks
+        if (tracks.isEmpty()) return
+        playerConnection.shuffleAndPlay(tracks)
+    }
+
+    fun playFavorites() {
+        val favoriteIds = localUiState.value.favoriteTrackIds
+        val favoriteTracks = latestSortedDomainTracks.filter { it.id in favoriteIds }
+        if (favoriteTracks.isEmpty()) return
+        playTrackWithQueue(target = favoriteTracks.first(), queue = favoriteTracks)
+    }
+
     fun playAlbum(
         albumKey: String,
         shuffle: Boolean = false,

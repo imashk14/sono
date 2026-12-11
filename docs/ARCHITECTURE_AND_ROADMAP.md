@@ -1,17 +1,17 @@
-# Sono — Architecture & Phased Implementation Roadmap
+# Sono — Architecture & Implementation Overview
 
-> **Goal:** Personal & open-source offline Android music player designed for Syncthing-synced `Music/` libraries (`.flac` / `.mp3`) with live, two-way UTF-8 `.m3u` playlist syncing and a minimal Material You (Material 3) UI.
+> **Goal:** Personal & open-source offline Android music player designed for Syncthing-synced `Music/` libraries (`.flac` / `.mp3`) with live, two-way UTF-8 `.m3u` playlist syncing and a Material 3 Expressive UI.
 
 ---
 
 ## 1. Confirmed Requirements & Constraints
 
-- **Distribution:** Google Play Store compatible (no `MANAGE_EXTERNAL_STORAGE`).
+- **Distribution:** Google Play Store compatible (no `MANAGE_EXTERNAL_STORAGE` or broad media permissions).
 - **Library Scope & Size:** Single user-selected `Music/` root folder (`< 5,000` tracks).
-- **Audio Formats & Tags:** `.flac` and `.mp3` with embedded cover art, Unicode filenames (Polish characters, symbols), Album Artist, track/disc numbers, release year, and multi-value Vorbis tags (`ARTIST`, `GENRE`).
-- **Playlist Format:** UTF-8 `.m3u` files stored in the root of `Music/`, using `#EXTM3U` / `#EXTINF` and relative paths (e.g., `Pop/Artist - Song.flac`). Two-way sync supported.
+- **Audio Formats & Tags:** `.flac` and `.mp3` with embedded cover art, Unicode filenames (NFC-normalized), Album Artist, track/disc numbers, release year, audio bitrate/sample rate, embedded/sidecar `.lrc` lyrics, and multi-value Vorbis tags (`ARTIST`, `GENRE`).
+- **Playlist Format:** UTF-8 `.m3u` / `.m3u8` files stored in the root of `Music/`, using `#EXTM3U` / `#EXTINF` and relative paths (e.g., `Pop/Artist - Song.flac`). Two-way sync supported.
 - **Min / Target SDK:** `minSdk = 31` (Android 12+), `compileSdk = 37`, `targetSdk = 37`.
-- **Architecture Style:** Multi-module Gradle project (`:app`, `:core:model`, `:core:database`, `:core:data`, `:core:media`, `:core:ui`) with Hilt DI and AGP 9 built-in Kotlin.
+- **Architecture Style:** Multi-module Gradle project (`:app`, `:core:model`, `:core:database`, `:core:data`, `:core:media`, `:core:ui`) with Hilt DI, AGP 9 built-in Kotlin (`2.4.0`), and KSP (`2.3.15`).
 
 ---
 
@@ -19,13 +19,14 @@
 
 | Layer | Choice | Notes |
 | :--- | :--- | :--- |
-| **UI & Theme** | Jetpack Compose + Material 3 (Compose BOM `2026.06.00`) | Native Material You dynamic colors (`dynamicDarkColorScheme` / `dynamicLightColorScheme`) across 100% of devices (`minSdk = 31`). |
-| **Navigation** | Jetpack Navigation 3 (`1.2.2`) + `kotlinx-serialization` | Type-safe backstack management for top-level tabs and nested Album/Artist/Folder/Playlist detail screens. |
-| **Audio & Session** | `androidx.media3:media3-exoplayer` & `media3-session` (`1.11.1`) | Plays SAF `content://` URIs natively; gapless FLAC/MP3 playback; `MediaLibraryService` for background playback, lockscreen controls, and Bluetooth/headset media keys. |
-| **Tag & Art Parser** | `io.github.kyant0:taglib` (`1.0.6`) | JNI wrapper over C++ TagLib 2.x; accepts detached POSIX file descriptors (`ParcelFileDescriptor.detachFd()`) directly from SAF with zero temp-file copying and preserves multi-value Vorbis `ARTIST`/`GENRE` tags. |
-| **Image Loading** | `io.coil-kt.coil3:coil-compose` (`3.4.0`) + `palette-ktx` (`1.1.0`) | Custom `CoverArtFetcher` extracts embedded album art on demand via `TagLib.getPictures(fd)` (with folder art fallback) and caches downsampled thumbnails to disk. |
-| **Persistence** | Room (`2.8.5` via KSP) + Preferences DataStore (`1.3.0`) | Room caches tracks, multi-artist/genre cross-refs, and `.m3u` playlist mappings; DataStore stores SAF tree URI, sort orders, and playback restoration state. |
-| **DI & Async** | Hilt (`2.61`) + Kotlin Coroutines / Flow | Decoupled module graph across UI, `MediaLibraryService`, repositories, and sync engines. |
+| **UI & Theme** | Jetpack Compose (BOM `2026.06.00`) + Material 3 Expressive (`1.5.0`) + `material-kolor` (`5.0.1`) + `graphics-shapes` (`1.1.0`) + `material3-adaptive` (`1.3.0`) | `MaterialExpressiveTheme` with `MotionScheme.expressive()`, Roboto Flex typography, dynamic wallpaper colors (`minSdk = 31`), optional AMOLED black, and toggleable album-art dynamic `ColorScheme` (`ColorSpec.SpecVersion.SPEC_2025`). |
+| **Navigation** | Jetpack Navigation 3 (`1.2.2`) + `kotlinx-serialization` (`1.13.0`) | Type-safe backstack management for top-level adaptive destinations (`Home`, `Songs`, `Playlists`), `NowPlaying`, and nested `AlbumDetail`, `ArtistDetail`, and `PlaylistDetail` screens. |
+| **Audio & Session** | `androidx.media3:media3-exoplayer` & `media3-session` (`1.11.1`) | Plays SAF `content://` URIs natively; gapless FLAC/MP3 playback; `MediaLibraryService` for background playback, Android Auto browse/search, lockscreen controls, optional Audio Offload, and Android 14+ Bit-Perfect USB DAC output. |
+| **Tag & Art Parser** | `io.github.kyant0:taglib` (`1.0.6`) | JNI wrapper over C++ TagLib 2.x; accepts detached POSIX file descriptors (`ParcelFileDescriptor.detachFd()`) directly from SAF with zero temp-file copying; reads bitrate, sample rate, embedded lyrics, and multi-value Vorbis `ARTIST`/`GENRE` tags. |
+| **Image Loading & Color** | `io.coil-kt.coil3:coil-compose` (`3.4.0`) + `palette-ktx` (`1.1.0`) | Custom `CoverArtFetcher` extracts embedded album art on demand via `TagLib.getPictures(fd)` (with folder art fallback), caches downsampled thumbnails, prefetches adjacent tracks, and extracts `Palette` colors via an LRU cache. |
+| **Persistence** | Room (`2.8.5` via KSP, DB v2) + Preferences DataStore (`1.3.0`) | Room caches tracks (including bitrate/sample rate), multi-artist/genre cross-refs, and `.m3u` playlist mappings; DataStore stores SAF tree URI, theme/audio preferences, sort orders, recents, and playback restoration state. |
+| **Widget & Runtime** | Jetpack Glance Material 3 (`1.2.0`) + `profileinstaller` (`1.4.1`) | Responsive Material 3 home screen playback widget and startup profile support; root build overrides R8 to `9.5.36` for AGP `9.5.3` `packageScope` stability. |
+| **DI & Async** | Hilt (`2.61`) + Kotlin Coroutines / Flow (`1.11.0`) | Decoupled module graph across UI, `MediaLibraryService`, repositories, and sync engines. |
 
 ---
 
@@ -36,19 +37,19 @@
 ### Why SAF + Raw `DocumentsContract`?
 - **Play Store compliant:** Requires zero broad storage permissions (`MANAGE_EXTERNAL_STORAGE` is rejected for music players; `READ_MEDIA_AUDIO` is unnecessary when scanning only the user-chosen `Music/` tree).
 - **Full two-way `.m3u` write access:** Allows creating, updating, and reordering `.m3u` files directly inside `Music/` with no per-file user confirmation dialogs.
-- **Fast traversal:** Avoid `DocumentFile.listFiles()` (which triggers `3 × N` IPC Binder calls). Query `DocumentsContract.buildChildDocumentsUriUsingTree()` directly (1 cursor query per directory), scanning `< 5,000` files in `~150–400 ms`, and only opening `TagLib` for files whose `(relative_path, last_modified, file_size)` changed.
-- **Live `.m3u` detection:** Syncthing writes outside `ExternalStorageProvider` notifications. Querying the root `Music/` directory alone takes 1 IPC call (`~5–15 ms`) and runs automatically on app launch, `ProcessLifecycleOwner` `ON_START`, a 10-second foreground-only ticker, and pull-to-refresh.
+- **Fast traversal:** Avoids `DocumentFile.listFiles()` (which triggers `3 × N` IPC Binder calls). Queries `DocumentsContract.buildChildDocumentsUriUsingTree()` directly (1 cursor query per directory), scanning `< 5,000` files quickly and only opening `TagLib` for files whose `(relative_path, last_modified, file_size)` changed.
+- **Live `.m3u` detection:** Syncthing writes outside `ExternalStorageProvider` notifications. Querying the root `Music/` directory alone takes 1 IPC call (`~5–15 ms`) and runs automatically on app launch, `ProcessLifecycleOwner` `ON_START`, a 10-second foreground-only ticker, and manual/pull-to-refresh.
 
 ---
 
 ## 4. System Architecture & Module Graph
 
 ```text
-:app            ──▶ MainActivity, Navigation3 host, Onboarding SAF picker, Hilt Application
-:core:ui        ──▶ SonoTheme, Coil CoverArtFetcher, MiniPlayer/NowPlaying, 5 Library Tabs & ViewModels
-:core:media     ──▶ SonoMediaLibraryService, ExoPlayer gapless config, PlayerConnection
-:core:data      ──▶ SafTreeScanner, TagLibMetadataReader, M3uSyncEngine, Repositories, DataStore
-:core:database  ──▶ Room Database, Entities, DAOs, Transactional diff/relink queries
+:app            ──▶ MainActivity, Hilt Application, Glance widget, R8 keep rules & ProfileInstaller
+:core:ui        ──▶ SonoTheme (M3E + MaterialKolor), Navigation 3 shell, Coil CoverArtFetcher, screens & ViewModel
+:core:media     ──▶ SonoMediaLibraryService, ExoPlayer, BitPerfectUsbAudioOutputProvider, SonoBitmapLoader, PlayerConnection
+:core:data      ──▶ SafTreeScanner, TagLibMetadataReader, LrcParser, M3uCodec/M3uSyncEngine, Repositories, DataStore
+:core:database  ──▶ Room Database (v2), Entities, DAOs, Transactional diff/relink queries
 :core:model     ──▶ Pure Kotlin domain models (Track, Album, Artist, Playlist, FolderNode, PlaybackState)
 ```
 
@@ -60,16 +61,25 @@
 - `:core:ui` depends on `:core:model`, `:core:data`, and `:core:media`.
 - `:app` ties all modules together.
 
+### UI & Navigation Structure (`:core:ui`)
+- **Adaptive Chrome (`SonoRootPlaceholder` & `SonoChromeComponents`):** Compact devices use a floating bottom bar (`SonoFloatingBottomBar`) paired with a morphing `NowPlayingOrbTrigger`; medium and expanded screens switch to `SonoNavigationRail` and `SonoNavigationDrawerContent` with window-size-aware content padding.
+- **Unified Search Header (`SonoPinnedSearchHeader`):** Home, Songs, and Playlists share a pinned `56.dp` pill search bar (`SonoSearchBar` / `SonoSearchBarButton`) that stays anchored at the top with a subtle tonal elevation transition (`surface` → `surfaceContainerLow`) when scrolling.
+- **Primary Tabs & Detail Routes:**
+  - **Home:** Library stats, enhanced **Continue Listening** card (album-tinted wash, progress bar, resume/skip controls), quick actions (**Shuffle all**, **Playlists**), `HorizontalMultiBrowseCarousel` for Albums, and **Recently played**.
+  - **Songs:** Connected `ToggleButton` selector for **Songs**, **Albums**, **Artists**, and **Folders**, plus sorting menu, alphabetical fast scrollbar, and nested Album/Artist detail screens.
+  - **Playlists:** 2×2 artwork mosaic grid cards with quick-play controls, `.m3u` sync & conflict resolution sheets, playlist detail screen with drag-to-reorder, and track picker.
+  - **Now Playing:** Blurred `NowPlayingArtworkBackdrop`, swipeable track artwork (`SwipeableTrackArtwork`) with peeking adjacent covers and M3E directional transitions, squiggly progress slider (`MediaSquigglySlider`), morphing `ButtonGroup` transport controls, `HorizontalFloatingToolbar` utility actions, codec/quality badge, 3-line lyrics preview & synced `.lrc` view, and draggable Queue / Settings sheets.
+
 ---
 
-## 5. Room Database Schema
+## 5. Room Database Schema (v2)
 
 ### Tables & Relationships
 - **`tracks`**:
-  - `id` (PK), `relative_path` (Unique, NFC-normalized e.g. `Pop/Artist - Song.flac`), `document_uri`, `folder_path` (indexed for Folders tab)
+  - `id` (PK), `relative_path` (Unique, NFC-normalized e.g. `Pop/Artist - Song.flac`), `document_uri`, `folder_path` (indexed for Folders view)
   - `last_modified`, `file_size` (incremental scan cache keys)
   - `title`, `album_title`, `album_artist` (nullable), `album_key` (indexed grouping key), `artists_display` (pre-joined string for smooth scrolling)
-  - `track_number`, `disc_number`, `release_year`, `duration_ms`, `has_embedded_art`
+  - `track_number`, `disc_number`, `release_year`, `duration_ms`, `bitrate_kbps`, `sample_rate_hz`, `has_embedded_art`
 - **`artists`** & **`track_artist_cross_ref`**:
   - Stores normalized artist names and preserves multi-value tag order (`position`) and role (`TRACK_ARTIST` vs `ALBUM_ARTIST`).
 - **`genres`** & **`track_genre_cross_ref`**:
@@ -91,7 +101,7 @@
 1. **Unicode Normalization (`NFC` vs `NFD`) & UTF-8 BOM:**
    Strip leading `\uFEFF` on parse and normalize lookup keys (`tracks.relative_path` and `playlist_entries.normalized_path`) with `Normalizer.Form.NFC`. Preserve `raw_relative_path` for clean two-way writes.
 2. **Syncthing Temporary & Conflict Files:**
-   Ignore entries starting with `.` (`.stfolder`, `.stignore`, `.syncthing.*.tmp`) or `~syncthing~` or ending in `.tmp`. Detect `*.sync-conflict-*.m3u` separately and surface a non-destructive conflict warning instead of treating them as normal playlists.
+   Ignore entries starting with `.` (`.stfolder`, `.stignore`, `.syncthing.*.tmp`) or `~syncthing~` or ending in `.tmp`. Detect `*.sync-conflict-*.m3u` separately and surface a non-destructive conflict resolution sheet instead of treating them as normal playlists.
 3. **Relative Path Quirks:**
    Convert `\` → `/`, strip leading `./` and `/`, resolve `..` safely within `Music/`, and only try percent-decoding (`%20`) as a fallback (never `URLDecoder`, which mangles literal `+` characters).
 4. **In-Progress Transfers:**
@@ -101,17 +111,17 @@
 
 ---
 
-## 7. Phased Implementation Roadmap
+## 7. Implementation Status
 
-- **Phase 0 — Multi-Module & Build Setup**
-  Configure version catalog, AGP 9 built-in Kotlin modules (`:app`, `:core:model`, `:core:database`, `:core:data`, `:core:media`, `:core:ui`), Hilt, Compose Material 3, Navigation 3, Room + KSP, Media3, TagLib, and Coil 3.
-- **Phase 1 — Fast SAF Scanner, TagLib Indexer & Room Cache**
-  Implement onboarding `ACTION_OPEN_DOCUMENT_TREE` picker, DataStore persistence, direct `DocumentsContract` tree walker, Syncthing ignore rules, and `TagLib` metadata extraction into Room via incremental diffing.
-- **Phase 2 — Reliable Gapless Playback (`:core:media`)**
-  Implement `SonoMediaLibraryService` (`MediaLibraryService` + `ExoPlayer`), gapless FLAC/MP3 config, audio focus & noisy receiver, `PlayerConnection` state/command bridge, and persistent queue restoration.
-- **Phase 3 — Live `.m3u` Sync Engine (Read → Two-Way Write)**
-  Implement UTF-8 `#EXTM3U`/`#EXTINF` parser with `NFC` normalization, nullable `track_id` linking + post-scan relinking, foreground/lifecycle auto-sync, and atomic two-way `.m3u` writer with optimistic locking & echo suppression.
-- **Phase 4 — Oto-Inspired Material You UI (`:core:ui` & `:app`)**
-  Implement `SonoTheme` (dynamic colors + AMOLED dark option), Coil `CoverArtFetcher`, 5 library tabs (Songs, Albums, Artists, Folders, Playlists), fast scrollbar & search, persistent MiniPlayer, expandable Now Playing sheet, and draggable Queue sheet.
-- **Phase 5 — Polish & Open-Source Release Readiness**
-  Configure R8 keep rules for TagLib JNI, add Compose Baseline Profiles, Syncthing `.sync-conflict` UI, optional `.lrc` sidecar lyrics, Glance home-screen widget, and Android Auto browse tree support.
+- [x] **Phase 0 — Multi-Module & Build Setup**
+  Version catalog, AGP 9 built-in Kotlin modules (`:app`, `:core:model`, `:core:database`, `:core:data`, `:core:media`, `:core:ui`), Hilt, Compose BOM, Navigation 3, Room + KSP, Media3, TagLib, and Coil 3.
+- [x] **Phase 1 — Fast SAF Scanner, TagLib Indexer & Room Cache**
+  Onboarding `ACTION_OPEN_DOCUMENT_TREE` picker, DataStore persistence, direct `DocumentsContract` tree walker, Syncthing ignore rules, and `TagLib` metadata extraction (tags, cover art, bitrate, sample rate) into Room v2 via incremental diffing.
+- [x] **Phase 2 — Reliable Gapless Playback (`:core:media`)**
+  `SonoMediaLibraryService` (`MediaLibraryService` + `ExoPlayer`), gapless FLAC/MP3 config, audio focus & noisy receiver, `PlayerConnection` bridge, persistent queue restoration, Audio Offload, and Android 14+ Bit-Perfect USB DAC output.
+- [x] **Phase 3 — Live `.m3u` Sync Engine (Read → Two-Way Write)**
+  UTF-8 `#EXTM3U`/`#EXTINF` parser with `NFC` normalization, nullable `track_id` linking + post-scan relinking, foreground/lifecycle auto-sync, atomic two-way `.m3u` writer with optimistic locking & echo suppression, and `.sync-conflict` detection.
+- [x] **Phase 4 — Material 3 Expressive UI (`:core:ui` & `:app`)**
+  `MaterialExpressiveTheme` (`MotionScheme.expressive()`, Roboto Flex, dynamic wallpaper + optional AMOLED + album-art `ColorScheme`), adaptive floating bar / rail / drawer chrome, unified pinned search header across Home/Songs/Playlists, M3E Home & Playlists mosaic cards, 4 library sections in Songs, alphabetical fast scrollbar, swipeable Now Playing with blurred artwork backdrop, squiggly slider, and draggable Queue / Settings sheets.
+- [x] **Phase 5 — Polish & Release Readiness**
+  R8 keep rules for TagLib & Glance (`app/src/main/keepRules/rules.keep`) + R8 `9.5.36` override for AGP `9.5.3` `packageScope`, `ProfileInstaller`, Syncthing `.sync-conflict` UI, synced `.lrc` & embedded lyrics, Jetpack Glance Material 3 home-screen widget, Android Auto browse tree, and automated GitHub release workflow.

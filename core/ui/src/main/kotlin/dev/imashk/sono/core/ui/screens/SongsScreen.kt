@@ -1,9 +1,18 @@
 package dev.imashk.sono.core.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,27 +30,31 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.DriveFileMove
 import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.rounded.Done
 import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -50,6 +63,7 @@ import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -61,10 +75,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -72,6 +88,7 @@ import androidx.window.core.layout.WindowSizeClass
 import dev.imashk.sono.core.data.preferences.SongSortOrder
 import dev.imashk.sono.core.ui.components.FastScrollbar
 import dev.imashk.sono.core.ui.components.SonoFloatingBottomBar
+import dev.imashk.sono.core.ui.components.SonoPinnedSearchHeader
 import dev.imashk.sono.core.ui.components.SonoSearchBar
 import dev.imashk.sono.core.ui.components.SonoTopLevelTab
 import dev.imashk.sono.core.ui.components.TrackArtwork
@@ -96,13 +113,14 @@ fun SongsScreen(
     modifier: Modifier = Modifier,
     searchFocusRequestId: Int = 0,
     onSearchFocusRequestHandled: (Int) -> Unit = {},
+    requestedSection: LibrarySection? = null,
+    onSectionRequestHandled: () -> Unit = {},
     onTrackLongClick: (Long) -> Unit = {},
     onAlbumClick: (String) -> Unit = {},
     onArtistClick: (String) -> Unit = {},
     onSortOrderChange: (SongSortOrder) -> Unit = {},
     onFolderTrackClick: (List<Long>, Long) -> Unit = { _, trackId -> onTrackClick(trackId) },
 ) {
-    val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val bottomClearance = LocalSonoBottomPadding.current
     val isMediumOrWider = currentWindowAdaptiveInfoV2().windowSizeClass.isWidthAtLeastBreakpoint(
@@ -114,15 +132,49 @@ fun SongsScreen(
     var currentFolderPath by rememberSaveable { mutableStateOf("") }
     var showSortMenu by remember { mutableStateOf(false) }
 
+    val songsListState = rememberLazyListState()
+    val albumsGridState = rememberLazyGridState()
+    val artistsListState = rememberLazyListState()
+    val foldersListState = rememberLazyListState()
+
+    val isScrolled by remember(selectedSection) {
+        derivedStateOf {
+            when (selectedSection) {
+                LibrarySection.SONGS -> songsListState.canScrollBackward
+                LibrarySection.ALBUMS -> albumsGridState.canScrollBackward
+                LibrarySection.ARTISTS -> artistsListState.canScrollBackward
+                LibrarySection.FOLDERS -> foldersListState.canScrollBackward
+            }
+        }
+    }
+
+    val headerContainerColor by animateColorAsState(
+        targetValue = if (isScrolled) {
+            MaterialTheme.colorScheme.surfaceContainerLow
+        } else {
+            MaterialTheme.colorScheme.surface
+        },
+        animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+        label = "songsHeaderContainer",
+    )
+
     val searchFocusRequester = remember { FocusRequester() }
     val keyboardController = LocalSoftwareKeyboardController.current
     val currentOnSearchFocusRequestHandled by rememberUpdatedState(onSearchFocusRequestHandled)
+    val currentOnSectionRequestHandled by rememberUpdatedState(onSectionRequestHandled)
 
     LaunchedEffect(searchFocusRequestId) {
         if (searchFocusRequestId > 0) {
             searchFocusRequester.requestFocus()
             keyboardController?.show()
             currentOnSearchFocusRequestHandled(searchFocusRequestId)
+        }
+    }
+
+    LaunchedEffect(requestedSection) {
+        if (requestedSection != null) {
+            selectedSection = requestedSection
+            currentOnSectionRequestHandled()
         }
     }
 
@@ -193,36 +245,44 @@ fun SongsScreen(
         }
     }
 
-    Box(
+    Column(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.surface)
             .imePadding(),
-        contentAlignment = Alignment.TopCenter,
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Column(
-            modifier = Modifier
-                .widthIn(max = SonoSpacing.maxContentWidth)
-                .fillMaxSize(),
+        SonoPinnedSearchHeader(
+            isScrolled = isScrolled,
+            horizontalPadding = horizontalMargin,
         ) {
-            Spacer(modifier = Modifier.height(statusBarTop + SonoSpacing.md))
-
             SonoSearchBar(
                 query = uiState.searchQuery,
                 onQueryChange = onSearchQueryChange,
+                placeholder = "Search music",
                 focusRequester = searchFocusRequester,
-                modifier = Modifier.padding(horizontal = horizontalMargin),
+                isElevated = isScrolled,
             )
+        }
 
-            Spacer(modifier = Modifier.height(SonoSpacing.sm))
-
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(headerContainerColor),
+            contentAlignment = Alignment.Center,
+        ) {
             Row(
                 modifier = Modifier
+                    .widthIn(max = SonoSpacing.maxContentWidth)
                     .fillMaxWidth()
-                    .padding(start = horizontalMargin, end = horizontalMargin - SonoSpacing.sm),
+                    .padding(
+                        start = horizontalMargin,
+                        end = horizontalMargin,
+                        bottom = SonoSpacing.sm,
+                    ),
+                horizontalArrangement = Arrangement.spacedBy(SonoSpacing.sm),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                @OptIn(ExperimentalMaterial3ExpressiveApi::class)
                 Row(
                     modifier = Modifier
                         .weight(1f)
@@ -266,12 +326,32 @@ fun SongsScreen(
                 }
 
                 if (selectedSection == LibrarySection.SONGS) {
+                    val isCustomSort = uiState.songSortOrder != SongSortOrder.TITLE_ASC
                     Box {
-                        IconButton(onClick = { showSortMenu = true }) {
+                        FilledTonalIconButton(
+                            onClick = { showSortMenu = true },
+                            shapes = IconButtonDefaults.shapes(
+                                shape = CircleShape,
+                                pressedShape = RoundedCornerShape(12.dp),
+                            ),
+                            colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                containerColor = if (isCustomSort) {
+                                    MaterialTheme.colorScheme.secondaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceContainerLow
+                                },
+                                contentColor = if (isCustomSort) {
+                                    MaterialTheme.colorScheme.onSecondaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                            ),
+                            modifier = Modifier.size(40.dp),
+                        ) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Rounded.Sort,
                                 contentDescription = "Sort songs",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp),
                             )
                         }
                         DropdownMenu(
@@ -300,84 +380,117 @@ fun SongsScreen(
                     }
                 }
             }
+        }
 
-            Spacer(modifier = Modifier.height(SonoSpacing.xs))
+        val fastEffects = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+        val fastSpatial = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
 
-            Box(modifier = Modifier.weight(1f)) {
-                val bottomPadding = navBarBottom + bottomClearance
+        Box(
+            modifier = Modifier
+                .widthIn(max = SonoSpacing.maxContentWidth)
+                .weight(1f)
+                .fillMaxWidth(),
+        ) {
+            val bottomPadding = navBarBottom + bottomClearance
 
-                when (selectedSection) {
+            AnimatedContent(
+                targetState = selectedSection,
+                transitionSpec = {
+                    (
+                        fadeIn(fastEffects) + scaleIn(
+                            initialScale = 0.985f,
+                            animationSpec = fastSpatial,
+                        )
+                    ) togetherWith fadeOut(fastEffects)
+                },
+                label = "librarySectionContent",
+            ) { section ->
+                when (section) {
                     LibrarySection.SONGS -> {
-                        val listState = rememberLazyListState()
                         if (filteredTracks.isEmpty()) {
                             EmptySectionMessage(
-                                message = when {
-                                    uiState.scanState.isScanning -> "Scanning your music library…"
-                                    query.isNotBlank() -> "No matching songs found."
-                                    else -> "No songs found in the selected Music folder."
+                                title = when {
+                                    uiState.scanState.isScanning -> "Scanning library"
+                                    query.isNotBlank() -> "No matching songs"
+                                    else -> "No songs found"
                                 },
+                                message = when {
+                                    uiState.scanState.isScanning -> "Indexing tracks from your music folder…"
+                                    query.isNotBlank() -> "Try a different song, artist, or album title."
+                                    else -> "Add audio files to your selected Music folder to start listening."
+                                },
+                                horizontalMargin = horizontalMargin,
                             )
                         } else {
-                            LazyColumn(
-                                state = listState,
-                                modifier = Modifier.fillMaxSize(),
-                                contentPadding = PaddingValues(
-                                    start = horizontalMargin,
-                                    end = horizontalMargin,
-                                    top = SonoSpacing.sm,
-                                    bottom = bottomPadding,
-                                ),
-                            ) {
-                                itemsIndexed(
-                                    items = filteredTracks,
-                                    key = { _, track -> track.id },
-                                ) { index, track ->
-                                    TrackListRow(
-                                        track = track,
-                                        isCurrentTrack = track.id == uiState.playback.currentTrack?.id,
-                                        isPlaying = uiState.playback.isPlaying,
-                                        onClick = { onTrackClick(track.id) },
-                                        onLongClick = { onTrackLongClick(track.id) },
-                                        containerShape = segmentedListItemShape(
-                                            index = index,
-                                            count = filteredTracks.size,
-                                        ),
-                                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                                    )
-                                    if (index < filteredTracks.lastIndex) {
-                                        Spacer(modifier = Modifier.height(2.dp))
+                            Box(modifier = Modifier.fillMaxSize()) {
+                                LazyColumn(
+                                    state = songsListState,
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentPadding = PaddingValues(
+                                        start = horizontalMargin,
+                                        end = horizontalMargin,
+                                        top = SonoSpacing.sm,
+                                        bottom = bottomPadding,
+                                    ),
+                                ) {
+                                    itemsIndexed(
+                                        items = filteredTracks,
+                                        key = { _, track -> track.id },
+                                    ) { index, track ->
+                                        TrackListRow(
+                                            track = track,
+                                            isCurrentTrack = track.id == uiState.playback.currentTrack?.id,
+                                            isPlaying = uiState.playback.isPlaying,
+                                            onClick = { onTrackClick(track.id) },
+                                            onLongClick = { onTrackLongClick(track.id) },
+                                            containerShape = segmentedListItemShape(
+                                                index = index,
+                                                count = filteredTracks.size,
+                                            ),
+                                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                                        )
+                                        if (index < filteredTracks.lastIndex) {
+                                            Spacer(modifier = Modifier.height(2.dp))
+                                        }
                                     }
                                 }
-                            }
 
-                            FastScrollbar(
-                                listState = listState,
-                                itemCount = filteredTracks.size,
-                                headerItemCount = 0,
-                                labelForIndex = { idx ->
-                                    val track = filteredTracks.getOrNull(idx) ?: return@FastScrollbar ""
-                                    when (uiState.songSortOrder) {
-                                        SongSortOrder.TITLE_ASC -> LibraryGrouping.sectionLetter(track.title)
-                                        SongSortOrder.ARTIST_ASC -> LibraryGrouping.sectionLetter(track.artist)
-                                        SongSortOrder.ALBUM_ASC -> LibraryGrouping.sectionLetter(track.album)
-                                        SongSortOrder.YEAR_DESC -> track.releaseYear.takeIf { it > 0 }?.toString() ?: "#"
-                                        SongSortOrder.RECENTLY_MODIFIED -> ""
-                                    }
-                                },
-                                modifier = Modifier
-                                    .align(Alignment.CenterEnd)
-                                    .padding(bottom = bottomPadding),
-                            )
+                                FastScrollbar(
+                                    listState = songsListState,
+                                    itemCount = filteredTracks.size,
+                                    headerItemCount = 0,
+                                    labelForIndex = { idx ->
+                                        val track = filteredTracks.getOrNull(idx) ?: return@FastScrollbar ""
+                                        when (uiState.songSortOrder) {
+                                            SongSortOrder.TITLE_ASC -> LibraryGrouping.sectionLetter(track.title)
+                                            SongSortOrder.ARTIST_ASC -> LibraryGrouping.sectionLetter(track.artist)
+                                            SongSortOrder.ALBUM_ASC -> LibraryGrouping.sectionLetter(track.album)
+                                            SongSortOrder.YEAR_DESC -> track.releaseYear.takeIf { it > 0 }?.toString() ?: "#"
+                                            SongSortOrder.RECENTLY_MODIFIED -> ""
+                                        }
+                                    },
+                                    modifier = Modifier
+                                        .align(Alignment.CenterEnd)
+                                        .padding(bottom = bottomPadding),
+                                )
+                            }
                         }
                     }
 
                     LibrarySection.ALBUMS -> {
                         if (filteredAlbums.isEmpty()) {
                             EmptySectionMessage(
-                                message = if (query.isNotBlank()) "No matching albums found." else "No albums found.",
+                                title = if (query.isNotBlank()) "No matching albums" else "No albums found",
+                                message = if (query.isNotBlank()) {
+                                    "Try searching by a different album or artist."
+                                } else {
+                                    "Albums will appear here once songs are scanned."
+                                },
+                                horizontalMargin = horizontalMargin,
                             )
                         } else {
                             LazyVerticalGrid(
+                                state = albumsGridState,
                                 columns = GridCells.Adaptive(minSize = 156.dp),
                                 modifier = Modifier.fillMaxSize(),
                                 contentPadding = PaddingValues(
@@ -387,7 +500,7 @@ fun SongsScreen(
                                     bottom = bottomPadding,
                                 ),
                                 horizontalArrangement = Arrangement.spacedBy(SonoSpacing.md),
-                                verticalArrangement = Arrangement.spacedBy(SonoSpacing.lg),
+                                verticalArrangement = Arrangement.spacedBy(SonoSpacing.md),
                             ) {
                                 items(
                                     items = filteredAlbums,
@@ -403,53 +516,60 @@ fun SongsScreen(
                     }
 
                     LibrarySection.ARTISTS -> {
-                        val listState = rememberLazyListState()
                         if (filteredArtists.isEmpty()) {
                             EmptySectionMessage(
-                                message = if (query.isNotBlank()) "No matching artists found." else "No artists found.",
+                                title = if (query.isNotBlank()) "No matching artists" else "No artists found",
+                                message = if (query.isNotBlank()) {
+                                    "Try searching for another artist name."
+                                } else {
+                                    "Artists will appear here once songs are scanned."
+                                },
+                                horizontalMargin = horizontalMargin,
                             )
                         } else {
-                            LazyColumn(
-                                state = listState,
-                                modifier = Modifier.fillMaxSize(),
-                                contentPadding = PaddingValues(
-                                    start = horizontalMargin,
-                                    end = horizontalMargin,
-                                    top = SonoSpacing.sm,
-                                    bottom = bottomPadding,
-                                ),
-                            ) {
-                                itemsIndexed(
-                                    items = filteredArtists,
-                                    key = { _, artist -> artist.name },
-                                ) { index, artist ->
-                                    ArtistListRow(
-                                        artist = artist,
-                                        onClick = { onArtistClick(artist.name) },
-                                        containerShape = segmentedListItemShape(
-                                            index = index,
-                                            count = filteredArtists.size,
-                                        ),
-                                    )
-                                    if (index < filteredArtists.lastIndex) {
-                                        Spacer(modifier = Modifier.height(2.dp))
+                            Box(modifier = Modifier.fillMaxSize()) {
+                                LazyColumn(
+                                    state = artistsListState,
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentPadding = PaddingValues(
+                                        start = horizontalMargin,
+                                        end = horizontalMargin,
+                                        top = SonoSpacing.sm,
+                                        bottom = bottomPadding,
+                                    ),
+                                ) {
+                                    itemsIndexed(
+                                        items = filteredArtists,
+                                        key = { _, artist -> artist.name },
+                                    ) { index, artist ->
+                                        ArtistListRow(
+                                            artist = artist,
+                                            onClick = { onArtistClick(artist.name) },
+                                            containerShape = segmentedListItemShape(
+                                                index = index,
+                                                count = filteredArtists.size,
+                                            ),
+                                        )
+                                        if (index < filteredArtists.lastIndex) {
+                                            Spacer(modifier = Modifier.height(2.dp))
+                                        }
                                     }
                                 }
-                            }
 
-                            FastScrollbar(
-                                listState = listState,
-                                itemCount = filteredArtists.size,
-                                headerItemCount = 0,
-                                labelForIndex = { idx ->
-                                    filteredArtists.getOrNull(idx)?.let {
-                                        LibraryGrouping.sectionLetter(it.name)
-                                    } ?: ""
-                                },
-                                modifier = Modifier
-                                    .align(Alignment.CenterEnd)
-                                    .padding(bottom = bottomPadding),
-                            )
+                                FastScrollbar(
+                                    listState = artistsListState,
+                                    itemCount = filteredArtists.size,
+                                    headerItemCount = 0,
+                                    labelForIndex = { idx ->
+                                        filteredArtists.getOrNull(idx)?.let {
+                                            LibraryGrouping.sectionLetter(it.name)
+                                        } ?: ""
+                                    },
+                                    modifier = Modifier
+                                        .align(Alignment.CenterEnd)
+                                        .padding(bottom = bottomPadding),
+                                )
+                            }
                         }
                     }
 
@@ -458,6 +578,7 @@ fun SongsScreen(
                             filteredFolderTracks.map { it.id }
                         }
                         LazyColumn(
+                            state = foldersListState,
                             modifier = Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(
                                 start = horizontalMargin,
@@ -492,7 +613,7 @@ fun SongsScreen(
                                             Column(modifier = Modifier.weight(1f)) {
                                                 Text(
                                                     text = "..",
-                                                    style = MaterialTheme.typography.titleMedium,
+                                                    style = MaterialTheme.typography.titleMediumEmphasized,
                                                     color = MaterialTheme.colorScheme.onSurface,
                                                 )
                                                 Text(
@@ -512,7 +633,13 @@ fun SongsScreen(
                             if (filteredSubfolders.isEmpty() && filteredFolderTracks.isEmpty()) {
                                 item(key = "empty_folder") {
                                     EmptySectionMessage(
-                                        message = if (query.isNotBlank()) "No matching folders or tracks." else "This folder is empty.",
+                                        title = if (query.isNotBlank()) "No matching files" else "Empty folder",
+                                        message = if (query.isNotBlank()) {
+                                            "No folders or tracks match your query."
+                                        } else {
+                                            "This folder doesn't contain any supported audio files."
+                                        },
+                                        horizontalMargin = 0.dp,
                                     )
                                 }
                             } else {
@@ -568,56 +695,124 @@ fun SongsScreen(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun EmptySectionMessage(
+    title: String,
     message: String,
+    horizontalMargin: androidx.compose.ui.unit.Dp,
     modifier: Modifier = Modifier,
 ) {
-    Text(
-        text = message,
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = modifier.padding(horizontal = SonoSpacing.lg, vertical = SonoSpacing.xl),
-    )
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = horizontalMargin, vertical = SonoSpacing.lg),
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        Surface(
+            shape = MaterialTheme.shapes.extraLarge,
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = SonoSpacing.xl, vertical = SonoSpacing.xl),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    modifier = Modifier.size(48.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.MusicNote,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(SonoSpacing.md))
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMediumEmphasized,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    textAlign = TextAlign.Center,
+                )
+                Spacer(modifier = Modifier.height(SonoSpacing.xs))
+                Text(
+                    text = message,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+            }
+        }
+    }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun AlbumGridCard(
     album: UiAlbum,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Column(
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val cardScale by animateFloatAsState(
+        targetValue = if (isPressed) 0.97f else 1f,
+        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+        label = "albumCardScale",
+    )
+    val trackCountLabel = if (album.trackIds.size == 1) "1 song" else "${album.trackIds.size} songs"
+
+    Surface(
+        onClick = onClick,
+        interactionSource = interactionSource,
+        shape = MaterialTheme.shapes.extraLarge,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
         modifier = modifier
             .fillMaxWidth()
-            .clip(MaterialTheme.shapes.large)
-            .clickable(onClick = onClick)
-            .padding(bottom = SonoSpacing.xs),
+            .graphicsLayer {
+                scaleX = cardScale
+                scaleY = cardScale
+            },
     ) {
-        TrackArtwork(
-            palette = album.artworkPalette,
-            artworkModel = album.artworkModel,
-            contentDescription = "${album.title} cover",
-            cornerRadius = 16.dp,
-            modifier = Modifier
-                .fillMaxWidth()
-                .aspectRatio(1f),
-        )
-        Spacer(modifier = Modifier.height(SonoSpacing.sm))
-        Text(
-            text = album.title,
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Text(
-            text = album.artist,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        Column(modifier = Modifier.fillMaxWidth()) {
+            TrackArtwork(
+                palette = album.artworkPalette,
+                artworkModel = album.artworkModel,
+                contentDescription = "${album.title} cover",
+                cornerRadius = 0.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(1f),
+            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = SonoSpacing.md, vertical = 10.dp),
+            ) {
+                Text(
+                    text = album.title,
+                    style = MaterialTheme.typography.titleSmallEmphasized,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = "${album.artist} · $trackCountLabel",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
     }
 }
 

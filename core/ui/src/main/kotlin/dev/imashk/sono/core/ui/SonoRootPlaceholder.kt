@@ -93,6 +93,7 @@ import dev.imashk.sono.core.ui.components.SonoNavigationDrawerContent
 import dev.imashk.sono.core.ui.components.SonoNavigationRail
 import dev.imashk.sono.core.ui.components.SonoTopLevelTab
 import dev.imashk.sono.core.ui.components.segmentedListItemShape
+import dev.imashk.sono.core.ui.model.LibrarySection
 import dev.imashk.sono.core.ui.model.SonoSampleData
 import dev.imashk.sono.core.ui.model.SonoUiState
 import dev.imashk.sono.core.ui.model.UiPlaylist
@@ -361,6 +362,14 @@ fun SonoAppShell(
                     onSkipPrevious = viewModel::skipPrevious,
                     onSwipePrevious = viewModel::skipPreviousTrack,
                     onSkipNext = viewModel::skipNext,
+                    onShuffleAll = {
+                        ensureNotificationPermissionIfNeeded()
+                        viewModel.shuffleAll()
+                    },
+                    onPlayFavorites = {
+                        ensureNotificationPermissionIfNeeded()
+                        viewModel.playFavorites()
+                    },
                     onToggleFavorite = {
                         val currentId = uiState.playback.currentTrack?.id ?: return@SonoAppContent
                         viewModel.toggleFavorite(currentId)
@@ -423,6 +432,8 @@ fun SonoAppContent(
     onChangeFolderClick: () -> Unit,
     modifier: Modifier = Modifier,
     onSwipePrevious: () -> Unit = onSkipPrevious,
+    onShuffleAll: () -> Unit = {},
+    onPlayFavorites: () -> Unit = {},
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
     onPlayPlaylistTrack: (Long, Long) -> Unit = { _, trackId -> onTrackClick(trackId) },
     onPlayAlbum: (String, Boolean, Long?) -> Unit = { _, _, trackId -> trackId?.let(onTrackClick) },
@@ -457,6 +468,7 @@ fun SonoAppContent(
     val navState = remember { SonoNavigationState(SonoRoute.Home) }
     var searchFocusRequestCounter by remember { mutableIntStateOf(0) }
     var pendingSearchFocusRequestId by remember { mutableIntStateOf(0) }
+    var pendingSongsSection by remember { mutableStateOf<LibrarySection?>(null) }
     val selectTab: (SonoTopLevelTab) -> Unit = { tab ->
         pendingSearchFocusRequestId = 0
         navState.selectTab(tab)
@@ -602,6 +614,14 @@ fun SonoAppContent(
                                 onClearSearch = { onSearchQueryChange("") },
                                 onContinueCardClick = { navState.navigate(SonoRoute.NowPlaying) },
                                 onTogglePlayPause = onTogglePlayPause,
+                                onSkipNext = onSkipNext,
+                                onShuffleAll = onShuffleAll,
+                                onPlayFavorites = onPlayFavorites,
+                                onSeeAllAlbums = {
+                                    pendingSongsSection = LibrarySection.ALBUMS
+                                    selectTab(SonoTopLevelTab.Songs)
+                                },
+                                onOpenPlaylists = { selectTab(SonoTopLevelTab.Playlists) },
                                 onTrackClick = onTrackClick,
                                 onAlbumClick = { albumKey ->
                                     navState.navigate(SonoRoute.AlbumDetail(albumKey))
@@ -624,6 +644,8 @@ fun SonoAppContent(
                                         pendingSearchFocusRequestId = 0
                                     }
                                 },
+                                requestedSection = pendingSongsSection,
+                                onSectionRequestHandled = { pendingSongsSection = null },
                                 onTrackLongClick = { trackId -> pendingTrackActionId = trackId },
                                 onAlbumClick = { albumKey ->
                                     navState.navigate(SonoRoute.AlbumDetail(albumKey))
@@ -715,6 +737,7 @@ fun SonoAppContent(
                                 onPlaylistClick = { playlistId ->
                                     navState.navigate(SonoRoute.PlaylistDetail(playlistId))
                                 },
+                                onPlayPlaylist = onPlayPlaylist,
                                 onCreatePlaylist = { name -> onCreatePlaylist(name, null) },
                                 onRefreshPlaylists = onRefreshPlaylists,
                                 onDismissConflict = onDismissConflict,
