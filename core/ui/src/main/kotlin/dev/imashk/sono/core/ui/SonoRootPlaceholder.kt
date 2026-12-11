@@ -359,6 +359,7 @@ fun SonoAppShell(
                     },
                     onSeekTo = viewModel::seekTo,
                     onSkipPrevious = viewModel::skipPrevious,
+                    onSwipePrevious = viewModel::skipPreviousTrack,
                     onSkipNext = viewModel::skipNext,
                     onToggleFavorite = {
                         val currentId = uiState.playback.currentTrack?.id ?: return@SonoAppContent
@@ -421,6 +422,7 @@ fun SonoAppContent(
     onRescanClick: () -> Unit,
     onChangeFolderClick: () -> Unit,
     modifier: Modifier = Modifier,
+    onSwipePrevious: () -> Unit = onSkipPrevious,
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
     onPlayPlaylistTrack: (Long, Long) -> Unit = { _, trackId -> onTrackClick(trackId) },
     onPlayAlbum: (String, Boolean, Long?) -> Unit = { _, _, trackId -> trackId?.let(onTrackClick) },
@@ -817,6 +819,7 @@ fun SonoAppContent(
                                 onSeekTo = onSeekTo,
                                 onTogglePlayPause = onTogglePlayPause,
                                 onSkipPrevious = onSkipPrevious,
+                                onSwipePrevious = onSwipePrevious,
                                 onSkipNext = onSkipNext,
                                 lyrics = uiState.lyrics,
                                 onRequestLyrics = onRequestLyrics,

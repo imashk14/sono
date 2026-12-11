@@ -1,6 +1,8 @@
 package dev.imashk.sono.core.ui.components
 
+import android.content.Context
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
@@ -27,6 +29,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
@@ -34,9 +37,12 @@ import androidx.compose.ui.unit.Dp
 import androidx.palette.graphics.Palette
 import coil3.SingletonImageLoader
 import coil3.compose.AsyncImage
+import coil3.compose.AsyncImagePainter
+import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
 import coil3.request.allowHardware
+import coil3.size.Precision
 import coil3.toBitmap
 import dev.imashk.sono.core.ui.model.OrbitalArtworkPalette
 import kotlinx.coroutines.Dispatchers
@@ -51,6 +57,104 @@ data class ExtractedArtworkColors(
     val seedColor: Color,
 )
 
+private object ArtworkColorCache {
+    private const val MAX_ENTRIES = 64
+    private val map = object : LinkedHashMap<Any, ExtractedArtworkColors>(MAX_ENTRIES, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Any, ExtractedArtworkColors>?): Boolean =
+            size > MAX_ENTRIES
+    }
+
+    @Synchronized
+    fun get(key: Any): ExtractedArtworkColors? = map[key]
+
+    @Synchronized
+    fun put(key: Any, value: ExtractedArtworkColors) {
+        map[key] = value
+    }
+}
+
+private fun fallbackExtractedColors(palette: OrbitalArtworkPalette): ExtractedArtworkColors =
+    ExtractedArtworkColors(
+        ambientGlow = palette.ambientGlow,
+        radialAccent = palette.planet,
+        seedColor = palette.planet,
+    )
+
+private suspend fun extractArtworkColors(
+    context: Context,
+    artworkModel: Any,
+    fallback: OrbitalArtworkPalette,
+): ExtractedArtworkColors? {
+    ArtworkColorCache.get(artworkModel)?.let { return it }
+    return withContext(Dispatchers.Default) {
+        runCatching {
+            val loader = SingletonImageLoader.get(context)
+            val request = ImageRequest.Builder(context)
+                .data(artworkModel)
+                .allowHardware(false)
+                .memoryCachePolicy(CachePolicy.DISABLED)
+                .size(128)
+                .build()
+            val result = loader.execute(request) as? SuccessResult ?: return@runCatching null
+            val bitmap = result.image.toBitmap()
+            val palette = Palette.from(bitmap).generate()
+            val ambientInt = palette.getMutedColor(
+                palette.getLightMutedColor(
+                    palette.getDominantColor(0),
+                ),
+            )
+            val accentInt = palette.getVibrantColor(
+                palette.getDominantColor(ambientInt),
+            )
+            val seedInt = palette.getVibrantColor(
+                palette.getLightVibrantColor(
+                    palette.getDarkVibrantColor(
+                        palette.getDominantColor(ambientInt),
+                    ),
+                ),
+            )
+            if (ambientInt == 0 && accentInt == 0 && seedInt == 0) {
+                null
+            } else {
+                ExtractedArtworkColors(
+                    ambientGlow = if (ambientInt != 0) Color(ambientInt) else fallback.ambientGlow,
+                    radialAccent = if (accentInt != 0) Color(accentInt) else fallback.planet,
+                    seedColor = if (seedInt != 0) Color(seedInt) else fallback.planet,
+                ).also { ArtworkColorCache.put(artworkModel, it) }
+            }
+        }.getOrNull()
+    }
+}
+
+fun prefetchTrackArtwork(
+    context: Context,
+    artworkModel: Any?,
+    sizePx: Int = 1024,
+) {
+    if (artworkModel == null) return
+    val loader = SingletonImageLoader.get(context)
+    val request = ImageRequest.Builder(context)
+        .data(artworkModel)
+        .size(sizePx, sizePx)
+        .precision(Precision.INEXACT)
+        .build()
+    loader.enqueue(request)
+}
+
+suspend fun prefetchExtractedArtworkColors(
+    context: Context,
+    artworkModel: Any?,
+    fallback: OrbitalArtworkPalette,
+) {
+    if (artworkModel == null) return
+    if (ArtworkColorCache.get(artworkModel) != null) return
+    extractArtworkColors(
+        context = context,
+        artworkModel = artworkModel,
+        fallback = fallback,
+    )
+}
+
 @Composable
 fun rememberExtractedArtworkColors(
     artworkModel: Any?,
@@ -58,65 +162,28 @@ fun rememberExtractedArtworkColors(
 ): ExtractedArtworkColors {
     val context = LocalContext.current
     val isInspection = LocalInspectionMode.current
-    var extracted by remember(artworkModel, fallback) {
-        mutableStateOf(
-            ExtractedArtworkColors(
-                ambientGlow = fallback.ambientGlow,
-                radialAccent = fallback.planet,
-                seedColor = fallback.planet,
-            ),
-        )
+    val cachedColors = remember(artworkModel) {
+        if (artworkModel != null && !isInspection) ArtworkColorCache.get(artworkModel) else null
+    }
+    var extracted by remember {
+        mutableStateOf(cachedColors ?: fallbackExtractedColors(fallback))
+    }
+
+    if (cachedColors != null && extracted != cachedColors) {
+        extracted = cachedColors
     }
 
     LaunchedEffect(artworkModel, fallback, isInspection) {
         if (artworkModel == null || isInspection) {
-            extracted = ExtractedArtworkColors(
-                ambientGlow = fallback.ambientGlow,
-                radialAccent = fallback.planet,
-                seedColor = fallback.planet,
-            )
+            extracted = fallbackExtractedColors(fallback)
             return@LaunchedEffect
         }
-        val colors = withContext(Dispatchers.Default) {
-            runCatching {
-                val loader = SingletonImageLoader.get(context)
-                val request = ImageRequest.Builder(context)
-                    .data(artworkModel)
-                    .allowHardware(false)
-                    .size(128)
-                    .build()
-                val result = loader.execute(request) as? SuccessResult ?: return@runCatching null
-                val bitmap = result.image.toBitmap()
-                val palette = Palette.from(bitmap).generate()
-                val ambientInt = palette.getMutedColor(
-                    palette.getLightMutedColor(
-                        palette.getDominantColor(0),
-                    ),
-                )
-                val accentInt = palette.getVibrantColor(
-                    palette.getDominantColor(ambientInt),
-                )
-                val seedInt = palette.getVibrantColor(
-                    palette.getLightVibrantColor(
-                        palette.getDarkVibrantColor(
-                            palette.getDominantColor(ambientInt),
-                        ),
-                    ),
-                )
-                if (ambientInt == 0 && accentInt == 0 && seedInt == 0) {
-                    null
-                } else {
-                    ExtractedArtworkColors(
-                        ambientGlow = if (ambientInt != 0) Color(ambientInt) else fallback.ambientGlow,
-                        radialAccent = if (accentInt != 0) Color(accentInt) else fallback.planet,
-                        seedColor = if (seedInt != 0) Color(seedInt) else fallback.planet,
-                    )
-                }
-            }.getOrNull()
-        }
-        if (colors != null) {
-            extracted = colors
-        }
+        val colors = extractArtworkColors(
+            context = context,
+            artworkModel = artworkModel,
+            fallback = fallback,
+        )
+        extracted = colors ?: fallbackExtractedColors(fallback)
     }
 
     return extracted
@@ -129,26 +196,77 @@ fun TrackArtwork(
     contentDescription: String?,
     cornerRadius: Dp,
     modifier: Modifier = Modifier,
+    retainPreviousArtwork: Boolean = false,
+    loadingContainerColor: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
 ) {
     val shape = RoundedCornerShape(cornerRadius)
+    val context = LocalContext.current
+    val isInspection = LocalInspectionMode.current
+
+    if (artworkModel == null) {
+        Box(
+            modifier = modifier
+                .aspectRatio(1f)
+                .clip(shape)
+                .background(palette.background),
+        ) {
+            OrbitalTrackArtworkCanvas(
+                palette = palette,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+        return
+    }
+
+    val request = remember(context, artworkModel) {
+        ImageRequest.Builder(context)
+            .data(artworkModel)
+            .precision(Precision.INEXACT)
+            .build()
+    }
+    var imageState by remember(artworkModel) {
+        mutableStateOf<AsyncImagePainter.State>(AsyncImagePainter.State.Empty)
+    }
+    var previousSuccessPainter by remember { mutableStateOf<Painter?>(null) }
+
+    val showFallback = isInspection || imageState is AsyncImagePainter.State.Error
+    val containerColor = if (showFallback) palette.background else loadingContainerColor
+
     Box(
         modifier = modifier
             .aspectRatio(1f)
             .clip(shape)
-            .background(palette.background),
+            .background(containerColor),
     ) {
-        OrbitalTrackArtworkCanvas(
-            palette = palette,
-            modifier = Modifier.fillMaxSize(),
-        )
-        if (artworkModel != null) {
-            AsyncImage(
-                model = artworkModel,
+        if (showFallback) {
+            OrbitalTrackArtworkCanvas(
+                palette = palette,
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else if (
+            retainPreviousArtwork &&
+            previousSuccessPainter != null &&
+            imageState !is AsyncImagePainter.State.Success
+        ) {
+            Image(
+                painter = previousSuccessPainter!!,
                 contentDescription = contentDescription,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
             )
         }
+        AsyncImage(
+            model = request,
+            contentDescription = contentDescription,
+            contentScale = ContentScale.Crop,
+            onState = { state ->
+                imageState = state
+                if (state is AsyncImagePainter.State.Success) {
+                    previousSuccessPainter = state.painter
+                }
+            },
+            modifier = Modifier.fillMaxSize(),
+        )
     }
 }
 

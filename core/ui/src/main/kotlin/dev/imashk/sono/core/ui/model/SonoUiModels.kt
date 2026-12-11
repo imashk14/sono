@@ -170,6 +170,8 @@ data class UiPlaylist(
 @Immutable
 data class PlaybackUiState(
     val currentTrack: UiTrack? = null,
+    val previousTrack: UiTrack? = null,
+    val nextTrack: UiTrack? = null,
     val positionMs: Long = 0L,
     val isPlaying: Boolean = false,
     val queueTrackIds: List<Long> = emptyList(),

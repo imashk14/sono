@@ -31,6 +31,8 @@ import kotlin.time.Duration.Companion.milliseconds
 data class SonoPlayerState(
     val isConnected: Boolean = false,
     val currentTrackId: Long? = null,
+    val previousTrackId: Long? = null,
+    val nextTrackId: Long? = null,
     val currentIndex: Int = 0,
     val queueTrackIds: List<Long> = emptyList(),
     val isPlaying: Boolean = false,
@@ -181,12 +183,14 @@ class PlayerConnection @Inject constructor(
         }
     }
 
-    fun skipToPrevious() {
+    fun skipToPrevious(forcePrevious: Boolean = false) {
         withController { controller ->
-            if (controller.currentPosition > 3_000L) {
+            if (!forcePrevious && controller.currentPosition > 3_000L) {
                 controller.seekTo(0L)
             } else if (controller.hasPreviousMediaItem()) {
                 controller.seekToPreviousMediaItem()
+            } else if (forcePrevious && controller.mediaItemCount > 1) {
+                controller.seekTo(controller.mediaItemCount - 1, 0L)
             } else {
                 controller.seekTo(0L)
             }
@@ -323,9 +327,24 @@ class PlayerConnection @Inject constructor(
             }
         }
 
+        val previousIndex = player.previousMediaItemIndex
+        val nextIndex = player.nextMediaItemIndex
+        val previousTrackId = when {
+            previousIndex != C.INDEX_UNSET && previousIndex in queueIds.indices -> queueIds[previousIndex]
+            queueIds.size > 1 -> queueIds.last()
+            else -> null
+        }
+        val nextTrackId = when {
+            nextIndex != C.INDEX_UNSET && nextIndex in queueIds.indices -> queueIds[nextIndex]
+            queueIds.size > 1 -> queueIds.first()
+            else -> null
+        }
+
         _playerState.value = SonoPlayerState(
             isConnected = true,
             currentTrackId = currentId,
+            previousTrackId = previousTrackId,
+            nextTrackId = nextTrackId,
             currentIndex = player.currentMediaItemIndex.coerceAtLeast(0),
             queueTrackIds = queueIds,
             isPlaying = player.isPlaying,

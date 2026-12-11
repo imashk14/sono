@@ -534,6 +534,7 @@ private fun NowPlayingOrbTrigger(
                     artworkModel = currentTrack.artworkModel,
                     contentDescription = null,
                     cornerRadius = 0.dp,
+                    retainPreviousArtwork = true,
                     modifier = Modifier.fillMaxSize(),
                 )
                 AnimatedVisibility(

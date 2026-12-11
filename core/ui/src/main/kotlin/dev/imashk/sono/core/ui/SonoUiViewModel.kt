@@ -152,6 +152,8 @@ class SonoUiViewModel @Inject constructor(
             playlists = uiPlaylists,
             playback = PlaybackUiState(
                 currentTrack = currentTrack,
+                previousTrack = uiTracksById[playerState.previousTrackId],
+                nextTrack = uiTracksById[playerState.nextTrackId],
                 positionMs = positionMs,
                 isPlaying = playerState.isPlaying,
                 queueTrackIds = playerState.queueTrackIds,
@@ -528,6 +530,19 @@ class SonoUiViewModel @Inject constructor(
             return
         }
         playerConnection.skipToPrevious()
+    }
+
+    fun skipPreviousTrack() {
+        val playerState = playerConnection.playerState.value
+        if (playerState.queueTrackIds.isEmpty() && latestSortedDomainTracks.isNotEmpty()) {
+            playerConnection.playTracks(
+                tracks = latestSortedDomainTracks,
+                startIndex = latestSortedDomainTracks.lastIndex,
+                autoPlay = true,
+            )
+            return
+        }
+        playerConnection.skipToPrevious(forcePrevious = true)
     }
 
     fun toggleShuffle() {

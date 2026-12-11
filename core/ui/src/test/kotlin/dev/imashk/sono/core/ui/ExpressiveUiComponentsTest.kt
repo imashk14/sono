@@ -6,6 +6,9 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import dev.imashk.sono.core.ui.components.segmentedListItemShape
+import dev.imashk.sono.core.ui.screens.TrackTransitionDirection
+import dev.imashk.sono.core.ui.screens.evaluateSwipeSkip
+import dev.imashk.sono.core.ui.screens.resolveTrackTransitionDirection
 import dev.imashk.sono.core.ui.theme.computeAlbumColorScheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -89,6 +92,117 @@ class ExpressiveUiComponentsTest {
         assertEquals(Color.Black, amoled.background)
         assertEquals(Color.Black, amoled.surfaceContainerLowest)
         assertTrue(contrastRatio(amoled.surface, amoled.onSurface) >= 4.5)
+    }
+
+    @Test
+    fun `resolveTrackTransitionDirection prioritizes explicit action and handles wrap-around`() {
+        assertEquals(
+            TrackTransitionDirection.Previous,
+            resolveTrackTransitionDirection(
+                pendingDirection = TrackTransitionDirection.Previous,
+                previousIndex = 1,
+                currentIndex = 4,
+                queueSize = 5,
+            ),
+        )
+        assertEquals(
+            TrackTransitionDirection.Next,
+            resolveTrackTransitionDirection(
+                pendingDirection = null,
+                previousIndex = 1,
+                currentIndex = 2,
+                queueSize = 5,
+            ),
+        )
+        assertEquals(
+            TrackTransitionDirection.Previous,
+            resolveTrackTransitionDirection(
+                pendingDirection = null,
+                previousIndex = 2,
+                currentIndex = 1,
+                queueSize = 5,
+            ),
+        )
+        assertEquals(
+            TrackTransitionDirection.Next,
+            resolveTrackTransitionDirection(
+                pendingDirection = null,
+                previousIndex = 4,
+                currentIndex = 0,
+                queueSize = 5,
+            ),
+        )
+        assertEquals(
+            TrackTransitionDirection.Previous,
+            resolveTrackTransitionDirection(
+                pendingDirection = null,
+                previousIndex = 0,
+                currentIndex = 4,
+                queueSize = 5,
+            ),
+        )
+    }
+
+    @Test
+    fun `evaluateSwipeSkip respects distance threshold, fling velocity, and availability`() {
+        val width = 1000f
+        val flingThreshold = 1000f
+
+        assertEquals(
+            TrackTransitionDirection.Next,
+            evaluateSwipeSkip(
+                offsetX = -250f,
+                velocityX = 0f,
+                stageWidthPx = width,
+                flingVelocityThresholdPx = flingThreshold,
+                canSwipePrevious = true,
+                canSwipeNext = true,
+            ),
+        )
+        assertEquals(
+            TrackTransitionDirection.Previous,
+            evaluateSwipeSkip(
+                offsetX = 250f,
+                velocityX = 0f,
+                stageWidthPx = width,
+                flingVelocityThresholdPx = flingThreshold,
+                canSwipePrevious = true,
+                canSwipeNext = true,
+            ),
+        )
+        assertEquals(
+            TrackTransitionDirection.Next,
+            evaluateSwipeSkip(
+                offsetX = -60f,
+                velocityX = -1400f,
+                stageWidthPx = width,
+                flingVelocityThresholdPx = flingThreshold,
+                canSwipePrevious = true,
+                canSwipeNext = true,
+            ),
+        )
+        assertEquals(
+            TrackTransitionDirection.None,
+            evaluateSwipeSkip(
+                offsetX = -100f,
+                velocityX = -200f,
+                stageWidthPx = width,
+                flingVelocityThresholdPx = flingThreshold,
+                canSwipePrevious = true,
+                canSwipeNext = true,
+            ),
+        )
+        assertEquals(
+            TrackTransitionDirection.None,
+            evaluateSwipeSkip(
+                offsetX = -350f,
+                velocityX = -1500f,
+                stageWidthPx = width,
+                flingVelocityThresholdPx = flingThreshold,
+                canSwipePrevious = true,
+                canSwipeNext = false,
+            ),
+        )
     }
 
     private fun contrastRatio(first: Color, second: Color): Double {

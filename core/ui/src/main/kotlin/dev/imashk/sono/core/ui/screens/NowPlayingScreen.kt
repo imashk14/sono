@@ -3,8 +3,12 @@ package dev.imashk.sono.core.ui.screens
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -12,12 +16,15 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -87,12 +94,17 @@ import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -108,7 +120,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
@@ -119,10 +138,14 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.util.lerp
 import androidx.window.core.layout.WindowSizeClass
 import dev.imashk.sono.core.ui.components.MediaSquigglySlider
 import dev.imashk.sono.core.ui.components.TrackArtwork
+import dev.imashk.sono.core.ui.components.prefetchExtractedArtworkColors
+import dev.imashk.sono.core.ui.components.prefetchTrackArtwork
 import dev.imashk.sono.core.ui.components.rememberExtractedArtworkColors
 import dev.imashk.sono.core.ui.model.AudioQualityUi
 import dev.imashk.sono.core.ui.model.LyricsUiState
@@ -138,7 +161,75 @@ import dev.imashk.sono.core.ui.theme.SonoMotion
 import dev.imashk.sono.core.ui.theme.SonoSpacing
 import dev.imashk.sono.core.ui.theme.SonoTheme
 import dev.imashk.sono.core.ui.theme.rememberAlbumColorScheme
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.abs
+import kotlin.math.roundToInt
+import kotlin.time.Duration.Companion.milliseconds
+
+internal enum class TrackTransitionDirection(val sign: Int) {
+    Next(1),
+    Previous(-1),
+    None(0),
+}
+
+internal fun resolveTrackTransitionDirection(
+    pendingDirection: TrackTransitionDirection?,
+    previousIndex: Int,
+    currentIndex: Int,
+    queueSize: Int,
+): TrackTransitionDirection {
+    if (pendingDirection != null && pendingDirection != TrackTransitionDirection.None) {
+        return pendingDirection
+    }
+    if (queueSize > 1) {
+        if (previousIndex == queueSize - 1 && currentIndex == 0) {
+            return TrackTransitionDirection.Next
+        }
+        if (previousIndex == 0 && currentIndex == queueSize - 1) {
+            return TrackTransitionDirection.Previous
+        }
+    }
+    return when {
+        currentIndex > previousIndex -> TrackTransitionDirection.Next
+        currentIndex < previousIndex -> TrackTransitionDirection.Previous
+        else -> TrackTransitionDirection.Next
+    }
+}
+
+internal fun evaluateSwipeSkip(
+    offsetX: Float,
+    velocityX: Float,
+    stageWidthPx: Float,
+    flingVelocityThresholdPx: Float,
+    canSwipePrevious: Boolean,
+    canSwipeNext: Boolean,
+): TrackTransitionDirection {
+    if (stageWidthPx <= 0f) return TrackTransitionDirection.None
+    val distanceThresholdPx = stageWidthPx * 0.22f
+    val minFlingDragPx = stageWidthPx * 0.04f
+    return when {
+        canSwipeNext && (
+            offsetX <= -distanceThresholdPx ||
+                (offsetX <= -minFlingDragPx && velocityX <= -flingVelocityThresholdPx)
+            ) -> TrackTransitionDirection.Next
+
+        canSwipePrevious && (
+            offsetX >= distanceThresholdPx ||
+                (offsetX >= minFlingDragPx && velocityX >= flingVelocityThresholdPx)
+            ) -> TrackTransitionDirection.Previous
+
+        else -> TrackTransitionDirection.None
+    }
+}
+
+private data class ActiveSwipeCommit(
+    val outgoingTrack: UiTrack,
+    val incomingTrack: UiTrack?,
+    val direction: TrackTransitionDirection,
+)
 
 @Composable
 fun NowPlayingScreen(
@@ -151,6 +242,7 @@ fun NowPlayingScreen(
     onSkipPrevious: () -> Unit,
     onSkipNext: () -> Unit,
     modifier: Modifier = Modifier,
+    onSwipePrevious: () -> Unit = onSkipPrevious,
     lyrics: LyricsUiState = LyricsUiState(),
     onRequestLyrics: (Long) -> Unit = {},
     onToggleShuffle: () -> Unit = {},
@@ -165,6 +257,76 @@ fun NowPlayingScreen(
         fallback = palette,
     )
     val albumColorScheme = rememberAlbumColorScheme(seedColor = extractedColors.seedColor)
+
+    val context = LocalContext.current
+    val isInspection = LocalInspectionMode.current
+
+    // Prefetch adjacent queue artworks and extracted palettes so swipes and next/prev
+    // transitions hit Coil's memory cache on frame 0 with zero placeholder flash.
+    LaunchedEffect(
+        playback.currentTrack?.id,
+        playback.previousTrack?.artworkModel,
+        playback.nextTrack?.artworkModel,
+        isInspection,
+    ) {
+        if (isInspection) return@LaunchedEffect
+        val neighbors = listOfNotNull(playback.previousTrack, playback.nextTrack)
+        neighbors.forEach { neighbor ->
+            prefetchTrackArtwork(context = context, artworkModel = neighbor.artworkModel)
+        }
+        neighbors.forEach { neighbor ->
+            prefetchExtractedArtworkColors(
+                context = context,
+                artworkModel = neighbor.artworkModel,
+                fallback = neighbor.artworkPalette,
+            )
+        }
+    }
+
+    var transitionDirection by remember { mutableStateOf(TrackTransitionDirection.None) }
+    var pendingDirection by remember { mutableStateOf<TrackTransitionDirection?>(null) }
+    var lastObservedTrackId by remember { mutableStateOf(track?.id) }
+    var lastObservedQueueIndex by remember { mutableIntStateOf(playback.currentQueueIndex) }
+
+    val currentTrackId = track?.id
+    if (currentTrackId != lastObservedTrackId) {
+        transitionDirection = resolveTrackTransitionDirection(
+            pendingDirection = pendingDirection,
+            previousIndex = lastObservedQueueIndex,
+            currentIndex = playback.currentQueueIndex,
+            queueSize = playback.queueTrackIds.size,
+        )
+        pendingDirection = null
+        lastObservedTrackId = currentTrackId
+        lastObservedQueueIndex = playback.currentQueueIndex
+    } else if (playback.currentQueueIndex != lastObservedQueueIndex) {
+        lastObservedQueueIndex = playback.currentQueueIndex
+    }
+
+    LaunchedEffect(pendingDirection) {
+        if (pendingDirection != null) {
+            delay(650.milliseconds)
+            pendingDirection = null
+        }
+    }
+
+    val handleSkipPrevious = {
+        pendingDirection = TrackTransitionDirection.Previous
+        onSkipPrevious()
+    }
+    val handleSwipePrevious = {
+        pendingDirection = TrackTransitionDirection.Previous
+        onSwipePrevious()
+    }
+    val handleSkipNext = {
+        pendingDirection = TrackTransitionDirection.Next
+        onSkipNext()
+    }
+
+    val canSwipeNext = track != null &&
+        (playback.nextTrack != null || playback.queueTrackIds.size > 1)
+    val canSwipePrevious = track != null &&
+        (playback.previousTrack != null || playback.queueTrackIds.size > 1)
 
     var showLyrics by rememberSaveable { mutableStateOf(false) }
 
@@ -275,7 +437,14 @@ fun NowPlayingScreen(
                             displayedPositionMs = displayedPositionMs,
                             durationMs = durationMs,
                             track = track,
+                            previousTrack = playback.previousTrack,
+                            nextTrack = playback.nextTrack,
                             palette = palette,
+                            canSwipePrevious = canSwipePrevious,
+                            canSwipeNext = canSwipeNext,
+                            transitionDirection = transitionDirection,
+                            onSwipePrevious = handleSwipePrevious,
+                            onSwipeNext = handleSkipNext,
                             onSeekTo = onSeekTo,
                             onExpandLyrics = { showLyrics = true },
                             modifier = Modifier
@@ -293,6 +462,7 @@ fun NowPlayingScreen(
                             NowPlayingTrackAndControls(
                                 track = track,
                                 playback = playback,
+                                transitionDirection = transitionDirection,
                                 showLyrics = showLyrics,
                                 isScrubbing = isScrubbing,
                                 activeProgress = activeProgress,
@@ -307,9 +477,9 @@ fun NowPlayingScreen(
                                     onSeekTo((scrubProgress * durationMs).toLong())
                                     isScrubbing = false
                                 },
-                                onSkipPrevious = onSkipPrevious,
+                                onSkipPrevious = handleSkipPrevious,
                                 onTogglePlayPause = onTogglePlayPause,
-                                onSkipNext = onSkipNext,
+                                onSkipNext = handleSkipNext,
                                 onToggleShuffle = onToggleShuffle,
                                 onToggleLyrics = { showLyrics = !showLyrics },
                                 onAddToPlaylist = onAddToPlaylist,
@@ -333,7 +503,14 @@ fun NowPlayingScreen(
                             displayedPositionMs = displayedPositionMs,
                             durationMs = durationMs,
                             track = track,
+                            previousTrack = playback.previousTrack,
+                            nextTrack = playback.nextTrack,
                             palette = palette,
+                            canSwipePrevious = canSwipePrevious,
+                            canSwipeNext = canSwipeNext,
+                            transitionDirection = transitionDirection,
+                            onSwipePrevious = handleSwipePrevious,
+                            onSwipeNext = handleSkipNext,
                             onSeekTo = onSeekTo,
                             onExpandLyrics = { showLyrics = true },
                             modifier = Modifier
@@ -345,6 +522,7 @@ fun NowPlayingScreen(
                         NowPlayingTrackAndControls(
                             track = track,
                             playback = playback,
+                            transitionDirection = transitionDirection,
                             showLyrics = showLyrics,
                             isScrubbing = isScrubbing,
                             activeProgress = activeProgress,
@@ -359,9 +537,9 @@ fun NowPlayingScreen(
                                 onSeekTo((scrubProgress * durationMs).toLong())
                                 isScrubbing = false
                             },
-                            onSkipPrevious = onSkipPrevious,
+                            onSkipPrevious = handleSkipPrevious,
                             onTogglePlayPause = onTogglePlayPause,
-                            onSkipNext = onSkipNext,
+                            onSkipNext = handleSkipNext,
                             onToggleShuffle = onToggleShuffle,
                             onToggleLyrics = { showLyrics = !showLyrics },
                             onAddToPlaylist = onAddToPlaylist,
@@ -381,7 +559,14 @@ fun NowPlayingScreen(
                         displayedPositionMs = displayedPositionMs,
                         durationMs = durationMs,
                         track = track,
+                        previousTrack = playback.previousTrack,
+                        nextTrack = playback.nextTrack,
                         palette = palette,
+                        canSwipePrevious = canSwipePrevious,
+                        canSwipeNext = canSwipeNext,
+                        transitionDirection = transitionDirection,
+                        onSwipePrevious = handleSwipePrevious,
+                        onSwipeNext = handleSkipNext,
                         onSeekTo = onSeekTo,
                         onExpandLyrics = { showLyrics = true },
                         modifier = Modifier
@@ -394,6 +579,7 @@ fun NowPlayingScreen(
                     NowPlayingTrackAndControls(
                         track = track,
                         playback = playback,
+                        transitionDirection = transitionDirection,
                         showLyrics = showLyrics,
                         isScrubbing = isScrubbing,
                         activeProgress = activeProgress,
@@ -408,9 +594,9 @@ fun NowPlayingScreen(
                             onSeekTo((scrubProgress * durationMs).toLong())
                             isScrubbing = false
                         },
-                        onSkipPrevious = onSkipPrevious,
+                        onSkipPrevious = handleSkipPrevious,
                         onTogglePlayPause = onTogglePlayPause,
-                        onSkipNext = onSkipNext,
+                        onSkipNext = handleSkipNext,
                         onToggleShuffle = onToggleShuffle,
                         onToggleLyrics = { showLyrics = !showLyrics },
                         onAddToPlaylist = onAddToPlaylist,
@@ -439,7 +625,7 @@ private fun NowPlayingArtworkBackdrop(
     Box(modifier = modifier) {
         Crossfade(
             targetState = palette to track?.artworkModel,
-            animationSpec = tween(550, easing = SonoMotion.EmphasizedEasing),
+            animationSpec = MaterialTheme.motionScheme.slowEffectsSpec(),
             label = "nowPlayingBackdropArt",
         ) { (artPalette, artModel) ->
             // Blur the full-screen canvas (surfaceColor + artwork) rather than the smaller artwork
@@ -460,6 +646,7 @@ private fun NowPlayingArtworkBackdrop(
                         artworkModel = artModel,
                         contentDescription = null,
                         cornerRadius = 0.dp,
+                        loadingContainerColor = Color.Transparent,
                         modifier = Modifier
                             .align(Alignment.CenterStart)
                             .offset(x = -backdropExtent * 0.08f)
@@ -479,6 +666,7 @@ private fun NowPlayingArtworkBackdrop(
                         artworkModel = artModel,
                         contentDescription = null,
                         cornerRadius = 0.dp,
+                        loadingContainerColor = Color.Transparent,
                         modifier = Modifier
                             .align(Alignment.TopCenter)
                             .offset(y = (-24).dp)
@@ -690,7 +878,14 @@ private fun NowPlayingVisualStage(
     displayedPositionMs: Long,
     durationMs: Long,
     track: UiTrack?,
+    previousTrack: UiTrack?,
+    nextTrack: UiTrack?,
     palette: OrbitalArtworkPalette,
+    canSwipePrevious: Boolean,
+    canSwipeNext: Boolean,
+    transitionDirection: TrackTransitionDirection,
+    onSwipePrevious: () -> Unit,
+    onSwipeNext: () -> Unit,
     onSeekTo: (Long) -> Unit,
     onExpandLyrics: () -> Unit,
     modifier: Modifier = Modifier,
@@ -744,24 +939,23 @@ private fun NowPlayingVisualStage(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
             ) {
-                Box(
+                SwipeableTrackArtwork(
+                    track = track,
+                    previousTrack = previousTrack,
+                    nextTrack = nextTrack,
+                    palette = palette,
+                    canSwipePrevious = canSwipePrevious,
+                    canSwipeNext = canSwipeNext,
+                    transitionDirection = transitionDirection,
+                    artworkScale = artworkScale,
+                    artworkCorner = artworkCorner,
+                    onSwipePrevious = onSwipePrevious,
+                    onSwipeNext = onSwipeNext,
                     modifier = Modifier
                         .weight(1f, fill = false)
                         .padding(horizontal = SonoSpacing.xs)
-                        .graphicsLayer {
-                            scaleX = artworkScale
-                            scaleY = artworkScale
-                        },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    TrackArtwork(
-                        palette = palette,
-                        artworkModel = track?.artworkModel,
-                        contentDescription = track?.let { "${it.title} album art" },
-                        cornerRadius = artworkCorner,
-                        modifier = Modifier.aspectRatio(1f),
-                    )
-                }
+                        .aspectRatio(1f),
+                )
 
                 if (hasTrackLyrics) {
                     Spacer(modifier = Modifier.height(SonoSpacing.lg))
@@ -774,6 +968,291 @@ private fun NowPlayingVisualStage(
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun SwipeableTrackArtwork(
+    track: UiTrack?,
+    previousTrack: UiTrack?,
+    nextTrack: UiTrack?,
+    palette: OrbitalArtworkPalette,
+    canSwipePrevious: Boolean,
+    canSwipeNext: Boolean,
+    transitionDirection: TrackTransitionDirection,
+    artworkScale: Float,
+    artworkCorner: Dp,
+    onSwipePrevious: () -> Unit,
+    onSwipeNext: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val dragOffsetX = remember { Animatable(0f) }
+    var stageWidthPx by remember { mutableFloatStateOf(0f) }
+    var activeCommit by remember { mutableStateOf<ActiveSwipeCommit?>(null) }
+    var suppressNextAnimatedTrackId by remember { mutableStateOf<Long?>(null) }
+
+    val coroutineScope = rememberCoroutineScope()
+    val haptic = LocalHapticFeedback.current
+    val density = LocalDensity.current
+    val cardGapPx = with(density) { SonoSpacing.lg.toPx() }
+    val flingVelocityThresholdPx = with(density) { 420.dp.toPx() }
+
+    val spatialFloatSpec = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
+    val fastSpatialFloatSpec = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
+    val spatialIntOffsetSpec = MaterialTheme.motionScheme.defaultSpatialSpec<IntOffset>()
+    val fastSpatialIntOffsetSpec = MaterialTheme.motionScheme.fastSpatialSpec<IntOffset>()
+    val effectsSpec = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
+    val fastEffectsSpec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+
+    val currentTrackState = rememberUpdatedState(track)
+    val previousTrackState = rememberUpdatedState(previousTrack)
+    val nextTrackState = rememberUpdatedState(nextTrack)
+    val canSwipePreviousState = rememberUpdatedState(canSwipePrevious)
+    val canSwipeNextState = rememberUpdatedState(canSwipeNext)
+    val onSwipePreviousState = rememberUpdatedState(onSwipePrevious)
+    val onSwipeNextState = rememberUpdatedState(onSwipeNext)
+    val spatialSpringState = rememberUpdatedState(spatialFloatSpec)
+    val fastSpatialSpringState = rememberUpdatedState(fastSpatialFloatSpec)
+
+    LaunchedEffect(activeCommit, track?.id) {
+        if (activeCommit == null && track?.id != null && track.id == suppressNextAnimatedTrackId) {
+            withFrameMillis { }
+            suppressNextAnimatedTrackId = null
+        }
+    }
+
+    val travelDistance = (stageWidthPx + cardGapPx).coerceAtLeast(1f)
+    val offsetX = dragOffsetX.value
+    val progress = (abs(offsetX) / travelDistance).coerceIn(0f, 1f)
+    val centerScale = artworkScale * lerp(1f, 0.88f, progress)
+    val centerTilt = (offsetX / travelDistance).coerceIn(-1f, 1f) * 3.5f
+    val centerAlpha = lerp(1f, 0.48f, progress)
+
+    val displayedCenterTrack = activeCommit?.outgoingTrack ?: track
+    val peekingTrack = when {
+        activeCommit != null -> activeCommit?.incomingTrack
+        offsetX < -0.5f && canSwipeNext -> nextTrack
+        offsetX > 0.5f && canSwipePrevious -> previousTrack
+        else -> null
+    }
+
+    Box(
+        modifier = modifier
+            .onSizeChanged { size ->
+                stageWidthPx = size.width.toFloat()
+            }
+            .pointerInput(Unit) {
+                var velocityTracker = VelocityTracker()
+                var crossedThreshold = false
+
+                detectHorizontalDragGestures(
+                    onDragStart = {
+                        if (activeCommit != null || currentTrackState.value == null) return@detectHorizontalDragGestures
+                        velocityTracker = VelocityTracker()
+                        crossedThreshold = false
+                        coroutineScope.launch { dragOffsetX.stop() }
+                    },
+                    onHorizontalDrag = { change, dragAmount ->
+                        if (activeCommit != null || currentTrackState.value == null) return@detectHorizontalDragGestures
+                        change.consume()
+                        velocityTracker.addPosition(change.uptimeMillis, change.position)
+
+                        val width = stageWidthPx.coerceAtLeast(1f)
+                        val maxTravel = width + cardGapPx
+                        val currentOffset = dragOffsetX.value
+                        val projected = currentOffset + dragAmount
+                        val isAllowedDirection = when {
+                            projected < 0f -> canSwipeNextState.value
+                            projected > 0f -> canSwipePreviousState.value
+                            else -> true
+                        }
+                        val resistance = if (isAllowedDirection) 1f else 0.24f
+                        val nextOffset = (currentOffset + dragAmount * resistance)
+                            .coerceIn(-maxTravel, maxTravel)
+
+                        val thresholdPx = width * 0.22f
+                        val nowPastThreshold = isAllowedDirection && abs(nextOffset) >= thresholdPx
+                        if (nowPastThreshold && !crossedThreshold) {
+                            crossedThreshold = true
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        } else if (!nowPastThreshold && crossedThreshold) {
+                            crossedThreshold = false
+                        }
+
+                        coroutineScope.launch {
+                            dragOffsetX.snapTo(nextOffset)
+                        }
+                    },
+                    onDragCancel = {
+                        if (activeCommit != null) return@detectHorizontalDragGestures
+                        coroutineScope.launch {
+                            dragOffsetX.animateTo(
+                                targetValue = 0f,
+                                animationSpec = spatialSpringState.value,
+                            )
+                        }
+                    },
+                    onDragEnd = {
+                        if (activeCommit != null) return@detectHorizontalDragGestures
+                        val outgoing = currentTrackState.value ?: return@detectHorizontalDragGestures
+                        val velocityX = velocityTracker.calculateVelocity().x
+                        val decision = evaluateSwipeSkip(
+                            offsetX = dragOffsetX.value,
+                            velocityX = velocityX,
+                            stageWidthPx = stageWidthPx,
+                            flingVelocityThresholdPx = flingVelocityThresholdPx,
+                            canSwipePrevious = canSwipePreviousState.value,
+                            canSwipeNext = canSwipeNextState.value,
+                        )
+                        if (decision == TrackTransitionDirection.None) {
+                            coroutineScope.launch {
+                                dragOffsetX.animateTo(
+                                    targetValue = 0f,
+                                    initialVelocity = velocityX * 0.35f,
+                                    animationSpec = spatialSpringState.value,
+                                )
+                            }
+                            return@detectHorizontalDragGestures
+                        }
+
+                        if (!crossedThreshold) {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        }
+
+                        val incoming = when (decision) {
+                            TrackTransitionDirection.Next -> nextTrackState.value
+                            TrackTransitionDirection.Previous -> previousTrackState.value
+                            TrackTransitionDirection.None -> null
+                        }
+                        val targetOffset = if (decision == TrackTransitionDirection.Next) {
+                            -(stageWidthPx + cardGapPx)
+                        } else {
+                            stageWidthPx + cardGapPx
+                        }
+
+                        activeCommit = ActiveSwipeCommit(
+                            outgoingTrack = outgoing,
+                            incomingTrack = incoming,
+                            direction = decision,
+                        )
+                        suppressNextAnimatedTrackId = incoming?.id
+
+                        if (decision == TrackTransitionDirection.Next) {
+                            onSwipeNextState.value()
+                        } else {
+                            onSwipePreviousState.value()
+                        }
+
+                        coroutineScope.launch {
+                            try {
+                                dragOffsetX.animateTo(
+                                    targetValue = targetOffset,
+                                    initialVelocity = velocityX,
+                                    animationSpec = fastSpatialSpringState.value,
+                                )
+                                if (incoming != null) {
+                                    val switchedToIncoming = withTimeoutOrNull(250.milliseconds) {
+                                        snapshotFlow { currentTrackState.value?.id }
+                                            .first { it == incoming.id }
+                                    } != null
+                                    if (switchedToIncoming) {
+                                        dragOffsetX.snapTo(0f)
+                                        activeCommit = null
+                                    } else {
+                                        suppressNextAnimatedTrackId = null
+                                        activeCommit = null
+                                        dragOffsetX.animateTo(
+                                            targetValue = 0f,
+                                            animationSpec = spatialSpringState.value,
+                                        )
+                                    }
+                                } else {
+                                    dragOffsetX.snapTo(0f)
+                                    activeCommit = null
+                                }
+                            } catch (e: kotlinx.coroutines.CancellationException) {
+                                dragOffsetX.snapTo(0f)
+                                activeCommit = null
+                                throw e
+                            }
+                        }
+                    },
+                )
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        if (peekingTrack != null && abs(offsetX) > 0.5f) {
+            val peekSide = if (offsetX < 0f) 1f else -1f
+            val peekTranslationX = offsetX + peekSide * travelDistance
+            val peekScale = artworkScale * lerp(0.86f, 1.0f, progress)
+            val peekTilt = (1f - progress) * peekSide * 2.5f
+            val peekAlpha = lerp(0.32f, 1.0f, progress)
+
+            key(peekingTrack.id) {
+                TrackArtwork(
+                    palette = peekingTrack.artworkPalette,
+                    artworkModel = peekingTrack.artworkModel,
+                    contentDescription = null,
+                    cornerRadius = artworkCorner,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            translationX = peekTranslationX
+                            scaleX = peekScale
+                            scaleY = peekScale
+                            rotationZ = peekTilt
+                            alpha = peekAlpha
+                        },
+                )
+            }
+        }
+
+        AnimatedContent(
+            targetState = displayedCenterTrack,
+            contentKey = { it?.id },
+            transitionSpec = {
+                val skipAnimation = targetState?.id != null &&
+                    targetState?.id == suppressNextAnimatedTrackId
+                val dir = transitionDirection.sign
+                when {
+                    skipAnimation -> EnterTransition.None togetherWith ExitTransition.None
+                    dir == 0 -> fadeIn(effectsSpec) togetherWith fadeOut(fastEffectsSpec)
+                    else -> (
+                        slideInHorizontally(animationSpec = spatialIntOffsetSpec) { width ->
+                            (width * 0.28f * dir).roundToInt()
+                        } + scaleIn(
+                            initialScale = 0.88f,
+                            animationSpec = spatialFloatSpec,
+                        ) + fadeIn(animationSpec = effectsSpec)
+                    ) togetherWith (
+                        slideOutHorizontally(animationSpec = fastSpatialIntOffsetSpec) { width ->
+                            (-width * 0.24f * dir).roundToInt()
+                        } + scaleOut(
+                            targetScale = 0.90f,
+                            animationSpec = fastSpatialFloatSpec,
+                        ) + fadeOut(animationSpec = fastEffectsSpec)
+                    )
+                } using SizeTransform(clip = false)
+            },
+            label = "nowPlayingArtworkTrack",
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    translationX = offsetX
+                    scaleX = centerScale
+                    scaleY = centerScale
+                    rotationZ = centerTilt
+                    alpha = centerAlpha
+                },
+        ) { animatedTrack ->
+            TrackArtwork(
+                palette = animatedTrack?.artworkPalette ?: palette,
+                artworkModel = animatedTrack?.artworkModel,
+                contentDescription = animatedTrack?.let { "${it.title} album art" },
+                cornerRadius = artworkCorner,
+                modifier = Modifier.fillMaxSize(),
+            )
         }
     }
 }
@@ -991,6 +1470,7 @@ private fun SoundQualityBadge(
 private fun NowPlayingTrackAndControls(
     track: UiTrack?,
     playback: PlaybackUiState,
+    transitionDirection: TrackTransitionDirection,
     showLyrics: Boolean,
     isScrubbing: Boolean,
     activeProgress: Float,
@@ -1016,32 +1496,73 @@ private fun NowPlayingTrackAndControls(
         animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
         label = "playRestingCorner",
     )
+    val metadataSpatialOffsetSpec = MaterialTheme.motionScheme.defaultSpatialSpec<IntOffset>()
+    val metadataFastSpatialOffsetSpec = MaterialTheme.motionScheme.fastSpatialSpec<IntOffset>()
+    val metadataEffectsSpec = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
+    val metadataFastEffectsSpec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = SonoSpacing.xs),
+            .padding(horizontal = SonoSpacing.xs)
+            .animateContentSize(animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec()),
     ) {
-        Text(
-            text = track?.title ?: "Nothing playing",
-            style = MaterialTheme.typography.headlineMediumEmphasized,
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.basicMarquee(),
-        )
-        Spacer(modifier = Modifier.height(SonoSpacing.xs))
-        Text(
-            text = track?.artist ?: "Select a song to start listening",
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        val audioQuality = playback.audioQuality
-        if (audioQuality != null && audioQuality.hasDetails) {
-            Spacer(modifier = Modifier.height(if (compactVertical) SonoSpacing.xs else SonoSpacing.sm))
-            SoundQualityBadge(audioQuality = audioQuality)
+        AnimatedContent(
+            targetState = track,
+            contentKey = { it?.id },
+            transitionSpec = {
+                val dir = transitionDirection.sign
+                if (dir == 0) {
+                    fadeIn(metadataEffectsSpec) togetherWith fadeOut(metadataFastEffectsSpec)
+                } else {
+                    (
+                        slideInHorizontally(animationSpec = metadataSpatialOffsetSpec) { width ->
+                            (width * 0.14f * dir).roundToInt()
+                        } + fadeIn(animationSpec = metadataEffectsSpec)
+                    ) togetherWith (
+                        slideOutHorizontally(animationSpec = metadataFastSpatialOffsetSpec) { width ->
+                            (-width * 0.12f * dir).roundToInt()
+                        } + fadeOut(animationSpec = metadataFastEffectsSpec)
+                    )
+                } using SizeTransform(clip = false)
+            },
+            label = "nowPlayingTrackMetadata",
+            modifier = Modifier.fillMaxWidth(),
+        ) { animatedTrack ->
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    text = animatedTrack?.title ?: "Nothing playing",
+                    style = MaterialTheme.typography.headlineMediumEmphasized,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.basicMarquee(),
+                )
+                Spacer(modifier = Modifier.height(SonoSpacing.xs))
+                Text(
+                    text = animatedTrack?.artist ?: "Select a song to start listening",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+
+        val audioQuality = playback.audioQuality?.takeIf { it.hasDetails }
+        AnimatedContent(
+            targetState = audioQuality,
+            transitionSpec = {
+                fadeIn(metadataEffectsSpec) togetherWith fadeOut(metadataFastEffectsSpec)
+            },
+            label = "nowPlayingAudioQuality",
+        ) { quality ->
+            if (quality != null) {
+                Column {
+                    Spacer(modifier = Modifier.height(if (compactVertical) SonoSpacing.xs else SonoSpacing.sm))
+                    SoundQualityBadge(audioQuality = quality)
+                }
+            }
         }
     }
 
