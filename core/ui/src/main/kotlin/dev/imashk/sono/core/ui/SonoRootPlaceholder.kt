@@ -100,6 +100,7 @@ import dev.imashk.sono.core.ui.model.UiPlaylist
 import dev.imashk.sono.core.ui.screens.AlbumDetailScreen
 import dev.imashk.sono.core.ui.screens.ArtistDetailScreen
 import dev.imashk.sono.core.ui.screens.HomeScreen
+import dev.imashk.sono.core.ui.screens.ListeningStatsScreen
 import dev.imashk.sono.core.ui.screens.NowPlayingScreen
 import dev.imashk.sono.core.ui.screens.OnboardingScreen
 import dev.imashk.sono.core.ui.screens.PlaylistDetailScreen
@@ -133,6 +134,9 @@ sealed interface SonoRoute : NavKey {
     data class ArtistDetail(val artistName: String) : SonoRoute
 
     @Serializable
+    data object ListeningStats : SonoRoute
+
+    @Serializable
     data object NowPlaying : SonoRoute
 }
 
@@ -149,6 +153,7 @@ private fun SonoRoute.toTopLevelTab(): SonoTopLevelTab? = when (this) {
     is SonoRoute.PlaylistDetail,
     is SonoRoute.AlbumDetail,
     is SonoRoute.ArtistDetail,
+    SonoRoute.ListeningStats,
     SonoRoute.NowPlaying,
     -> null
 }
@@ -626,6 +631,7 @@ fun SonoAppContent(
                                     selectTab(SonoTopLevelTab.Songs)
                                 },
                                 onOpenPlaylists = { selectTab(SonoTopLevelTab.Playlists) },
+                                onOpenListeningStats = { navState.navigate(SonoRoute.ListeningStats) },
                                 onTrackClick = onTrackClick,
                                 onAlbumClick = { albumKey ->
                                     navState.navigate(SonoRoute.AlbumDetail(albumKey))
@@ -634,6 +640,22 @@ fun SonoAppContent(
                                 onChangeFolderClick = onChangeFolderClick,
                                 onTrackLongClick = { trackId -> pendingTrackActionId = trackId },
                                 onOpenSettingsClick = { showSettingsSheet = true },
+                            )
+                        }
+
+                        entry<SonoRoute.ListeningStats>(
+                            metadata = detailRouteTransitions(),
+                        ) {
+                            ListeningStatsScreen(
+                                uiState = uiState,
+                                onBackClick = { navState.navigateBack() },
+                                onTrackClick = onTrackClick,
+                                onAlbumClick = { albumKey ->
+                                    navState.navigate(SonoRoute.AlbumDetail(albumKey))
+                                },
+                                onArtistClick = { artistName ->
+                                    navState.navigate(SonoRoute.ArtistDetail(artistName))
+                                },
                             )
                         }
 

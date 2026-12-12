@@ -7,6 +7,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import dev.imashk.sono.core.database.dao.LibraryDao
 import dev.imashk.sono.core.database.entity.ArtistEntity
 import dev.imashk.sono.core.database.entity.GenreEntity
+import dev.imashk.sono.core.database.entity.ListeningEventEntity
 import dev.imashk.sono.core.database.entity.PlaylistEntity
 import dev.imashk.sono.core.database.entity.PlaylistEntryEntity
 import dev.imashk.sono.core.database.entity.TrackArtistCrossRef
@@ -22,8 +23,9 @@ import dev.imashk.sono.core.database.entity.TrackGenreCrossRef
         TrackGenreCrossRef::class,
         PlaylistEntity::class,
         PlaylistEntryEntity::class,
+        ListeningEventEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = true,
 )
 abstract class SonoDatabase : RoomDatabase() {
@@ -36,5 +38,29 @@ abstract class SonoDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE tracks ADD COLUMN sample_rate_hz INTEGER NOT NULL DEFAULT 0")
             }
         }
+
+        val MIGRATION_2_3: Migration = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `listening_events` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `track_id` INTEGER,
+                        `track_title` TEXT NOT NULL,
+                        `artist_name` TEXT NOT NULL,
+                        `album_key` TEXT NOT NULL,
+                        `album_title` TEXT NOT NULL,
+                        `played_at_ms` INTEGER NOT NULL,
+                        `duration_listened_ms` INTEGER NOT NULL,
+                        `completed` INTEGER NOT NULL,
+                        FOREIGN KEY(`track_id`) REFERENCES `tracks`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_listening_events_played_at_ms` ON `listening_events` (`played_at_ms`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_listening_events_track_id` ON `listening_events` (`track_id`)")
+            }
+        }
     }
 }
+

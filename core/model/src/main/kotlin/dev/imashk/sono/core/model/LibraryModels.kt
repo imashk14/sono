@@ -85,9 +85,23 @@ data class PlaylistEntry(
 
 data class LibraryScanState(
     val isScanning: Boolean = false,
+    val isAutomatic: Boolean = false,
     val scannedCount: Int = 0,
     val totalCount: Int = 0,
     val lastScanTimestampMs: Long? = null,
     val conflictFiles: List<String> = emptyList(),
     val errorMessage: String? = null,
 )
+
+data class ListeningEvent(
+    val id: Long = 0,
+    val trackId: Long?,
+    val trackTitle: String,
+    val artistName: String,
+    val albumKey: String,
+    val albumTitle: String,
+    val playedAtMs: Long,
+    val durationListenedMs: Long,
+    val completed: Boolean,
+)
+

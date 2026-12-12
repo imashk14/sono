@@ -24,7 +24,7 @@ object DatabaseModule {
         SonoDatabase::class.java,
         "sono.db",
     )
-        .addMigrations(SonoDatabase.MIGRATION_1_2)
+        .addMigrations(SonoDatabase.MIGRATION_1_2, SonoDatabase.MIGRATION_2_3)
         .build()
 
     @Provides

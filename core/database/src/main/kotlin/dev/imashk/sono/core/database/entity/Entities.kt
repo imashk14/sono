@@ -196,3 +196,39 @@ data class PlaylistEntryEntity(
     @ColumnInfo(name = "extinf_title")
     val extinfTitle: String?,
 )
+
+@Entity(
+    tableName = "listening_events",
+    foreignKeys = [
+        ForeignKey(
+            entity = TrackEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["track_id"],
+            onDelete = ForeignKey.SET_NULL,
+        ),
+    ],
+    indices = [
+        Index(value = ["played_at_ms"]),
+        Index(value = ["track_id"]),
+    ],
+)
+data class ListeningEventEntity(
+    @PrimaryKey(autoGenerate = true)
+    val id: Long = 0,
+    @ColumnInfo(name = "track_id")
+    val trackId: Long?,
+    @ColumnInfo(name = "track_title")
+    val trackTitle: String,
+    @ColumnInfo(name = "artist_name")
+    val artistName: String,
+    @ColumnInfo(name = "album_key")
+    val albumKey: String,
+    @ColumnInfo(name = "album_title")
+    val albumTitle: String,
+    @ColumnInfo(name = "played_at_ms")
+    val playedAtMs: Long,
+    @ColumnInfo(name = "duration_listened_ms")
+    val durationListenedMs: Long,
+    val completed: Boolean,
+)
+

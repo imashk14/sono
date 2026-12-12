@@ -13,6 +13,7 @@ import androidx.room.Update
 import dev.imashk.sono.core.database.entity.ArtistEntity
 import dev.imashk.sono.core.database.entity.ArtistRole
 import dev.imashk.sono.core.database.entity.GenreEntity
+import dev.imashk.sono.core.database.entity.ListeningEventEntity
 import dev.imashk.sono.core.database.entity.PlaylistEntity
 import dev.imashk.sono.core.database.entity.PlaylistEntryEntity
 import dev.imashk.sono.core.database.entity.TrackArtistCrossRef
@@ -366,4 +367,13 @@ interface LibraryDao {
             updatePlaylistEntryTrackId(entryId = entryId, trackId = trackId)
         }
     }
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertListeningEvent(event: ListeningEventEntity): Long
+
+    @Query("SELECT * FROM listening_events ORDER BY played_at_ms DESC")
+    fun observeAllListeningEvents(): Flow<List<ListeningEventEntity>>
+
+    @Query("DELETE FROM listening_events")
+    suspend fun clearListeningEvents()
 }

@@ -7,6 +7,7 @@ import dev.imashk.sono.core.data.preferences.LyricsPreferences
 import dev.imashk.sono.core.data.preferences.SongSortOrder
 import dev.imashk.sono.core.data.preferences.ThemePreferences
 import dev.imashk.sono.core.model.LibraryScanState
+import dev.imashk.sono.core.model.ListeningEvent
 
 enum class LibrarySection(val label: String) {
     SONGS("Songs"),
@@ -233,6 +234,8 @@ data class SonoUiState(
     val lyricsPreferences: LyricsPreferences = LyricsPreferences(),
     val lyrics: LyricsUiState = LyricsUiState(),
     val scanState: LibraryScanState = LibraryScanState(),
+    val listeningEvents: List<ListeningEvent> = emptyList(),
+    val homeListeningSummary: HomeListeningSummary = HomeListeningSummary(),
     val statusMessage: String? = null,
 ) {
     val hasMusicFolder: Boolean

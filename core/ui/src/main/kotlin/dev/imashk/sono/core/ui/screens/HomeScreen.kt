@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -28,15 +29,15 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
+import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SkipNext
-import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -46,6 +47,7 @@ import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LinearWavyProgressIndicator
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -54,12 +56,20 @@ import androidx.compose.material3.WavyProgressIndicatorDefaults
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
 import androidx.compose.material3.carousel.HorizontalMultiBrowseCarousel
 import androidx.compose.material3.carousel.rememberCarouselState
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
+import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -78,18 +88,20 @@ import dev.imashk.sono.core.ui.components.TrackArtwork
 import dev.imashk.sono.core.ui.components.TrackListRow
 import dev.imashk.sono.core.ui.components.rememberExtractedArtworkColors
 import dev.imashk.sono.core.ui.components.segmentedListItemShape
+import dev.imashk.sono.core.ui.model.HomeListeningSummary
 import dev.imashk.sono.core.ui.model.PlaybackUiState
 import dev.imashk.sono.core.ui.model.SonoSampleData
 import dev.imashk.sono.core.ui.model.SonoUiState
 import dev.imashk.sono.core.ui.model.UiAlbum
 import dev.imashk.sono.core.ui.model.UiTrack
 import dev.imashk.sono.core.ui.model.formatDuration
+import dev.imashk.sono.core.ui.model.formatListeningDuration
 import dev.imashk.sono.core.ui.theme.LocalSonoBottomPadding
 import dev.imashk.sono.core.ui.theme.SonoSpacing
 import dev.imashk.sono.core.ui.theme.SonoTheme
 import dev.imashk.sono.core.ui.theme.rememberAlbumColorScheme
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun HomeScreen(
     uiState: SonoUiState,
@@ -106,6 +118,7 @@ fun HomeScreen(
     onPlayFavorites: () -> Unit = {},
     onSeeAllAlbums: () -> Unit = {},
     onOpenPlaylists: () -> Unit = {},
+    onOpenListeningStats: () -> Unit = {},
     onTrackLongClick: (Long) -> Unit = {},
     onOpenSettingsClick: () -> Unit = {},
     onAlbumClick: (String) -> Unit = {},
@@ -122,6 +135,26 @@ fun HomeScreen(
         derivedStateOf { listState.canScrollBackward }
     }
 
+    val pullToRefreshState = rememberPullToRefreshState()
+    var isPullRefreshing by remember { mutableStateOf(false) }
+    var sawScanStartForPull by remember { mutableStateOf(false) }
+    LaunchedEffect(uiState.scanState.isScanning, isPullRefreshing) {
+        if (!isPullRefreshing) {
+            sawScanStartForPull = false
+        } else if (uiState.scanState.isScanning) {
+            sawScanStartForPull = true
+        } else if (sawScanStartForPull) {
+            isPullRefreshing = false
+            sawScanStartForPull = false
+        } else {
+            // If scan finished instantaneously before recomposition observed isScanning = true.
+            kotlinx.coroutines.delay(450L)
+            if (!uiState.scanState.isScanning) {
+                isPullRefreshing = false
+            }
+        }
+    }
+
     val headerSubtitle = remember(uiState.tracks.size, uiState.albums.size) {
         if (uiState.tracks.isEmpty()) {
             "Pick up where you left off."
@@ -132,14 +165,9 @@ fun HomeScreen(
         }
     }
 
-    val headerActionShapes = IconButtonDefaults.shapes(
+    val settingsActionShapes = IconButtonDefaults.shapes(
         shape = CircleShape,
         pressedShape = RoundedCornerShape(12.dp),
-    )
-    val headerActionColors = IconButtonDefaults.filledTonalIconButtonColors(
-        containerColor = Color.Transparent,
-        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-        disabledContainerColor = Color.Transparent,
     )
 
     Column(
@@ -161,202 +189,362 @@ fun HomeScreen(
             )
         }
 
-        LazyColumn(
-            state = listState,
+        PullToRefreshBox(
+            isRefreshing = isPullRefreshing,
+            onRefresh = {
+                isPullRefreshing = true
+                sawScanStartForPull = false
+                onRescanClick()
+            },
+            state = pullToRefreshState,
+            indicator = {
+                PullToRefreshDefaults.LoadingIndicator(
+                    state = pullToRefreshState,
+                    isRefreshing = isPullRefreshing,
+                    modifier = Modifier.align(Alignment.TopCenter),
+                )
+            },
             modifier = Modifier
                 .widthIn(max = SonoSpacing.maxContentWidth)
                 .weight(1f)
                 .fillMaxWidth(),
-            contentPadding = PaddingValues(
-                start = horizontalMargin,
-                end = horizontalMargin,
-                top = SonoSpacing.sm,
-                bottom = navBarBottom + bottomClearance,
-            ),
         ) {
-            item(key = "home_header") {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(end = SonoSpacing.sm),
-                    ) {
-                        Text(
-                            text = "Home",
-                            style = MaterialTheme.typography.headlineLargeEmphasized,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.semantics { heading() },
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = headerSubtitle,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = SonoSpacing.xs, vertical = 2.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            FilledTonalIconButton(
-                                onClick = onRescanClick,
-                                enabled = !uiState.scanState.isScanning,
-                                shapes = headerActionShapes,
-                                colors = headerActionColors,
-                                modifier = Modifier.size(44.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Refresh,
-                                    contentDescription = "Rescan library",
-                                    modifier = Modifier.size(20.dp),
-                                )
-                            }
-                            FilledTonalIconButton(
-                                onClick = onChangeFolderClick,
-                                shapes = headerActionShapes,
-                                colors = headerActionColors,
-                                modifier = Modifier.size(44.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.FolderOpen,
-                                    contentDescription = "Change music folder",
-                                    modifier = Modifier.size(20.dp),
-                                )
-                            }
-                            FilledTonalIconButton(
-                                onClick = onOpenSettingsClick,
-                                shapes = headerActionShapes,
-                                colors = headerActionColors,
-                                modifier = Modifier.size(44.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Tune,
-                                    contentDescription = "Appearance and settings",
-                                    modifier = Modifier.size(20.dp),
-                                )
-                            }
-                        }
-                    }
-                }
-                Spacer(modifier = Modifier.height(SonoSpacing.lg))
-            }
-
-            if (uiState.scanState.isScanning) {
-                item(key = "scan_banner") {
-                    ScanStatusBanner(scanState = uiState.scanState)
-                    Spacer(modifier = Modifier.height(SonoSpacing.lg))
-                }
-            }
-
-            val currentTrack = uiState.playback.currentTrack
-            if (currentTrack != null) {
-                item(key = "continue_listening") {
-                    ContinueListeningCard(
-                        track = currentTrack,
-                        playback = uiState.playback,
-                        onCardClick = onContinueCardClick,
-                        onResumeClick = onTogglePlayPause,
-                        onSkipNextClick = onSkipNext,
-                    )
-                    Spacer(modifier = Modifier.height(SonoSpacing.md))
-                }
-            } else if (!uiState.scanState.isScanning) {
-                item(key = "empty_library_card") {
-                    EmptyLibraryCard(
-                        errorMessage = uiState.scanState.errorMessage,
-                        onRescanClick = onRescanClick,
-                        onChangeFolderClick = onChangeFolderClick,
-                    )
-                    Spacer(modifier = Modifier.height(SonoSpacing.xl))
-                }
-            }
-
-            if (uiState.tracks.isNotEmpty()) {
-                item(key = "quick_actions") {
-                    HomeQuickActionsRow(
-                        favoriteCount = uiState.favoriteTrackIds.size,
-                        playlistCount = uiState.playlists.size,
-                        onShuffleAll = onShuffleAll,
-                        onPlayFavorites = onPlayFavorites,
-                        onOpenPlaylists = onOpenPlaylists,
-                    )
-                    Spacer(modifier = Modifier.height(SonoSpacing.xl))
-                }
-            }
-
-            if (uiState.albums.isNotEmpty()) {
-                item(key = "albums_carousel_header") {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(
+                    start = horizontalMargin,
+                    end = horizontalMargin,
+                    top = SonoSpacing.sm,
+                    bottom = navBarBottom + bottomClearance,
+                ),
+            ) {
+                item(key = "home_header") {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = SonoSpacing.sm),
+                        ) {
+                            Text(
+                                text = "Home",
+                                style = MaterialTheme.typography.headlineLargeEmphasized,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.semantics { heading() },
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = headerSubtitle,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        FilledTonalIconButton(
+                            onClick = onOpenSettingsClick,
+                            shapes = settingsActionShapes,
+                            colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            ),
+                            modifier = Modifier.size(44.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Settings,
+                                contentDescription = "Settings",
+                                modifier = Modifier.size(22.dp),
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(SonoSpacing.lg))
+                }
+
+                val showScanBanner = uiState.scanState.isScanning &&
+                    (!uiState.scanState.isAutomatic || uiState.scanState.totalCount > 0)
+                if (showScanBanner) {
+                    item(key = "scan_banner") {
+                        ScanStatusBanner(scanState = uiState.scanState)
+                        Spacer(modifier = Modifier.height(SonoSpacing.lg))
+                    }
+                }
+
+                val currentTrack = uiState.playback.currentTrack
+                if (currentTrack != null) {
+                    item(key = "continue_listening") {
+                        ContinueListeningCard(
+                            track = currentTrack,
+                            playback = uiState.playback,
+                            onCardClick = onContinueCardClick,
+                            onResumeClick = onTogglePlayPause,
+                            onSkipNextClick = onSkipNext,
+                        )
+                        Spacer(modifier = Modifier.height(SonoSpacing.md))
+                    }
+                } else if (!uiState.scanState.isScanning) {
+                    item(key = "empty_library_card") {
+                        EmptyLibraryCard(
+                            errorMessage = uiState.scanState.errorMessage,
+                            onRescanClick = onRescanClick,
+                            onChangeFolderClick = onChangeFolderClick,
+                        )
+                        Spacer(modifier = Modifier.height(SonoSpacing.xl))
+                    }
+                }
+
+                if (uiState.tracks.isNotEmpty()) {
+                    item(key = "quick_actions") {
+                        HomeQuickActionsRow(
+                            favoriteCount = uiState.favoriteTrackIds.size,
+                            playlistCount = uiState.playlists.size,
+                            onShuffleAll = onShuffleAll,
+                            onPlayFavorites = onPlayFavorites,
+                            onOpenPlaylists = onOpenPlaylists,
+                        )
+                        Spacer(modifier = Modifier.height(SonoSpacing.xl))
+                    }
+                }
+
+                if (uiState.albums.isNotEmpty()) {
+                    item(key = "albums_carousel_header") {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "Albums",
+                                style = MaterialTheme.typography.titleLargeEmphasized,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.semantics { heading() },
+                            )
+                            TextButton(
+                                onClick = onSeeAllAlbums,
+                                shapes = ButtonDefaults.shapes(),
+                            ) {
+                                Text(
+                                    text = "See all",
+                                    style = MaterialTheme.typography.labelLargeEmphasized,
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(SonoSpacing.sm))
+                    }
+
+                    item(key = "albums_carousel") {
+                        HomeAlbumsCarousel(
+                            albums = uiState.albums,
+                            onAlbumClick = onAlbumClick,
+                        )
+                        Spacer(modifier = Modifier.height(SonoSpacing.xl))
+                    }
+                }
+
+                if (uiState.tracks.isNotEmpty()) {
+                    item(key = "listening_stats_teaser") {
+                        HomeListeningStatsCard(
+                            summary = uiState.homeListeningSummary,
+                            onClick = onOpenListeningStats,
+                        )
+                        Spacer(modifier = Modifier.height(SonoSpacing.xl))
+                    }
+                }
+
+                if (uiState.recentTracks.isNotEmpty()) {
+                    item(key = "recently_played_header") {
                         Text(
-                            text = "Albums",
+                            text = "Recently played",
                             style = MaterialTheme.typography.titleLargeEmphasized,
                             color = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.semantics { heading() },
                         )
-                        TextButton(
-                            onClick = onSeeAllAlbums,
-                            shapes = ButtonDefaults.shapes(),
-                        ) {
-                            Text(
-                                text = "See all",
-                                style = MaterialTheme.typography.labelLargeEmphasized,
-                            )
+                        Spacer(modifier = Modifier.height(SonoSpacing.md))
+                    }
+
+                    itemsIndexed(
+                        items = uiState.recentTracks,
+                        key = { _, track -> track.id },
+                    ) { index, track ->
+                        TrackListRow(
+                            track = track,
+                            isCurrentTrack = track.id == uiState.playback.currentTrack?.id,
+                            isPlaying = uiState.playback.isPlaying,
+                            onClick = { onTrackClick(track.id) },
+                            onLongClick = { onTrackLongClick(track.id) },
+                            containerShape = segmentedListItemShape(
+                                index = index,
+                                count = uiState.recentTracks.size,
+                            ),
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                        )
+                        if (index < uiState.recentTracks.lastIndex) {
+                            Spacer(modifier = Modifier.height(2.dp))
                         }
                     }
-                    Spacer(modifier = Modifier.height(SonoSpacing.sm))
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun HomeListeningStatsCard(
+    summary: HomeListeningSummary,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val cardShape = RoundedCornerShape(26.dp)
+    val emblemShape = MaterialShapes.Cookie9Sided.toShape()
+
+    Surface(
+        shape = cardShape,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(cardShape)
+            .clickable(onClick = onClick),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = SonoSpacing.lg, vertical = SonoSpacing.md + 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(SonoSpacing.md),
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = if (summary.hasData) {
+                            "Your listening · ${summary.periodLabel}"
+                        } else {
+                            "Your listening"
+                        },
+                        style = MaterialTheme.typography.labelLargeEmphasized,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(16.dp),
+                    )
                 }
 
-                item(key = "albums_carousel") {
-                    HomeAlbumsCarousel(
-                        albums = uiState.albums,
-                        onAlbumClick = onAlbumClick,
+                if (summary.hasData) {
+                    Text(
+                        text = formatListeningDuration(summary.totalDurationMs),
+                        style = MaterialTheme.typography.headlineMediumEmphasized,
+                        color = MaterialTheme.colorScheme.onSurface,
                     )
-                    Spacer(modifier = Modifier.height(SonoSpacing.xl))
+                    val subtitle = buildString {
+                        append(if (summary.playCount == 1) "1 play" else "${summary.playCount} plays")
+                        if (summary.currentStreakDays > 0) {
+                            append(" · ${summary.currentStreakDays}d streak")
+                        }
+                        summary.topArtistName?.let { artist ->
+                            append(" · $artist")
+                        }
+                    }
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                } else {
+                    Text(
+                        text = "Listening stats",
+                        style = MaterialTheme.typography.titleLargeEmphasized,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = "Play songs to track listening time, streaks, and top artists",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
 
-            if (uiState.recentTracks.isNotEmpty()) {
-                item(key = "recently_played_header") {
-                    Text(
-                        text = "Recently played",
-                        style = MaterialTheme.typography.titleLargeEmphasized,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.semantics { heading() },
-                    )
-                    Spacer(modifier = Modifier.height(SonoSpacing.md))
-                }
-
-                itemsIndexed(
-                    items = uiState.recentTracks,
-                    key = { _, track -> track.id },
-                ) { index, track ->
-                    TrackListRow(
-                        track = track,
-                        isCurrentTrack = track.id == uiState.playback.currentTrack?.id,
-                        isPlaying = uiState.playback.isPlaying,
-                        onClick = { onTrackClick(track.id) },
-                        onLongClick = { onTrackLongClick(track.id) },
-                        containerShape = segmentedListItemShape(
-                            index = index,
-                            count = uiState.recentTracks.size,
-                        ),
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                    )
-                    if (index < uiState.recentTracks.lastIndex) {
-                        Spacer(modifier = Modifier.height(2.dp))
+            if (summary.hasData) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(54.dp)
+                            .clip(emblemShape)
+                            .background(MaterialTheme.colorScheme.secondaryContainer),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (summary.topArtworkModel != null) {
+                            TrackArtwork(
+                                palette = summary.topArtworkPalette,
+                                artworkModel = summary.topArtworkModel,
+                                contentDescription = null,
+                                cornerRadius = 0.dp,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Rounded.BarChart,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.size(24.dp),
+                            )
+                        }
                     }
+                    Row(
+                        modifier = Modifier
+                            .width(56.dp)
+                            .height(16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        verticalAlignment = Alignment.Bottom,
+                    ) {
+                        summary.dailyBars.take(7).forEach { value ->
+                            val heightFraction = if (value > 0f) value.coerceIn(0.22f, 1f) else 0.16f
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight(heightFraction)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (value > 0f) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.surfaceContainerHighest
+                                        },
+                                    ),
+                            )
+                        }
+                    }
+                }
+            } else {
+                Box(
+                    modifier = Modifier
+                        .size(56.dp)
+                        .clip(emblemShape)
+                        .background(MaterialTheme.colorScheme.secondaryContainer),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.BarChart,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.size(26.dp),
+                    )
                 }
             }
         }

@@ -2,6 +2,9 @@ package dev.imashk.sono.core.data.repository
 
 import android.content.Context
 import androidx.core.net.toUri
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.ProcessLifecycleOwner
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dev.imashk.sono.core.data.metadata.LrcParser
 import dev.imashk.sono.core.data.metadata.LrclibClient
@@ -17,14 +20,20 @@ import dev.imashk.sono.core.data.saf.ScannedAudioFile
 import dev.imashk.sono.core.database.dao.LibraryDao
 import dev.imashk.sono.core.database.dao.TrackUpsertPayload
 import dev.imashk.sono.core.database.dao.TrackWithRelations
+import dev.imashk.sono.core.database.entity.ListeningEventEntity
 import dev.imashk.sono.core.model.LibraryScanState
+import dev.imashk.sono.core.model.ListeningEvent
 import dev.imashk.sono.core.model.Playlist
 import dev.imashk.sono.core.model.PlaylistEntry
 import dev.imashk.sono.core.model.Track
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -33,15 +42,20 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 
 data class LyricsLoadResult(
     val parsed: ParsedLyrics? = null,
@@ -61,6 +75,9 @@ class LibraryRepository @Inject constructor(
     private val m3uSyncEngine: M3uSyncEngine,
 ) {
     private val syncMutex = Mutex()
+    private val observerRegistered = AtomicBoolean(false)
+    private val autoSyncScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var foregroundSyncJob: Job? = null
 
     private val _scanState = MutableStateFlow(LibraryScanState())
     val scanState: StateFlow<LibraryScanState> = _scanState.asStateFlow()
@@ -74,8 +91,78 @@ class LibraryRepository @Inject constructor(
 
     val conflictFiles: StateFlow<List<String>> = m3uSyncEngine.conflictFiles
 
+    private val lifecycleObserver = object : DefaultLifecycleObserver {
+        override fun onStart(owner: LifecycleOwner) {
+            foregroundSyncJob?.cancel()
+            foregroundSyncJob = autoSyncScope.launch {
+                val lastScan = _scanState.value.lastScanTimestampMs
+                val now = System.currentTimeMillis()
+                if (lastScan == null || now - lastScan >= RESUME_SYNC_MIN_INTERVAL_MS) {
+                    runCatching { syncLibrary(isAutomatic = true) }
+                }
+                while (isActive) {
+                    delay(AUTO_REFRESH_INTERVAL)
+                    runCatching { syncLibrary(isAutomatic = true) }
+                }
+            }
+        }
+
+        override fun onStop(owner: LifecycleOwner) {
+            foregroundSyncJob?.cancel()
+            foregroundSyncJob = null
+        }
+    }
+
+    fun startForegroundObservation() {
+        if (!observerRegistered.compareAndSet(false, true)) return
+        autoSyncScope.launch {
+            ProcessLifecycleOwner.get().lifecycle.addObserver(lifecycleObserver)
+        }
+    }
+
     val tracks: Flow<List<Track>> = libraryDao.observeAllTracksWithRelations().map { rows ->
         rows.map { it.toDomainTrack() }
+    }
+
+    val listeningEvents: Flow<List<ListeningEvent>> = libraryDao.observeAllListeningEvents().map { rows ->
+        rows.map { entity ->
+            ListeningEvent(
+                id = entity.id,
+                trackId = entity.trackId,
+                trackTitle = entity.trackTitle,
+                artistName = entity.artistName,
+                albumKey = entity.albumKey,
+                albumTitle = entity.albumTitle,
+                playedAtMs = entity.playedAtMs,
+                durationListenedMs = entity.durationListenedMs,
+                completed = entity.completed,
+            )
+        }
+    }
+
+    suspend fun recordListeningEvent(
+        track: Track,
+        durationListenedMs: Long,
+        playedAtMs: Long = System.currentTimeMillis(),
+        completed: Boolean = true,
+    ) {
+        if (durationListenedMs <= 0L) return
+        val primaryArtist = track.artists.firstOrNull()?.takeIf { it.isNotBlank() }
+            ?: track.artistsDisplay.substringBefore(',').trim().ifBlank { "Unknown artist" }
+        withContext(Dispatchers.IO) {
+            libraryDao.insertListeningEvent(
+                ListeningEventEntity(
+                    trackId = track.id,
+                    trackTitle = track.title,
+                    artistName = primaryArtist,
+                    albumKey = track.albumKey,
+                    albumTitle = track.albumTitle,
+                    playedAtMs = playedAtMs,
+                    durationListenedMs = durationListenedMs,
+                    completed = completed,
+                ),
+            )
+        }
     }
 
     val playlists: Flow<List<Playlist>> = combine(
@@ -286,7 +373,10 @@ class LibraryRepository @Inject constructor(
         }
     }
 
-    suspend fun syncLibrary(forceFullRescan: Boolean = false) {
+    suspend fun syncLibrary(
+        forceFullRescan: Boolean = false,
+        isAutomatic: Boolean = false,
+    ) {
         syncMutex.withLock {
             val treeUriString = userPreferencesRepository.musicTreeUri.first()
             if (treeUriString.isNullOrBlank()) {
@@ -297,6 +387,7 @@ class LibraryRepository @Inject constructor(
             _scanState.update {
                 it.copy(
                     isScanning = true,
+                    isAutomatic = isAutomatic,
                     scannedCount = 0,
                     totalCount = 0,
                     errorMessage = null,
@@ -400,6 +491,7 @@ class LibraryRepository @Inject constructor(
                 _scanState.update {
                     it.copy(
                         isScanning = false,
+                        isAutomatic = false,
                         scannedCount = totalToParse,
                         totalCount = totalToParse,
                         lastScanTimestampMs = completedAt,
@@ -411,6 +503,7 @@ class LibraryRepository @Inject constructor(
                 _scanState.update {
                     it.copy(
                         isScanning = false,
+                        isAutomatic = false,
                         errorMessage = e.message ?: "Failed to scan music library",
                     )
                 }
@@ -447,5 +540,10 @@ class LibraryRepository @Inject constructor(
             lastModified = track.lastModified,
             fileSize = track.fileSize,
         )
+    }
+
+    private companion object {
+        const val RESUME_SYNC_MIN_INTERVAL_MS = 30_000L
+        val AUTO_REFRESH_INTERVAL = 3.minutes
     }
 }

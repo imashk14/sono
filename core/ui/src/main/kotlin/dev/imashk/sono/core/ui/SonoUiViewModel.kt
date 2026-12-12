@@ -13,11 +13,13 @@ import dev.imashk.sono.core.data.repository.LibraryRepository
 import dev.imashk.sono.core.media.PlayerConnection
 import dev.imashk.sono.core.media.SonoPlayerState
 import dev.imashk.sono.core.model.LibraryScanState
+import dev.imashk.sono.core.model.ListeningEvent
 import dev.imashk.sono.core.model.Playlist
 import dev.imashk.sono.core.model.Track
 import dev.imashk.sono.core.ui.coil.TrackCoverRequest
 import dev.imashk.sono.core.ui.model.AudioQualityUi
 import dev.imashk.sono.core.ui.model.LibraryGrouping
+import dev.imashk.sono.core.ui.model.ListeningStatsCalculator
 import dev.imashk.sono.core.ui.model.LyricsUiState
 import dev.imashk.sono.core.ui.model.PlaybackUiState
 import dev.imashk.sono.core.ui.model.SonoArtworkPalettes
@@ -75,6 +77,7 @@ class SonoUiViewModel @Inject constructor(
         localUiState,
         userPreferencesRepository.audioPreferences,
         userPreferencesRepository.lyricsPreferences,
+        libraryRepository.listeningEvents,
     ) { values ->
         val treeUri = values[0] as String?
         @Suppress("UNCHECKED_CAST")
@@ -94,6 +97,8 @@ class SonoUiViewModel @Inject constructor(
         val localState = values[10] as LocalUiState
         val audioPreferences = values[11] as AudioPreferences
         val lyricsPreferences = values[12] as LyricsPreferences
+        @Suppress("UNCHECKED_CAST")
+        val listeningEvents = values[13] as List<ListeningEvent>
 
         val sortedTracks = LibraryGrouping.sortTracks(domainTracks, songSortOrder)
         latestSortedDomainTracks = sortedTracks
@@ -107,6 +112,14 @@ class SonoUiViewModel @Inject constructor(
 
         val uiAlbums = LibraryGrouping.groupAlbums(sortedTracks, uiTracksById)
         val uiArtists = LibraryGrouping.groupArtists(sortedTracks, uiTracksById)
+        val uiAlbumsByKey = uiAlbums.associateBy { it.albumKey }
+        val uiArtistsByName = uiArtists.associateBy { it.name }
+        val homeListeningSummary = ListeningStatsCalculator.computeHomeSummary(
+            events = listeningEvents,
+            tracksById = uiTracksById,
+            albumsByKey = uiAlbumsByKey,
+            artistsByName = uiArtistsByName,
+        )
 
         val uiPlaylists = domainPlaylists.map { playlist ->
             val uiEntries = playlist.entries.map { entry ->
@@ -173,6 +186,8 @@ class SonoUiViewModel @Inject constructor(
             lyricsPreferences = lyricsPreferences,
             lyrics = localState.lyrics,
             scanState = mergedScanState,
+            listeningEvents = listeningEvents,
+            homeListeningSummary = homeListeningSummary,
             statusMessage = localState.statusMessage,
         )
     }.stateIn(

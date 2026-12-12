@@ -3,6 +3,7 @@ package dev.imashk.sono.core.media
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.os.SystemClock
 import androidx.annotation.OptIn
 import androidx.core.net.toUri
 import androidx.media3.common.AudioAttributes
@@ -67,12 +68,27 @@ class SonoMediaLibraryService : MediaLibraryService() {
     private var mediaLibrarySession: MediaLibrarySession? = null
     private var persistenceTickerJob: Job? = null
     private var bitPerfectAudioOutputProvider: BitPerfectUsbAudioOutputProvider? = null
+    private var activeListeningTrackId: Long? = null
+    private var accumulatedListeningMs: Long = 0L
+    private var listeningStartedAtElapsedMs: Long? = null
 
     private val playerListener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
+            val currentTrackId = mediaLibrarySession?.player?.currentMediaItem?.mediaId?.toLongOrNull()
             if (isPlaying) {
+                if (activeListeningTrackId != null && activeListeningTrackId != currentTrackId) {
+                    finalizeListeningSession()
+                }
+                if (activeListeningTrackId == null) {
+                    activeListeningTrackId = currentTrackId
+                    accumulatedListeningMs = 0L
+                }
+                if (listeningStartedAtElapsedMs == null && activeListeningTrackId != null) {
+                    listeningStartedAtElapsedMs = SystemClock.elapsedRealtime()
+                }
                 startPersistenceTicker()
             } else {
+                pauseListeningAccumulator()
                 persistenceTickerJob?.cancel()
                 persistCurrentState()
             }
@@ -80,8 +96,44 @@ class SonoMediaLibraryService : MediaLibraryService() {
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            finalizeListeningSession()
+            val newTrackId = mediaItem?.mediaId?.toLongOrNull()
+            activeListeningTrackId = newTrackId
+            accumulatedListeningMs = 0L
+            listeningStartedAtElapsedMs = if (mediaLibrarySession?.player?.isPlaying == true && newTrackId != null) {
+                SystemClock.elapsedRealtime()
+            } else {
+                null
+            }
             persistCurrentState()
             notifyWidgetFromPlayer()
+        }
+
+        override fun onPlaybackStateChanged(playbackState: Int) {
+            if (playbackState == Player.STATE_ENDED) {
+                finalizeListeningSession()
+            }
+        }
+
+        override fun onPositionDiscontinuity(
+            oldPosition: Player.PositionInfo,
+            newPosition: Player.PositionInfo,
+            reason: Int,
+        ) {
+            if (reason == Player.DISCONTINUITY_REASON_AUTO_TRANSITION &&
+                oldPosition.mediaItemIndex == newPosition.mediaItemIndex
+            ) {
+                // Repeat-one looped the same track; record the completed play and start a new session.
+                val trackId = mediaLibrarySession?.player?.currentMediaItem?.mediaId?.toLongOrNull()
+                finalizeListeningSession()
+                activeListeningTrackId = trackId
+                accumulatedListeningMs = 0L
+                listeningStartedAtElapsedMs = if (mediaLibrarySession?.player?.isPlaying == true && trackId != null) {
+                    SystemClock.elapsedRealtime()
+                } else {
+                    null
+                }
+            }
         }
 
         override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
@@ -407,6 +459,7 @@ class SonoMediaLibraryService : MediaLibraryService() {
     }
 
     override fun onDestroy() {
+        finalizeListeningSession()
         persistenceTickerJob?.cancel()
         persistCurrentState()
         mediaLibrarySession?.run {
@@ -558,5 +611,51 @@ class SonoMediaLibraryService : MediaLibraryService() {
         if (fromIndex >= list.size) return emptyList()
         val toIndex = (fromIndex + pageSize).coerceAtMost(list.size)
         return list.subList(fromIndex, toIndex)
+    }
+
+    private fun pauseListeningAccumulator() {
+        val startedAt = listeningStartedAtElapsedMs ?: return
+        val delta = (SystemClock.elapsedRealtime() - startedAt).coerceAtLeast(0L)
+        accumulatedListeningMs += delta
+        listeningStartedAtElapsedMs = null
+    }
+
+    private fun finalizeListeningSession() {
+        pauseListeningAccumulator()
+        val trackId = activeListeningTrackId
+        val listenedMs = accumulatedListeningMs
+        activeListeningTrackId = null
+        accumulatedListeningMs = 0L
+        listeningStartedAtElapsedMs = null
+
+        if (trackId == null || listenedMs < MIN_RECORDABLE_LISTEN_MS) return
+
+        val playedAtMs = System.currentTimeMillis()
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            runCatching {
+                val track = libraryRepository.tracks.first().firstOrNull { it.id == trackId } ?: return@runCatching
+                val clampedMs = if (track.durationMs > 0L) {
+                    listenedMs.coerceAtMost(track.durationMs + 5_000L)
+                } else {
+                    listenedMs
+                }
+                val completionThreshold = if (track.durationMs > 0L) {
+                    minOf(COMPLETED_PLAY_THRESHOLD_MS, track.durationMs / 2L).coerceAtLeast(MIN_RECORDABLE_LISTEN_MS)
+                } else {
+                    COMPLETED_PLAY_THRESHOLD_MS
+                }
+                libraryRepository.recordListeningEvent(
+                    track = track,
+                    durationListenedMs = clampedMs,
+                    playedAtMs = playedAtMs,
+                    completed = clampedMs >= completionThreshold,
+                )
+            }
+        }
+    }
+
+    private companion object {
+        const val MIN_RECORDABLE_LISTEN_MS = 5_000L
+        const val COMPLETED_PLAY_THRESHOLD_MS = 30_000L
     }
 }
