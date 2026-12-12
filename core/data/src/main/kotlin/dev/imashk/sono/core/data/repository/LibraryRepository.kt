@@ -136,6 +136,12 @@ class LibraryRepository @Inject constructor(
                 playedAtMs = entity.playedAtMs,
                 durationListenedMs = entity.durationListenedMs,
                 completed = entity.completed,
+                genres = entity.genreNames
+                    .split('\n')
+                    .map { it.trim() }
+                    .filter { it.isNotEmpty() },
+                playlistId = entity.playlistId,
+                playlistName = entity.playlistName,
             )
         }
     }
@@ -145,10 +151,18 @@ class LibraryRepository @Inject constructor(
         durationListenedMs: Long,
         playedAtMs: Long = System.currentTimeMillis(),
         completed: Boolean = true,
+        playlistId: Long? = null,
+        playlistName: String? = null,
     ) {
         if (durationListenedMs <= 0L) return
         val primaryArtist = track.artists.firstOrNull()?.takeIf { it.isNotBlank() }
             ?: track.artistsDisplay.substringBefore(',').trim().ifBlank { "Unknown artist" }
+        val serializedGenres = track.genres
+            .map { it.trim().replace('\n', ' ') }
+            .filter { it.isNotEmpty() }
+            .distinct()
+            .joinToString("\n")
+        val cleanPlaylistName = playlistName?.trim()?.takeIf { it.isNotEmpty() }
         withContext(Dispatchers.IO) {
             libraryDao.insertListeningEvent(
                 ListeningEventEntity(
@@ -160,6 +174,9 @@ class LibraryRepository @Inject constructor(
                     playedAtMs = playedAtMs,
                     durationListenedMs = durationListenedMs,
                     completed = completed,
+                    genreNames = serializedGenres,
+                    playlistId = playlistId,
+                    playlistName = cleanPlaylistName,
                 ),
             )
         }

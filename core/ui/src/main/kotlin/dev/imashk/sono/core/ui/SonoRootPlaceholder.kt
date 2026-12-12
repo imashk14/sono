@@ -99,6 +99,7 @@ import dev.imashk.sono.core.ui.model.SonoUiState
 import dev.imashk.sono.core.ui.model.UiPlaylist
 import dev.imashk.sono.core.ui.screens.AlbumDetailScreen
 import dev.imashk.sono.core.ui.screens.ArtistDetailScreen
+import dev.imashk.sono.core.ui.screens.AutoPlaylistDetailScreen
 import dev.imashk.sono.core.ui.screens.HomeScreen
 import dev.imashk.sono.core.ui.screens.ListeningStatsScreen
 import dev.imashk.sono.core.ui.screens.NowPlayingScreen
@@ -134,6 +135,9 @@ sealed interface SonoRoute : NavKey {
     data class ArtistDetail(val artistName: String) : SonoRoute
 
     @Serializable
+    data class AutoPlaylistDetail(val slotKey: String) : SonoRoute
+
+    @Serializable
     data object ListeningStats : SonoRoute
 
     @Serializable
@@ -153,6 +157,7 @@ private fun SonoRoute.toTopLevelTab(): SonoTopLevelTab? = when (this) {
     is SonoRoute.PlaylistDetail,
     is SonoRoute.AlbumDetail,
     is SonoRoute.ArtistDetail,
+    is SonoRoute.AutoPlaylistDetail,
     SonoRoute.ListeningStats,
     SonoRoute.NowPlaying,
     -> null
@@ -408,6 +413,15 @@ fun SonoAppShell(
                     onMovePlaylistEntry = viewModel::movePlaylistEntry,
                     onRenamePlaylist = viewModel::renamePlaylist,
                     onDeletePlaylist = viewModel::deletePlaylist,
+                    onPlayAutoPlaylist = { slotKey, shuffle, startTrackId ->
+                        ensureNotificationPermissionIfNeeded()
+                        viewModel.playAutoPlaylist(
+                            slotKey = slotKey,
+                            shuffle = shuffle,
+                            startTrackId = startTrackId,
+                        )
+                    },
+                    onSaveAutoPlaylistAsM3u = viewModel::saveAutoPlaylistAsM3u,
                     onThemeModeChange = viewModel::setThemeMode,
                     onDynamicColorChange = viewModel::setDynamicColor,
                     onAmoledBlackChange = viewModel::setAmoledBlack,
@@ -465,6 +479,8 @@ fun SonoAppContent(
     onMovePlaylistEntry: (Long, Int, Int) -> Unit = { _, _, _ -> },
     onRenamePlaylist: (Long, String) -> Unit = { _, _ -> },
     onDeletePlaylist: (Long) -> Unit = {},
+    onPlayAutoPlaylist: (String, Boolean, Long?) -> Unit = { _, _, trackId -> trackId?.let(onTrackClick) },
+    onSaveAutoPlaylistAsM3u: (String) -> Unit = {},
     onThemeModeChange: (AppThemeMode) -> Unit = {},
     onDynamicColorChange: (Boolean) -> Unit = {},
     onAmoledBlackChange: (Boolean) -> Unit = {},
@@ -632,6 +648,12 @@ fun SonoAppContent(
                                 },
                                 onOpenPlaylists = { selectTab(SonoTopLevelTab.Playlists) },
                                 onOpenListeningStats = { navState.navigate(SonoRoute.ListeningStats) },
+                                onOpenAutoPlaylist = { slotKey ->
+                                    navState.navigate(SonoRoute.AutoPlaylistDetail(slotKey))
+                                },
+                                onPlayAutoPlaylist = { slotKey ->
+                                    onPlayAutoPlaylist(slotKey, false, null)
+                                },
                                 onTrackClick = onTrackClick,
                                 onAlbumClick = { albumKey ->
                                     navState.navigate(SonoRoute.AlbumDetail(albumKey))
@@ -655,6 +677,15 @@ fun SonoAppContent(
                                 },
                                 onArtistClick = { artistName ->
                                     navState.navigate(SonoRoute.ArtistDetail(artistName))
+                                },
+                                onPlaylistClick = { playlistId ->
+                                    navState.navigate(SonoRoute.PlaylistDetail(playlistId))
+                                },
+                                onAutoPlaylistClick = { slotKey ->
+                                    navState.navigate(SonoRoute.AutoPlaylistDetail(slotKey))
+                                },
+                                onPlayAutoPlaylist = { slotKey ->
+                                    onPlayAutoPlaylist(slotKey, false, null)
                                 },
                             )
                         }
@@ -768,7 +799,46 @@ fun SonoAppContent(
                                 onRefreshPlaylists = onRefreshPlaylists,
                                 onDismissConflict = onDismissConflict,
                                 onKeepConflict = onKeepConflict,
+                                onAutoPlaylistClick = { slotKey ->
+                                    navState.navigate(SonoRoute.AutoPlaylistDetail(slotKey))
+                                },
+                                onPlayAutoPlaylist = { slotKey ->
+                                    onPlayAutoPlaylist(slotKey, false, null)
+                                },
                             )
+                        }
+
+                        entry<SonoRoute.AutoPlaylistDetail>(
+                            metadata = detailRouteTransitions(),
+                        ) { route ->
+                            val liveMix = uiState.autoTimePlaylists.find { it.slotKey == route.slotKey }
+                            var lastMix by remember(route.slotKey) { mutableStateOf(liveMix) }
+                            if (liveMix != null) {
+                                lastMix = liveMix
+                            }
+                            lastMix?.let { mix ->
+                                AutoPlaylistDetailScreen(
+                                    mix = mix,
+                                    currentTrackId = uiState.playback.currentTrack?.id,
+                                    isPlaying = uiState.playback.isPlaying,
+                                    onBackClick = { navState.navigateBack() },
+                                    onPlayAllClick = {
+                                        onPlayAutoPlaylist(mix.slotKey, false, null)
+                                        navState.navigate(SonoRoute.NowPlaying)
+                                    },
+                                    onShuffleClick = {
+                                        onPlayAutoPlaylist(mix.slotKey, true, null)
+                                        navState.navigate(SonoRoute.NowPlaying)
+                                    },
+                                    onSaveAsM3uClick = {
+                                        onSaveAutoPlaylistAsM3u(mix.slotKey)
+                                    },
+                                    onTrackClick = { trackId ->
+                                        onPlayAutoPlaylist(mix.slotKey, false, trackId)
+                                    },
+                                    onTrackLongClick = { trackId -> pendingTrackActionId = trackId },
+                                )
+                            }
                         }
 
                         entry<SonoRoute.PlaylistDetail>(

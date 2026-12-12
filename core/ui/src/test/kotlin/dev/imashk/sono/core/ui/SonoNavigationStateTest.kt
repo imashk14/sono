@@ -69,4 +69,22 @@ class SonoNavigationStateTest {
         assertEquals(SonoTopLevelTab.Songs, navState.currentTab)
         assertEquals(artistRoute, navState.currentRoute)
     }
+
+    @Test
+    fun navigate_listeningStatsAndAutoPlaylistDetail_popsBackCleanly() {
+        val navState = SonoNavigationState(SonoRoute.Home)
+        val mixRoute = SonoRoute.AutoPlaylistDetail("FRIDAY_EVENING")
+
+        navState.navigate(SonoRoute.ListeningStats)
+        assertEquals(SonoRoute.ListeningStats, navState.currentRoute)
+
+        navState.navigate(mixRoute)
+        assertEquals(mixRoute, navState.currentRoute)
+
+        navState.navigateBack()
+        assertEquals(SonoRoute.ListeningStats, navState.currentRoute)
+
+        navState.navigateBack()
+        assertEquals(SonoRoute.Home, navState.currentRoute)
+    }
 }

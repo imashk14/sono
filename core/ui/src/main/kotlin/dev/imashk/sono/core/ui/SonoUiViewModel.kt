@@ -18,6 +18,7 @@ import dev.imashk.sono.core.model.Playlist
 import dev.imashk.sono.core.model.Track
 import dev.imashk.sono.core.ui.coil.TrackCoverRequest
 import dev.imashk.sono.core.ui.model.AudioQualityUi
+import dev.imashk.sono.core.ui.model.AutoTimePlaylist
 import dev.imashk.sono.core.ui.model.LibraryGrouping
 import dev.imashk.sono.core.ui.model.ListeningStatsCalculator
 import dev.imashk.sono.core.ui.model.LyricsUiState
@@ -58,6 +59,7 @@ class SonoUiViewModel @Inject constructor(
     private val localUiState = MutableStateFlow(LocalUiState())
     private var latestSortedDomainTracks: List<Track> = emptyList()
     private var latestDomainPlaylists: List<Playlist> = emptyList()
+    private var latestAutoTimePlaylists: List<AutoTimePlaylist> = emptyList()
     private var latestRecentIds: List<Long> = emptyList()
     private var lastRecordedTrackId: Long? = null
     private var lyricsLoadJob: Job? = null
@@ -120,6 +122,11 @@ class SonoUiViewModel @Inject constructor(
             albumsByKey = uiAlbumsByKey,
             artistsByName = uiArtistsByName,
         )
+        val autoTimePlaylists = ListeningStatsCalculator.computeAutoTimePlaylists(
+            events = listeningEvents,
+            tracksById = uiTracksById,
+        )
+        latestAutoTimePlaylists = autoTimePlaylists
 
         val uiPlaylists = domainPlaylists.map { playlist ->
             val uiEntries = playlist.entries.map { entry ->
@@ -188,6 +195,7 @@ class SonoUiViewModel @Inject constructor(
             scanState = mergedScanState,
             listeningEvents = listeningEvents,
             homeListeningSummary = homeListeningSummary,
+            autoTimePlaylists = autoTimePlaylists,
             statusMessage = localState.statusMessage,
         )
     }.stateIn(
@@ -464,7 +472,46 @@ class SonoUiViewModel @Inject constructor(
         if (playlistTracks.isEmpty()) return
         val target = startTrackId?.let { id -> playlistTracks.find { it.id == id } }
             ?: playlistTracks.first()
-        playTrackWithQueue(target = target, queue = playlistTracks)
+        playTrackWithQueue(
+            target = target,
+            queue = playlistTracks,
+            playlistId = playlist.id,
+            playlistName = playlist.name,
+        )
+    }
+
+    fun playAutoPlaylist(
+        slotKey: String,
+        shuffle: Boolean = false,
+        startTrackId: Long? = null,
+    ) {
+        val mix = latestAutoTimePlaylists.find { it.slotKey == slotKey } ?: return
+        val byId = latestSortedDomainTracks.associateBy { it.id }
+        val mixTracks = mix.trackIds.mapNotNull { byId[it] }
+        if (mixTracks.isEmpty()) return
+        if (shuffle) {
+            playerConnection.shuffleAndPlay(mixTracks)
+        } else {
+            val target = startTrackId?.let { id -> mixTracks.find { it.id == id } }
+                ?: mixTracks.first()
+            playTrackWithQueue(target = target, queue = mixTracks)
+        }
+    }
+
+    fun saveAutoPlaylistAsM3u(slotKey: String) {
+        val mix = latestAutoTimePlaylists.find { it.slotKey == slotKey } ?: return
+        val byId = latestSortedDomainTracks.associateBy { it.id }
+        val mixTracks = mix.trackIds.mapNotNull { byId[it] }
+        if (mixTracks.isEmpty()) return
+        viewModelScope.launch {
+            libraryRepository.createPlaylist(name = mix.title, initialTracks = mixTracks)
+                .onSuccess {
+                    showStatus("Saved \"${mix.title}\" as .m3u")
+                }
+                .onFailure { error ->
+                    showStatus(error.message ?: "Failed to save playlist")
+                }
+        }
     }
 
     fun createPlaylist(name: String, initialTrackId: Long? = null) {
@@ -648,13 +695,20 @@ class SonoUiViewModel @Inject constructor(
     private fun playTrackWithQueue(
         target: Track,
         queue: List<Track>,
+        playlistId: Long? = null,
+        playlistName: String? = null,
     ) {
         val previousId = playerConnection.playerState.value.currentTrackId
         if (previousId != null && previousId != target.id) {
             recordRecentTrack(previousId, excludingId = target.id)
         }
         lastRecordedTrackId = target.id
-        playerConnection.playTrack(track = target, queue = queue)
+        playerConnection.playTrack(
+            track = target,
+            queue = queue,
+            playlistId = playlistId,
+            playlistName = playlistName,
+        )
     }
 
     private fun showStatus(message: String) {
@@ -754,6 +808,7 @@ class SonoUiViewModel @Inject constructor(
         sampleRateHz = sampleRateHz,
         isLossless = isLossless,
         formatLabel = fileExtension.takeIf { it.isNotEmpty() }?.uppercase(),
+        genres = genres,
     )
 
     companion object {

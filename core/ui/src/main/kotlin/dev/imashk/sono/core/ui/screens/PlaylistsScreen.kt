@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -41,6 +42,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Done
 import androidx.compose.material.icons.rounded.Edit
@@ -101,6 +103,7 @@ import dev.imashk.sono.core.ui.components.SonoTopLevelTab
 import dev.imashk.sono.core.ui.components.TrackArtwork
 import dev.imashk.sono.core.ui.components.TrackListRow
 import dev.imashk.sono.core.ui.components.segmentedListItemShape
+import dev.imashk.sono.core.ui.model.AutoTimePlaylist
 import dev.imashk.sono.core.ui.model.OrbitalArtworkPalette
 import dev.imashk.sono.core.ui.model.SonoArtworkPalettes
 import dev.imashk.sono.core.ui.model.SonoSampleData
@@ -125,6 +128,8 @@ fun PlaylistsScreen(
     onRefreshPlaylists: () -> Unit = {},
     onDismissConflict: (String) -> Unit = {},
     onKeepConflict: (String) -> Unit = {},
+    onAutoPlaylistClick: (String) -> Unit = {},
+    onPlayAutoPlaylist: (String) -> Unit = {},
 ) {
     val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val bottomClearance = LocalSonoBottomPadding.current
@@ -140,6 +145,18 @@ fun PlaylistsScreen(
 
     var showCreateDialog by remember { mutableStateOf(false) }
     var showConflictSheet by remember { mutableStateOf(false) }
+
+    val filteredAutoPlaylists = remember(uiState.autoTimePlaylists, uiState.searchQuery) {
+        val query = uiState.searchQuery.trim()
+        if (query.isEmpty()) {
+            uiState.autoTimePlaylists
+        } else {
+            uiState.autoTimePlaylists.filter { mix ->
+                mix.title.contains(query, ignoreCase = true) ||
+                    mix.dayPart.label.contains(query, ignoreCase = true)
+            }
+        }
+    }
 
     val filteredPlaylists = remember(uiState.playlists, uiState.searchQuery) {
         val query = uiState.searchQuery.trim()
@@ -290,38 +307,107 @@ fun PlaylistsScreen(
                 }
             }
 
-            if (filteredPlaylists.isEmpty()) {
+            if (filteredAutoPlaylists.isNotEmpty()) {
                 item(
-                    key = "empty_playlists",
+                    key = "auto_playlists_section",
                     span = { GridItemSpan(maxLineSpan) },
                 ) {
-                    if (uiState.searchQuery.isNotBlank()) {
-                        Surface(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = MaterialTheme.shapes.extraLarge,
-                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = SonoSpacing.xs),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(SonoSpacing.xl),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                            ) {
-                                Text(
-                                    text = "No matching playlists",
-                                    style = MaterialTheme.typography.titleMediumEmphasized,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                )
-                                Spacer(modifier = Modifier.height(SonoSpacing.xs))
-                                Text(
-                                    text = "Try a different search term or create a new playlist.",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    textAlign = TextAlign.Center,
+                            Icon(
+                                imageVector = Icons.Rounded.AutoAwesome,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp),
+                            )
+                            Text(
+                                text = "Made for your routine",
+                                style = MaterialTheme.typography.titleLargeEmphasized,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.semantics { heading() },
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(SonoSpacing.sm))
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(SonoSpacing.md),
+                        ) {
+                            items(
+                                items = filteredAutoPlaylists,
+                                key = { it.slotKey },
+                            ) { mix ->
+                                AutoTimePlaylistCard(
+                                    mix = mix,
+                                    onClick = { onAutoPlaylistClick(mix.slotKey) },
+                                    onPlayClick = { onPlayAutoPlaylist(mix.slotKey) },
                                 )
                             }
                         }
-                    } else {
+                    }
+                }
+
+                if (filteredPlaylists.isNotEmpty() || uiState.searchQuery.isBlank()) {
+                    item(
+                        key = "user_playlists_heading",
+                        span = { GridItemSpan(maxLineSpan) },
+                    ) {
+                        Text(
+                            text = "Your playlists",
+                            style = MaterialTheme.typography.titleLargeEmphasized,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier
+                                .padding(top = SonoSpacing.xs)
+                                .semantics { heading() },
+                        )
+                    }
+                }
+            }
+
+            if (filteredPlaylists.isEmpty()) {
+                if (uiState.searchQuery.isNotBlank()) {
+                    if (filteredAutoPlaylists.isEmpty()) {
+                        item(
+                            key = "empty_playlists",
+                            span = { GridItemSpan(maxLineSpan) },
+                        ) {
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = MaterialTheme.shapes.extraLarge,
+                                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(SonoSpacing.xl),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                ) {
+                                    Text(
+                                        text = "No matching playlists",
+                                        style = MaterialTheme.typography.titleMediumEmphasized,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                    Spacer(modifier = Modifier.height(SonoSpacing.xs))
+                                    Text(
+                                        text = "Try a different search term or create a new playlist.",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        textAlign = TextAlign.Center,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    item(
+                        key = "empty_playlists",
+                        span = { GridItemSpan(maxLineSpan) },
+                    ) {
                         val emblemShape = MaterialShapes.Cookie9Sided.toShape()
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
@@ -574,6 +660,136 @@ private fun formatPlaylistTotalDuration(totalMs: Long): String {
         if (minutes > 0) "${hours}h ${minutes}m" else "${hours}h"
     } else {
         "$totalMinutes min"
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun AutoTimePlaylistCard(
+    mix: AutoTimePlaylist,
+    onClick: () -> Unit,
+    onPlayClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val cardScale by animateFloatAsState(
+        targetValue = if (isPressed) 0.97f else 1f,
+        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+        label = "autoPlaylistCardScale",
+    )
+    val songCountLabel = if (mix.tracks.size == 1) "1 song" else "${mix.tracks.size} songs"
+
+    Surface(
+        onClick = onClick,
+        interactionSource = interactionSource,
+        shape = MaterialTheme.shapes.extraLarge,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = modifier
+            .width(172.dp)
+            .graphicsLayer {
+                scaleX = cardScale
+                scaleY = cardScale
+            },
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(140.dp),
+            ) {
+                AutoTimePlaylistArtwork(
+                    tracks = mix.tracks,
+                    contentDescription = "${mix.title} cover",
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            brush = Brush.verticalGradient(
+                                0.45f to Color.Transparent,
+                                1.0f to Color.Black.copy(alpha = 0.36f),
+                            ),
+                        ),
+                )
+                Surface(
+                    shape = CircleShape,
+                    color = if (mix.isCurrentSlot) {
+                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.94f)
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.90f)
+                    },
+                    contentColor = if (mix.isCurrentSlot) {
+                        MaterialTheme.colorScheme.onPrimaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.onSurface
+                    },
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(10.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Icon(
+                            imageVector = mix.dayPart.icon(),
+                            contentDescription = null,
+                            modifier = Modifier.size(12.dp),
+                        )
+                        Text(
+                            text = if (mix.isCurrentSlot) "Right now" else mix.dayPart.shortLabel,
+                            style = MaterialTheme.typography.labelSmallEmphasized,
+                        )
+                    }
+                }
+                if (mix.tracks.isNotEmpty()) {
+                    FilledIconButton(
+                        onClick = onPlayClick,
+                        shapes = IconButtonDefaults.shapes(
+                            shape = CircleShape,
+                            pressedShape = RoundedCornerShape(12.dp),
+                        ),
+                        colors = IconButtonDefaults.filledIconButtonColors(
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary,
+                        ),
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(10.dp)
+                            .size(38.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.PlayArrow,
+                            contentDescription = "Play ${mix.title}",
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
+            }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+            ) {
+                Text(
+                    text = mix.title,
+                    style = MaterialTheme.typography.titleMediumEmphasized,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = "$songCountLabel · ${mix.dayPart.hourRangeLabel}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
     }
 }
 

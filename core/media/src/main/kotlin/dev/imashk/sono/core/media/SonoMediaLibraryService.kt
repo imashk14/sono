@@ -69,18 +69,23 @@ class SonoMediaLibraryService : MediaLibraryService() {
     private var persistenceTickerJob: Job? = null
     private var bitPerfectAudioOutputProvider: BitPerfectUsbAudioOutputProvider? = null
     private var activeListeningTrackId: Long? = null
+    private var activeListeningPlaylistId: Long? = null
+    private var activeListeningPlaylistName: String? = null
     private var accumulatedListeningMs: Long = 0L
     private var listeningStartedAtElapsedMs: Long? = null
 
     private val playerListener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
-            val currentTrackId = mediaLibrarySession?.player?.currentMediaItem?.mediaId?.toLongOrNull()
+            val currentItem = mediaLibrarySession?.player?.currentMediaItem
+            val currentTrackId = currentItem?.mediaId?.toLongOrNull()
             if (isPlaying) {
                 if (activeListeningTrackId != null && activeListeningTrackId != currentTrackId) {
                     finalizeListeningSession()
                 }
                 if (activeListeningTrackId == null) {
                     activeListeningTrackId = currentTrackId
+                    activeListeningPlaylistId = MediaItemMapper.playlistIdFrom(currentItem)
+                    activeListeningPlaylistName = MediaItemMapper.playlistNameFrom(currentItem)
                     accumulatedListeningMs = 0L
                 }
                 if (listeningStartedAtElapsedMs == null && activeListeningTrackId != null) {
@@ -99,6 +104,8 @@ class SonoMediaLibraryService : MediaLibraryService() {
             finalizeListeningSession()
             val newTrackId = mediaItem?.mediaId?.toLongOrNull()
             activeListeningTrackId = newTrackId
+            activeListeningPlaylistId = MediaItemMapper.playlistIdFrom(mediaItem)
+            activeListeningPlaylistName = MediaItemMapper.playlistNameFrom(mediaItem)
             accumulatedListeningMs = 0L
             listeningStartedAtElapsedMs = if (mediaLibrarySession?.player?.isPlaying == true && newTrackId != null) {
                 SystemClock.elapsedRealtime()
@@ -124,9 +131,12 @@ class SonoMediaLibraryService : MediaLibraryService() {
                 oldPosition.mediaItemIndex == newPosition.mediaItemIndex
             ) {
                 // Repeat-one looped the same track; record the completed play and start a new session.
-                val trackId = mediaLibrarySession?.player?.currentMediaItem?.mediaId?.toLongOrNull()
+                val currentItem = mediaLibrarySession?.player?.currentMediaItem
+                val trackId = currentItem?.mediaId?.toLongOrNull()
                 finalizeListeningSession()
                 activeListeningTrackId = trackId
+                activeListeningPlaylistId = MediaItemMapper.playlistIdFrom(currentItem)
+                activeListeningPlaylistName = MediaItemMapper.playlistNameFrom(currentItem)
                 accumulatedListeningMs = 0L
                 listeningStartedAtElapsedMs = if (mediaLibrarySession?.player?.isPlaying == true && trackId != null) {
                     SystemClock.elapsedRealtime()
@@ -319,7 +329,12 @@ class SonoMediaLibraryService : MediaLibraryService() {
                     playlist?.entries
                         ?.mapNotNull { it.track }
                         ?.map { track ->
-                            MediaItemMapper.toMediaItem(track, folderArts[track.folderPath])
+                            MediaItemMapper.toMediaItem(
+                                track = track,
+                                folderArtUri = folderArts[track.folderPath],
+                                playlistId = playlist.id,
+                                playlistName = playlist.name,
+                            )
                         }
                         ?: emptyList()
                 }
@@ -381,7 +396,12 @@ class SonoMediaLibraryService : MediaLibraryService() {
             val resolved = mediaItems.map { item ->
                 val track = tracksById[item.mediaId]
                 if (track != null) {
-                    MediaItemMapper.toMediaItem(track, folderArts[track.folderPath])
+                    MediaItemMapper.toMediaItem(
+                        track = track,
+                        folderArtUri = folderArts[track.folderPath],
+                        playlistId = MediaItemMapper.playlistIdFrom(item),
+                        playlistName = MediaItemMapper.playlistNameFrom(item),
+                    )
                 } else {
                     item
                 }
@@ -623,8 +643,12 @@ class SonoMediaLibraryService : MediaLibraryService() {
     private fun finalizeListeningSession() {
         pauseListeningAccumulator()
         val trackId = activeListeningTrackId
+        val playlistId = activeListeningPlaylistId
+        val playlistName = activeListeningPlaylistName
         val listenedMs = accumulatedListeningMs
         activeListeningTrackId = null
+        activeListeningPlaylistId = null
+        activeListeningPlaylistName = null
         accumulatedListeningMs = 0L
         listeningStartedAtElapsedMs = null
 
@@ -649,6 +673,8 @@ class SonoMediaLibraryService : MediaLibraryService() {
                     durationListenedMs = clampedMs,
                     playedAtMs = playedAtMs,
                     completed = clampedMs >= completionThreshold,
+                    playlistId = playlistId,
+                    playlistName = playlistName,
                 )
             }
         }

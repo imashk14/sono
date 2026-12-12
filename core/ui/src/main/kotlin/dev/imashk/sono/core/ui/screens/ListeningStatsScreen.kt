@@ -23,16 +23,24 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.LocalFireDepartment
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
@@ -64,18 +72,25 @@ import androidx.compose.ui.unit.dp
 import androidx.window.core.layout.WindowSizeClass
 import dev.imashk.sono.core.ui.components.TrackArtwork
 import dev.imashk.sono.core.ui.components.segmentedListItemShape
+import dev.imashk.sono.core.ui.model.AutoTimePlaylist
 import dev.imashk.sono.core.ui.model.DailyListeningBucket
+import dev.imashk.sono.core.ui.model.DayPartStat
+import dev.imashk.sono.core.ui.model.HourlyListeningBucket
 import dev.imashk.sono.core.ui.model.ListeningStatsCalculator
 import dev.imashk.sono.core.ui.model.ListeningStatsSnapshot
 import dev.imashk.sono.core.ui.model.RankedAlbumStat
 import dev.imashk.sono.core.ui.model.RankedArtistStat
+import dev.imashk.sono.core.ui.model.RankedGenreStat
+import dev.imashk.sono.core.ui.model.RankedPlaylistStat
 import dev.imashk.sono.core.ui.model.RankedTrackStat
 import dev.imashk.sono.core.ui.model.SonoArtworkPalettes
 import dev.imashk.sono.core.ui.model.SonoUiState
 import dev.imashk.sono.core.ui.model.StatsTimeRange
+import dev.imashk.sono.core.ui.model.TimeOfDayPatterns
 import dev.imashk.sono.core.ui.model.formatListeningDuration
 import dev.imashk.sono.core.ui.theme.LocalSonoBottomPadding
 import dev.imashk.sono.core.ui.theme.SonoSpacing
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -86,6 +101,9 @@ fun ListeningStatsScreen(
     onAlbumClick: (String) -> Unit,
     onArtistClick: (String) -> Unit,
     modifier: Modifier = Modifier,
+    onPlaylistClick: (Long) -> Unit = {},
+    onAutoPlaylistClick: (String) -> Unit = {},
+    onPlayAutoPlaylist: (String) -> Unit = {},
 ) {
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -100,14 +118,23 @@ fun ListeningStatsScreen(
     val tracksById = remember(uiState.tracks) { uiState.tracks.associateBy { it.id } }
     val albumsByKey = remember(uiState.albums) { uiState.albums.associateBy { it.albumKey } }
     val artistsByName = remember(uiState.artists) { uiState.artists.associateBy { it.name } }
+    val playlistsById = remember(uiState.playlists) { uiState.playlists.associateBy { it.id } }
 
-    val snapshot = remember(uiState.listeningEvents, selectedRange, tracksById, albumsByKey, artistsByName) {
+    val snapshot = remember(
+        uiState.listeningEvents,
+        selectedRange,
+        tracksById,
+        albumsByKey,
+        artistsByName,
+        playlistsById,
+    ) {
         ListeningStatsCalculator.computeSnapshot(
             events = uiState.listeningEvents,
             range = selectedRange,
             tracksById = tracksById,
             albumsByKey = albumsByKey,
             artistsByName = artistsByName,
+            playlistsById = playlistsById,
         )
     }
 
@@ -182,6 +209,123 @@ fun ListeningStatsScreen(
                         onArtistClick = onArtistClick,
                     )
                     Spacer(modifier = Modifier.height(SonoSpacing.xl))
+                }
+
+                if (snapshot.timeOfDay.hasData) {
+                    item(key = "time_of_day_patterns") {
+                        TimeOfDayPatternsCard(timeOfDay = snapshot.timeOfDay)
+                        Spacer(modifier = Modifier.height(SonoSpacing.xl))
+                    }
+                }
+
+                if (uiState.autoTimePlaylists.isNotEmpty()) {
+                    item(key = "time_of_day_mixes_header") {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.AutoAwesome,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp),
+                            )
+                            Text(
+                                text = "Time-of-day mixes",
+                                style = MaterialTheme.typography.titleLargeEmphasized,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.semantics { heading() },
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(SonoSpacing.md))
+                    }
+
+                    item(key = "time_of_day_mixes_row") {
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(SonoSpacing.md),
+                        ) {
+                            items(
+                                items = uiState.autoTimePlaylists,
+                                key = { it.slotKey },
+                            ) { mix ->
+                                StatsAutoMixCard(
+                                    mix = mix,
+                                    onClick = { onAutoPlaylistClick(mix.slotKey) },
+                                    onPlayClick = { onPlayAutoPlaylist(mix.slotKey) },
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(SonoSpacing.xl))
+                    }
+                }
+
+                if (snapshot.topGenres.isNotEmpty()) {
+                    item(key = "top_genres_header") {
+                        Text(
+                            text = "Top genres",
+                            style = MaterialTheme.typography.titleLargeEmphasized,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.semantics { heading() },
+                        )
+                        Spacer(modifier = Modifier.height(SonoSpacing.md))
+                    }
+
+                    val maxGenreDuration = snapshot.topGenres.maxOf { it.totalDurationMs }.coerceAtLeast(1L)
+                    itemsIndexed(
+                        items = snapshot.topGenres,
+                        key = { _, item -> "genre_${item.name}" },
+                    ) { index, genreStat ->
+                        RankedGenreRow(
+                            rank = index + 1,
+                            stat = genreStat,
+                            fraction = (genreStat.totalDurationMs.toFloat() / maxGenreDuration.toFloat())
+                                .coerceIn(0.08f, 1f),
+                            shape = segmentedListItemShape(index, snapshot.topGenres.size),
+                        )
+                        if (index < snapshot.topGenres.lastIndex) {
+                            Spacer(modifier = Modifier.height(2.dp))
+                        }
+                    }
+
+                    item(key = "top_genres_spacer") {
+                        Spacer(modifier = Modifier.height(SonoSpacing.xl))
+                    }
+                }
+
+                if (snapshot.topPlaylists.isNotEmpty()) {
+                    item(key = "top_playlists_header") {
+                        Text(
+                            text = "Top playlists",
+                            style = MaterialTheme.typography.titleLargeEmphasized,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.semantics { heading() },
+                        )
+                        Spacer(modifier = Modifier.height(SonoSpacing.md))
+                    }
+
+                    val maxPlaylistDuration = snapshot.topPlaylists.maxOf { it.totalDurationMs }.coerceAtLeast(1L)
+                    itemsIndexed(
+                        items = snapshot.topPlaylists,
+                        key = { _, item -> "playlist_${item.playlistId ?: item.name}" },
+                    ) { index, playlistStat ->
+                        RankedPlaylistRow(
+                            rank = index + 1,
+                            stat = playlistStat,
+                            fraction = (playlistStat.totalDurationMs.toFloat() / maxPlaylistDuration.toFloat())
+                                .coerceIn(0.08f, 1f),
+                            shape = segmentedListItemShape(index, snapshot.topPlaylists.size),
+                            onClick = {
+                                playlistStat.playlist?.id?.let(onPlaylistClick)
+                            },
+                        )
+                        if (index < snapshot.topPlaylists.lastIndex) {
+                            Spacer(modifier = Modifier.height(2.dp))
+                        }
+                    }
+
+                    item(key = "top_playlists_spacer") {
+                        Spacer(modifier = Modifier.height(SonoSpacing.xl))
+                    }
                 }
 
                 if (snapshot.topArtists.isNotEmpty()) {
@@ -811,6 +955,514 @@ private fun RankedTrackRow(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun TimeOfDayPatternsCard(
+    timeOfDay: TimeOfDayPatterns,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        shape = RoundedCornerShape(28.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(SonoSpacing.lg),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Schedule,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp),
+                    )
+                    Text(
+                        text = "When you listen",
+                        style = MaterialTheme.typography.titleLargeEmphasized,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.semantics { heading() },
+                    )
+                }
+
+                timeOfDay.peakDayPart?.let { peak ->
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            Icon(
+                                imageVector = peak.icon(),
+                                contentDescription = null,
+                                modifier = Modifier.size(14.dp),
+                            )
+                            Text(
+                                text = peak.shortLabel,
+                                style = MaterialTheme.typography.labelMediumEmphasized,
+                            )
+                        }
+                    }
+                }
+            }
+
+            timeOfDay.peakSlotLabel?.let { slotLabel ->
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "Most active on $slotLabel",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
+            if (timeOfDay.hourlyBuckets.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(SonoSpacing.lg))
+                HourlyRhythmChart(buckets = timeOfDay.hourlyBuckets)
+            }
+
+            if (timeOfDay.dayParts.size >= 4) {
+                Spacer(modifier = Modifier.height(SonoSpacing.lg))
+                Column(verticalArrangement = Arrangement.spacedBy(SonoSpacing.sm)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(SonoSpacing.sm),
+                    ) {
+                        DayPartTile(
+                            stat = timeOfDay.dayParts[0],
+                            isPeak = timeOfDay.dayParts[0].dayPart == timeOfDay.peakDayPart,
+                            modifier = Modifier.weight(1f),
+                        )
+                        DayPartTile(
+                            stat = timeOfDay.dayParts[1],
+                            isPeak = timeOfDay.dayParts[1].dayPart == timeOfDay.peakDayPart,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(SonoSpacing.sm),
+                    ) {
+                        DayPartTile(
+                            stat = timeOfDay.dayParts[2],
+                            isPeak = timeOfDay.dayParts[2].dayPart == timeOfDay.peakDayPart,
+                            modifier = Modifier.weight(1f),
+                        )
+                        DayPartTile(
+                            stat = timeOfDay.dayParts[3],
+                            isPeak = timeOfDay.dayParts[3].dayPart == timeOfDay.peakDayPart,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun HourlyRhythmChart(
+    buckets: List<HourlyListeningBucket>,
+    modifier: Modifier = Modifier,
+) {
+    val maxDuration = buckets.maxOfOrNull { it.totalDurationMs }?.coerceAtLeast(1L) ?: 1L
+    Column(modifier = modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(54.dp),
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+            verticalAlignment = Alignment.Bottom,
+        ) {
+            buckets.forEach { bucket ->
+                val targetFraction = if (bucket.totalDurationMs > 0L) {
+                    (bucket.totalDurationMs.toFloat() / maxDuration.toFloat()).coerceIn(0.14f, 1f)
+                } else {
+                    0.08f
+                }
+                val animatedFraction by animateFloatAsState(
+                    targetValue = targetFraction,
+                    animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+                    label = "hourlyBar_${bucket.hour}",
+                )
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
+                    contentAlignment = Alignment.BottomCenter,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .fillMaxHeight(animatedFraction)
+                            .clip(CircleShape)
+                            .background(
+                                if (bucket.totalDurationMs > 0L) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceContainerHighest
+                                },
+                            ),
+                    )
+                }
+            }
+        }
+        Spacer(modifier = Modifier.height(6.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            listOf("12a", "6a", "12p", "6p").forEach { tick ->
+                Text(
+                    text = tick,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun DayPartTile(
+    stat: DayPartStat,
+    isPeak: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val containerColor = if (isPeak) {
+        MaterialTheme.colorScheme.secondaryContainer
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerHigh
+    }
+    val contentColor = if (isPeak) {
+        MaterialTheme.colorScheme.onSecondaryContainer
+    } else {
+        MaterialTheme.colorScheme.onSurface
+    }
+    val secondaryColor = if (isPeak) {
+        MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.78f)
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
+
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = containerColor,
+        contentColor = contentColor,
+        modifier = modifier,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    imageVector = stat.dayPart.icon(),
+                    contentDescription = null,
+                    tint = if (isPeak) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp),
+                )
+                Text(
+                    text = "${(stat.share * 100f).roundToInt()}%",
+                    style = MaterialTheme.typography.labelMediumEmphasized,
+                    color = secondaryColor,
+                )
+            }
+            Text(
+                text = stat.dayPart.label,
+                style = MaterialTheme.typography.titleSmallEmphasized,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = formatListeningDuration(stat.totalDurationMs),
+                style = MaterialTheme.typography.bodySmall,
+                color = secondaryColor,
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun StatsAutoMixCard(
+    mix: AutoTimePlaylist,
+    onClick: () -> Unit,
+    onPlayClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val shape = RoundedCornerShape(24.dp)
+    Surface(
+        shape = shape,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = modifier
+            .width(164.dp)
+            .clip(shape)
+            .clickable(onClick = onClick),
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(132.dp),
+            ) {
+                AutoTimePlaylistArtwork(
+                    tracks = mix.tracks,
+                    contentDescription = "${mix.title} artwork",
+                )
+                if (mix.isCurrentSlot) {
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.94f),
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(8.dp),
+                    ) {
+                        Text(
+                            text = "Right now",
+                            style = MaterialTheme.typography.labelSmallEmphasized,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        )
+                    }
+                }
+                FilledIconButton(
+                    onClick = onPlayClick,
+                    shapes = IconButtonDefaults.shapes(
+                        shape = CircleShape,
+                        pressedShape = RoundedCornerShape(12.dp),
+                    ),
+                    colors = IconButtonDefaults.filledIconButtonColors(
+                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    ),
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(8.dp)
+                        .size(36.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.PlayArrow,
+                        contentDescription = "Play ${mix.title}",
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+            ) {
+                Text(
+                    text = mix.title,
+                    style = MaterialTheme.typography.titleSmallEmphasized,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = if (mix.tracks.size == 1) "1 song" else "${mix.tracks.size} songs",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun RankedGenreRow(
+    rank: Int,
+    stat: RankedGenreStat,
+    fraction: Float,
+    shape: androidx.compose.ui.graphics.Shape,
+) {
+    val emblemShape = MaterialShapes.Cookie9Sided.toShape()
+    Surface(
+        shape = shape,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = SonoSpacing.md, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(SonoSpacing.md),
+        ) {
+            Text(
+                text = "$rank",
+                style = MaterialTheme.typography.titleMediumEmphasized,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.width(22.dp),
+                textAlign = TextAlign.Center,
+            )
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(emblemShape)
+                    .background(MaterialTheme.colorScheme.secondaryContainer),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.MusicNote,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = stat.name,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Spacer(modifier = Modifier.width(SonoSpacing.sm))
+                    Text(
+                        text = "${(stat.percentage * 100f).roundToInt()}% · ${formatListeningDuration(stat.totalDurationMs)}",
+                        style = MaterialTheme.typography.labelMediumEmphasized,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                ProportionalStatBar(fraction = fraction)
+                Text(
+                    text = if (stat.playCount == 1) "1 play" else "${stat.playCount} plays",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun RankedPlaylistRow(
+    rank: Int,
+    stat: RankedPlaylistStat,
+    fraction: Float,
+    shape: androidx.compose.ui.graphics.Shape,
+    onClick: () -> Unit,
+) {
+    Surface(
+        shape = shape,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .clickable(enabled = stat.playlist != null, onClick = onClick),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = SonoSpacing.md, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(SonoSpacing.md),
+        ) {
+            Text(
+                text = "$rank",
+                style = MaterialTheme.typography.titleMediumEmphasized,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.width(22.dp),
+                textAlign = TextAlign.Center,
+            )
+            val artworkModel = stat.playlist?.artworkModel
+                ?: stat.playlist?.entries?.firstNotNullOfOrNull { it.track?.artworkModel }
+            val artworkPalette = stat.playlist?.entries?.firstNotNullOfOrNull { it.track?.artworkPalette }
+                ?: SonoArtworkPalettes.forKey(stat.name)
+            if (artworkModel != null) {
+                TrackArtwork(
+                    palette = artworkPalette,
+                    artworkModel = artworkModel,
+                    contentDescription = "${stat.name} artwork",
+                    cornerRadius = 12.dp,
+                    modifier = Modifier.size(46.dp),
+                )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .size(46.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.tertiaryContainer),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.PlaylistPlay,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = stat.name,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Spacer(modifier = Modifier.width(SonoSpacing.sm))
+                    Text(
+                        text = formatListeningDuration(stat.totalDurationMs),
+                        style = MaterialTheme.typography.labelMediumEmphasized,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                ProportionalStatBar(fraction = fraction)
+                Text(
+                    text = if (stat.playCount == 1) "1 play" else "${stat.playCount} plays",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }

@@ -31,6 +31,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Pause
@@ -42,6 +43,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
@@ -88,6 +90,7 @@ import dev.imashk.sono.core.ui.components.TrackArtwork
 import dev.imashk.sono.core.ui.components.TrackListRow
 import dev.imashk.sono.core.ui.components.rememberExtractedArtworkColors
 import dev.imashk.sono.core.ui.components.segmentedListItemShape
+import dev.imashk.sono.core.ui.model.AutoTimePlaylist
 import dev.imashk.sono.core.ui.model.HomeListeningSummary
 import dev.imashk.sono.core.ui.model.PlaybackUiState
 import dev.imashk.sono.core.ui.model.SonoSampleData
@@ -119,6 +122,8 @@ fun HomeScreen(
     onSeeAllAlbums: () -> Unit = {},
     onOpenPlaylists: () -> Unit = {},
     onOpenListeningStats: () -> Unit = {},
+    onOpenAutoPlaylist: (String) -> Unit = {},
+    onPlayAutoPlaylist: (String) -> Unit = {},
     onTrackLongClick: (Long) -> Unit = {},
     onOpenSettingsClick: () -> Unit = {},
     onAlbumClick: (String) -> Unit = {},
@@ -342,11 +347,23 @@ fun HomeScreen(
                     }
                 }
 
+                val currentMix = uiState.autoTimePlaylists.firstOrNull { it.isCurrentSlot }
                 if (uiState.tracks.isNotEmpty()) {
                     item(key = "listening_stats_teaser") {
                         HomeListeningStatsCard(
                             summary = uiState.homeListeningSummary,
                             onClick = onOpenListeningStats,
+                        )
+                        Spacer(modifier = Modifier.height(if (currentMix != null) SonoSpacing.sm else SonoSpacing.xl))
+                    }
+                }
+
+                if (currentMix != null) {
+                    item(key = "home_routine_mix") {
+                        HomeRoutineMixCard(
+                            mix = currentMix,
+                            onClick = { onOpenAutoPlaylist(currentMix.slotKey) },
+                            onPlayClick = { onPlayAutoPlaylist(currentMix.slotKey) },
                         )
                         Spacer(modifier = Modifier.height(SonoSpacing.xl))
                     }
@@ -546,6 +563,102 @@ private fun HomeListeningStatsCard(
                         modifier = Modifier.size(26.dp),
                     )
                 }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun HomeRoutineMixCard(
+    mix: AutoTimePlaylist,
+    onClick: () -> Unit,
+    onPlayClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val cardShape = RoundedCornerShape(24.dp)
+    val songCountLabel = if (mix.tracks.size == 1) "1 song" else "${mix.tracks.size} songs"
+
+    Surface(
+        shape = cardShape,
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(cardShape)
+            .clickable(onClick = onClick),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = SonoSpacing.md, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(SonoSpacing.md),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(52.dp)
+                    .clip(RoundedCornerShape(14.dp)),
+            ) {
+                AutoTimePlaylistArtwork(
+                    tracks = mix.tracks,
+                    contentDescription = "${mix.title} artwork",
+                )
+            }
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.AutoAwesome,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.size(14.dp),
+                    )
+                    Text(
+                        text = "Right now · Auto mix",
+                        style = MaterialTheme.typography.labelMediumEmphasized,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f),
+                    )
+                }
+                Text(
+                    text = mix.title,
+                    style = MaterialTheme.typography.titleMediumEmphasized,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = "$songCountLabel · ${mix.dayPart.hourRangeLabel}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.78f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+
+            FilledIconButton(
+                onClick = onPlayClick,
+                shapes = IconButtonDefaults.shapes(
+                    shape = CircleShape,
+                    pressedShape = RoundedCornerShape(12.dp),
+                ),
+                colors = IconButtonDefaults.filledIconButtonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                ),
+                modifier = Modifier.size(42.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.PlayArrow,
+                    contentDescription = "Play ${mix.title}",
+                    modifier = Modifier.size(22.dp),
+                )
             }
         }
     }

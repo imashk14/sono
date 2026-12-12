@@ -109,6 +109,7 @@ data class UiTrack(
     val sampleRateHz: Int = 0,
     val isLossless: Boolean = false,
     val formatLabel: String? = null,
+    val genres: List<String> = emptyList(),
 )
 
 @Immutable
@@ -236,6 +237,7 @@ data class SonoUiState(
     val scanState: LibraryScanState = LibraryScanState(),
     val listeningEvents: List<ListeningEvent> = emptyList(),
     val homeListeningSummary: HomeListeningSummary = HomeListeningSummary(),
+    val autoTimePlaylists: List<AutoTimePlaylist> = emptyList(),
     val statusMessage: String? = null,
 ) {
     val hasMusicFolder: Boolean

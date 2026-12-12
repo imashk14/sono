@@ -115,6 +115,8 @@ class PlayerConnection @Inject constructor(
     fun playTrack(
         track: Track,
         queue: List<Track>,
+        playlistId: Long? = null,
+        playlistName: String? = null,
     ) {
         val targetQueue = queue.ifEmpty { listOf(track) }
         val startIndex = targetQueue.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
@@ -123,6 +125,8 @@ class PlayerConnection @Inject constructor(
             startIndex = startIndex,
             startPositionMs = 0L,
             autoPlay = true,
+            playlistId = playlistId,
+            playlistName = playlistName,
         )
     }
 
@@ -131,12 +135,19 @@ class PlayerConnection @Inject constructor(
         startIndex: Int = 0,
         startPositionMs: Long = 0L,
         autoPlay: Boolean = true,
+        playlistId: Long? = null,
+        playlistName: String? = null,
     ) {
         if (tracks.isEmpty()) return
         withController { controller ->
             val folderArts = libraryRepository.folderArtUris.value
             val items = tracks.map { track ->
-                MediaItemMapper.toMediaItem(track, folderArts[track.folderPath])
+                MediaItemMapper.toMediaItem(
+                    track = track,
+                    folderArtUri = folderArts[track.folderPath],
+                    playlistId = playlistId,
+                    playlistName = playlistName,
+                )
             }
             val clampedIndex = startIndex.coerceIn(0, items.lastIndex)
 
@@ -214,12 +225,21 @@ class PlayerConnection @Inject constructor(
         syncFromPlayer(controller)
     }
 
-    fun shuffleAndPlay(tracks: List<Track>) {
+    fun shuffleAndPlay(
+        tracks: List<Track>,
+        playlistId: Long? = null,
+        playlistName: String? = null,
+    ) {
         if (tracks.isEmpty()) return
         withController { controller ->
             val folderArts = libraryRepository.folderArtUris.value
             val items = tracks.map { track ->
-                MediaItemMapper.toMediaItem(track, folderArts[track.folderPath])
+                MediaItemMapper.toMediaItem(
+                    track = track,
+                    folderArtUri = folderArts[track.folderPath],
+                    playlistId = playlistId,
+                    playlistName = playlistName,
+                )
             }
             controller.shuffleModeEnabled = true
             controller.setMediaItems(items, (0 until items.size).random(), 0L)

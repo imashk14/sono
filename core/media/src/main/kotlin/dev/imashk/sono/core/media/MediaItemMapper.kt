@@ -1,6 +1,7 @@
 package dev.imashk.sono.core.media
 
 import android.net.Uri
+import android.os.Bundle
 import androidx.core.net.toUri
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
@@ -18,6 +19,9 @@ object MediaItemMapper {
     const val ARTIST_PREFIX = "artist::"
     const val PLAYLIST_PREFIX = "playlist::"
 
+    const val EXTRA_PLAYLIST_ID = "dev.imashk.sono.extra.PLAYLIST_ID"
+    const val EXTRA_PLAYLIST_NAME = "dev.imashk.sono.extra.PLAYLIST_NAME"
+
     private const val ART_URI_PREFIX = "sono://art/"
 
     fun artworkUriString(
@@ -31,6 +35,8 @@ object MediaItemMapper {
     fun buildTrackMetadata(
         track: Track,
         artworkUri: Uri? = null,
+        playlistId: Long? = null,
+        playlistName: String? = null,
     ): MediaMetadata = MediaMetadata.Builder()
         .setTitle(track.title)
         .setArtist(track.artistsDisplay)
@@ -47,21 +53,50 @@ object MediaItemMapper {
             if (artworkUri != null) {
                 setArtworkUri(artworkUri)
             }
+            if (playlistId != null || !playlistName.isNullOrBlank()) {
+                val extras = Bundle().apply {
+                    if (playlistId != null && playlistId > 0L) {
+                        putLong(EXTRA_PLAYLIST_ID, playlistId)
+                    }
+                    if (!playlistName.isNullOrBlank()) {
+                        putString(EXTRA_PLAYLIST_NAME, playlistName.trim())
+                    }
+                }
+                setExtras(extras)
+            }
         }
         .build()
 
     fun toMediaItem(
         track: Track,
         folderArtUri: String?,
+        playlistId: Long? = null,
+        playlistName: String? = null,
     ): MediaItem {
         val artworkUri = artworkUriString(track, folderArtUri)?.toUri()
-        val metadata = buildTrackMetadata(track, artworkUri)
+        val metadata = buildTrackMetadata(
+            track = track,
+            artworkUri = artworkUri,
+            playlistId = playlistId,
+            playlistName = playlistName,
+        )
 
         return MediaItem.Builder()
             .setMediaId(track.id.toString())
             .setUri(track.documentUri.toUri())
             .setMediaMetadata(metadata)
             .build()
+    }
+
+    fun playlistIdFrom(mediaItem: MediaItem?): Long? {
+        val extras = mediaItem?.mediaMetadata?.extras ?: return null
+        if (!extras.containsKey(EXTRA_PLAYLIST_ID)) return null
+        return extras.getLong(EXTRA_PLAYLIST_ID).takeIf { it > 0L }
+    }
+
+    fun playlistNameFrom(mediaItem: MediaItem?): String? {
+        val extras = mediaItem?.mediaMetadata?.extras ?: return null
+        return extras.getString(EXTRA_PLAYLIST_NAME)?.trim()?.takeIf { it.isNotEmpty() }
     }
 
     fun browsableFolderItem(

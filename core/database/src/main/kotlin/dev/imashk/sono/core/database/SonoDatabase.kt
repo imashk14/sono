@@ -53,12 +53,17 @@ abstract class SonoDatabase : RoomDatabase() {
                         `played_at_ms` INTEGER NOT NULL,
                         `duration_listened_ms` INTEGER NOT NULL,
                         `completed` INTEGER NOT NULL,
-                        FOREIGN KEY(`track_id`) REFERENCES `tracks`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL
+                        `genre_names` TEXT NOT NULL,
+                        `playlist_id` INTEGER,
+                        `playlist_name` TEXT,
+                        FOREIGN KEY(`track_id`) REFERENCES `tracks`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL,
+                        FOREIGN KEY(`playlist_id`) REFERENCES `playlists`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL
                     )
                     """.trimIndent(),
                 )
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_listening_events_played_at_ms` ON `listening_events` (`played_at_ms`)")
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_listening_events_track_id` ON `listening_events` (`track_id`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_listening_events_playlist_id` ON `listening_events` (`playlist_id`)")
             }
         }
     }

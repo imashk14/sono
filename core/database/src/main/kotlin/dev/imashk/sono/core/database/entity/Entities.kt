@@ -206,10 +206,17 @@ data class PlaylistEntryEntity(
             childColumns = ["track_id"],
             onDelete = ForeignKey.SET_NULL,
         ),
+        ForeignKey(
+            entity = PlaylistEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["playlist_id"],
+            onDelete = ForeignKey.SET_NULL,
+        ),
     ],
     indices = [
         Index(value = ["played_at_ms"]),
         Index(value = ["track_id"]),
+        Index(value = ["playlist_id"]),
     ],
 )
 data class ListeningEventEntity(
@@ -230,5 +237,12 @@ data class ListeningEventEntity(
     @ColumnInfo(name = "duration_listened_ms")
     val durationListenedMs: Long,
     val completed: Boolean,
+    @ColumnInfo(name = "genre_names")
+    val genreNames: String = "",
+    @ColumnInfo(name = "playlist_id")
+    val playlistId: Long? = null,
+    @ColumnInfo(name = "playlist_name")
+    val playlistName: String? = null,
 )
+
 

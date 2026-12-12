@@ -103,5 +103,9 @@ data class ListeningEvent(
     val playedAtMs: Long,
     val durationListenedMs: Long,
     val completed: Boolean,
+    val genres: List<String> = emptyList(),
+    val playlistId: Long? = null,
+    val playlistName: String? = null,
 )
+
 
