@@ -39,6 +39,34 @@ data class TrackPathLookup(
     val relativePath: String,
 )
 
+data class TrackBackupLookup(
+    val id: Long,
+    @ColumnInfo(name = "relative_path")
+    val relativePath: String,
+    val title: String,
+    @ColumnInfo(name = "album_title")
+    val albumTitle: String,
+    @ColumnInfo(name = "album_key")
+    val albumKey: String,
+    @ColumnInfo(name = "artists_display")
+    val artistsDisplay: String,
+    @ColumnInfo(name = "track_number")
+    val trackNumber: Int = 0,
+    @ColumnInfo(name = "disc_number")
+    val discNumber: Int = 0,
+    @ColumnInfo(name = "duration_ms")
+    val durationMs: Long = 0L,
+    @ColumnInfo(name = "file_size")
+    val fileSize: Long = 0L,
+)
+
+data class PlaylistBackupLookup(
+    val id: Long,
+    @ColumnInfo(name = "relative_path")
+    val relativePath: String,
+    val name: String,
+)
+
 data class PlaylistCacheKey(
     val id: Long,
     @ColumnInfo(name = "relative_path")
@@ -371,8 +399,63 @@ interface LibraryDao {
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertListeningEvent(event: ListeningEventEntity): Long
 
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertListeningEvents(events: List<ListeningEventEntity>)
+
     @Query("SELECT * FROM listening_events ORDER BY played_at_ms DESC")
     fun observeAllListeningEvents(): Flow<List<ListeningEventEntity>>
+
+    @Query("SELECT * FROM listening_events ORDER BY played_at_ms DESC")
+    suspend fun getAllListeningEvents(): List<ListeningEventEntity>
+
+    @Query("SELECT COUNT(*) FROM listening_events")
+    suspend fun getListeningEventCount(): Int
+
+    @Query("UPDATE listening_events SET track_id = :trackId WHERE id = :eventId")
+    suspend fun updateListeningEventTrackId(eventId: Long, trackId: Long)
+
+    @Query("UPDATE listening_events SET playlist_id = :playlistId WHERE id = :eventId")
+    suspend fun updateListeningEventPlaylistId(eventId: Long, playlistId: Long)
+
+    @Query("SELECT id, relative_path, title, album_title, album_key, artists_display, track_number, disc_number, duration_ms, file_size FROM tracks")
+    suspend fun getAllTrackBackupLookups(): List<TrackBackupLookup>
+
+    @Query("SELECT id, relative_path, name FROM playlists")
+    suspend fun getAllPlaylistBackupLookups(): List<PlaylistBackupLookup>
+
+    @Transaction
+    suspend fun applyListeningBackupImport(
+        newEvents: List<ListeningEventEntity>,
+        trackRelinks: Map<Long, Long>,
+        playlistRelinks: Map<Long, Long>,
+    ) {
+        val validTrackIds = getAllTrackPathLookups().mapTo(HashSet()) { it.id }
+        val validPlaylistIds = getAllPlaylistCacheKeys().mapTo(HashSet()) { it.id }
+
+        if (newEvents.isNotEmpty()) {
+            val sanitized = newEvents.map { event ->
+                event.copy(
+                    id = 0L,
+                    trackId = event.trackId?.takeIf { it in validTrackIds },
+                    playlistId = event.playlistId?.takeIf { it in validPlaylistIds },
+                )
+            }
+            sanitized.chunked(500).forEach { batch ->
+                insertListeningEvents(batch)
+            }
+        }
+
+        for ((eventId, trackId) in trackRelinks) {
+            if (trackId in validTrackIds) {
+                updateListeningEventTrackId(eventId = eventId, trackId = trackId)
+            }
+        }
+        for ((eventId, playlistId) in playlistRelinks) {
+            if (playlistId in validPlaylistIds) {
+                updateListeningEventPlaylistId(eventId = eventId, playlistId = playlistId)
+            }
+        }
+    }
 
     @Query("DELETE FROM listening_events")
     suspend fun clearListeningEvents()

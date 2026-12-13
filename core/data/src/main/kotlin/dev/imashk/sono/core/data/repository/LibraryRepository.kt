@@ -6,6 +6,7 @@ import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
 import dagger.hilt.android.qualifiers.ApplicationContext
+import dev.imashk.sono.core.data.backup.ListeningBackupManager
 import dev.imashk.sono.core.data.metadata.LrcParser
 import dev.imashk.sono.core.data.metadata.LrclibClient
 import dev.imashk.sono.core.data.metadata.LrclibFetchResult
@@ -73,6 +74,7 @@ class LibraryRepository @Inject constructor(
     private val tagLibMetadataReader: TagLibMetadataReader,
     private val userPreferencesRepository: UserPreferencesRepository,
     private val m3uSyncEngine: M3uSyncEngine,
+    private val listeningBackupManager: ListeningBackupManager,
 ) {
     private val syncMutex = Mutex()
     private val observerRegistered = AtomicBoolean(false)
@@ -155,6 +157,7 @@ class LibraryRepository @Inject constructor(
         playlistName: String? = null,
     ) {
         if (durationListenedMs <= 0L) return
+        if (!userPreferencesRepository.listeningPreferences.first().trackListeningStats) return
         val primaryArtist = track.artists.firstOrNull()?.takeIf { it.isNotBlank() }
             ?: track.artistsDisplay.substringBefore(',').trim().ifBlank { "Unknown artist" }
         val serializedGenres = track.genres
@@ -180,6 +183,7 @@ class LibraryRepository @Inject constructor(
                 ),
             )
         }
+        listeningBackupManager.scheduleAutoBackup()
     }
 
     val playlists: Flow<List<Playlist>> = combine(
@@ -501,6 +505,8 @@ class LibraryRepository @Inject constructor(
                     conflictFiles = scanResult.conflictFiles,
                     forceReparse = forceFullRescan,
                 )
+
+                runCatching { listeningBackupManager.syncWithMusicFolder() }
 
                 val completedAt = System.currentTimeMillis()
                 userPreferencesRepository.setLastScanTimestampMs(completedAt)

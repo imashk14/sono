@@ -19,6 +19,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Restore
+import androidx.compose.material.icons.rounded.Upload
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ButtonGroupDefaults
@@ -52,8 +54,14 @@ import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import dev.imashk.sono.core.data.preferences.AppThemeMode
 import dev.imashk.sono.core.data.preferences.AudioPreferences
+import dev.imashk.sono.core.data.preferences.BackupPreferences
+import dev.imashk.sono.core.data.preferences.ListeningPreferences
 import dev.imashk.sono.core.data.preferences.LyricsPreferences
 import dev.imashk.sono.core.data.preferences.ThemePreferences
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -61,6 +69,8 @@ fun SettingsBottomSheet(
     themePreferences: ThemePreferences,
     audioPreferences: AudioPreferences,
     lyricsPreferences: LyricsPreferences,
+    listeningPreferences: ListeningPreferences = ListeningPreferences(),
+    backupPreferences: BackupPreferences = BackupPreferences(),
     isScanning: Boolean,
     onDismiss: () -> Unit,
     onThemeModeChange: (AppThemeMode) -> Unit,
@@ -70,6 +80,11 @@ fun SettingsBottomSheet(
     onBitPerfectUsbAudioChange: (Boolean) -> Unit,
     onAudioOffloadChange: (Boolean) -> Unit,
     onAutoFetchLyricsChange: (Boolean) -> Unit,
+    onTrackListeningStatsChange: (Boolean) -> Unit = {},
+    onAutoMixesEnabledChange: (Boolean) -> Unit = {},
+    onAutoBackupChange: (Boolean) -> Unit = {},
+    onExportBackupClick: () -> Unit = {},
+    onImportBackupClick: () -> Unit = {},
     onForceRescanClick: () -> Unit,
     onChangeFolderClick: () -> Unit,
 ) {
@@ -253,6 +268,123 @@ fun SettingsBottomSheet(
             Spacer(modifier = Modifier.height(22.dp))
 
             Text(
+                text = "Listening",
+                style = MaterialTheme.typography.labelLargeEmphasized,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.semantics { heading() },
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                SettingsSwitchRow(
+                    title = "Track listening stats",
+                    subtitle = "Record play time, streaks, and top artists locally",
+                    checked = listeningPreferences.trackListeningStats,
+                    onCheckedChange = onTrackListeningStatsChange,
+                    index = 0,
+                    count = 2,
+                )
+                SettingsSwitchRow(
+                    title = "Automatic mixes",
+                    subtitle = if (listeningPreferences.trackListeningStats) {
+                        "Generate time-of-day mixes from your listening habits"
+                    } else {
+                        "Requires listening stats"
+                    },
+                    checked = listeningPreferences.trackListeningStats && listeningPreferences.autoMixesEnabled,
+                    onCheckedChange = onAutoMixesEnabledChange,
+                    enabled = listeningPreferences.trackListeningStats,
+                    index = 1,
+                    count = 2,
+                )
+            }
+
+            Spacer(modifier = Modifier.height(22.dp))
+
+            Text(
+                text = "Backup",
+                style = MaterialTheme.typography.labelLargeEmphasized,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.semantics { heading() },
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+
+            val backupSubtitle = if (backupPreferences.autoBackupEnabled && backupPreferences.lastBackupTimestampMs != null) {
+                val formattedTime = formatBackupTimestamp(backupPreferences.lastBackupTimestampMs!!)
+                val countLabel = if (backupPreferences.lastBackupEventCount == 1) {
+                    "1 play"
+                } else {
+                    "${backupPreferences.lastBackupEventCount} plays"
+                }
+                "Saves stats & auto mixes to your music folder · Last: $formattedTime ($countLabel)"
+            } else {
+                "Automatically saves listening stats & auto mixes to your music folder"
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                SettingsSwitchRow(
+                    title = "Auto-backup stats & mixes",
+                    subtitle = backupSubtitle,
+                    checked = backupPreferences.autoBackupEnabled,
+                    onCheckedChange = onAutoBackupChange,
+                    index = 0,
+                    count = 1,
+                )
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                FilledTonalButton(
+                    onClick = {
+                        onDismiss()
+                        onExportBackupClick()
+                    },
+                    shapes = ButtonDefaults.shapes(),
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Upload,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "Export",
+                        style = MaterialTheme.typography.labelLargeEmphasized,
+                    )
+                }
+                FilledTonalButton(
+                    onClick = {
+                        onDismiss()
+                        onImportBackupClick()
+                    },
+                    shapes = ButtonDefaults.shapes(),
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Restore,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "Restore",
+                        style = MaterialTheme.typography.labelLargeEmphasized,
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(22.dp))
+
+            Text(
                 text = "Library",
                 style = MaterialTheme.typography.labelLargeEmphasized,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -385,4 +517,11 @@ private fun SettingsSwitchRow(
             )
         }
     }
+}
+
+private fun formatBackupTimestamp(timestampMs: Long): String {
+    val formatter = DateTimeFormatter.ofPattern("MMM d, HH:mm", Locale.getDefault())
+    return Instant.ofEpochMilli(timestampMs)
+        .atZone(ZoneId.systemDefault())
+        .format(formatter)
 }

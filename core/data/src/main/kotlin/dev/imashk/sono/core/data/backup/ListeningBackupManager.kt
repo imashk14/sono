@@ -1,0 +1,521 @@
+package dev.imashk.sono.core.data.backup
+
+import android.content.Context
+import android.net.Uri
+import android.provider.DocumentsContract
+import androidx.core.net.toUri
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.ProcessLifecycleOwner
+import dagger.hilt.android.qualifiers.ApplicationContext
+import dev.imashk.sono.core.data.preferences.AppThemeMode
+import dev.imashk.sono.core.data.preferences.SongSortOrder
+import dev.imashk.sono.core.data.preferences.UserPreferencesRepository
+import dev.imashk.sono.core.data.saf.SafPathUtils
+import dev.imashk.sono.core.database.dao.LibraryDao
+import dev.imashk.sono.core.database.dao.TrackBackupLookup
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import java.io.IOException
+import java.util.concurrent.atomic.AtomicBoolean
+import javax.inject.Inject
+import javax.inject.Singleton
+import kotlin.time.Duration.Companion.seconds
+
+data class BackupSummary(
+    val eventCount: Int,
+    val exportedAtMs: Long,
+)
+
+data class RestoreSummary(
+    val importedEvents: Int,
+    val skippedDuplicates: Int,
+    val relinkedEvents: Int,
+    val totalEventsAfter: Int,
+    val preferencesRestored: Boolean,
+)
+
+private data class RootBackupDoc(
+    val uri: Uri,
+    val displayName: String,
+    val lastModified: Long,
+)
+
+private data class RootBackupScan(
+    val primaryDoc: RootBackupDoc? = null,
+    val fallbackDoc: RootBackupDoc? = null,
+    val conflictDocs: List<RootBackupDoc> = emptyList(),
+)
+
+@Singleton
+class ListeningBackupManager @Inject constructor(
+    @param:ApplicationContext private val context: Context,
+    private val libraryDao: LibraryDao,
+    private val userPreferencesRepository: UserPreferencesRepository,
+) {
+    private val backupMutex = Mutex()
+    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val mainScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var debounceJob: Job? = null
+    private val pendingAutoBackup = AtomicBoolean(false)
+    private val observerRegistered = AtomicBoolean(false)
+
+    private val lifecycleObserver = object : DefaultLifecycleObserver {
+        override fun onStop(owner: LifecycleOwner) {
+            if (pendingAutoBackup.get()) {
+                debounceJob?.cancel()
+                debounceJob = null
+                ioScope.launch {
+                    runCatching { syncWithMusicFolder(forceWriteIfLocalHasData = true) }
+                }
+            }
+        }
+    }
+
+    fun startLifecycleObservation() {
+        if (!observerRegistered.compareAndSet(false, true)) return
+        mainScope.launch {
+            ProcessLifecycleOwner.get().lifecycle.addObserver(lifecycleObserver)
+        }
+    }
+
+    fun scheduleAutoBackup() {
+        pendingAutoBackup.set(true)
+        debounceJob?.cancel()
+        debounceJob = ioScope.launch {
+            delay(AUTO_BACKUP_DEBOUNCE)
+            runCatching { syncWithMusicFolder(forceWriteIfLocalHasData = true) }
+        }
+    }
+
+    suspend fun syncWithMusicFolder(
+        forceWriteIfLocalHasData: Boolean = false,
+    ): Result<BackupSummary?> = backupMutex.withLock {
+        runCatching {
+            withContext(Dispatchers.IO) {
+                val backupPrefs = userPreferencesRepository.backupPreferences.first()
+                if (!backupPrefs.autoBackupEnabled) {
+                    pendingAutoBackup.set(false)
+                    return@withContext null
+                }
+
+                val treeUriString = userPreferencesRepository.musicTreeUri.first()
+                    ?.takeIf { it.isNotBlank() }
+                    ?: return@withContext null
+                val treeUri = treeUriString.toUri()
+
+                val rootScan = scanRootBackupDocs(treeUri)
+                val primaryDoc = rootScan.primaryDoc ?: rootScan.fallbackDoc
+                val extraDocs = buildList {
+                    if (rootScan.primaryDoc != null && rootScan.fallbackDoc != null) {
+                        add(rootScan.fallbackDoc)
+                    }
+                    addAll(rootScan.conflictDocs)
+                }
+
+                val primaryPayload = primaryDoc?.let { doc ->
+                    readBackupPayload(doc.uri)
+                }
+                val extraPayloads = extraDocs.mapNotNull { doc ->
+                    readBackupPayload(doc.uri)
+                }
+
+                var localEvents = libraryDao.getAllListeningEvents()
+                val tracks = libraryDao.getAllTrackBackupLookups()
+                val playlists = libraryDao.getAllPlaylistBackupLookups()
+
+                val lastSyncedModified = userPreferencesRepository.lastSyncedBackupModifiedMs.first()
+                val shouldImportFromDisk =
+                    (primaryPayload != null && (localEvents.isEmpty() || primaryDoc.lastModified != lastSyncedModified)) ||
+                        extraPayloads.isNotEmpty()
+
+                var allDiskEvents = primaryPayload?.listeningEvents.orEmpty()
+                for (extra in extraPayloads) {
+                    allDiskEvents = SonoBackupCodec.mergeBackupEvents(allDiskEvents, extra.listeningEvents)
+                }
+
+                if (shouldImportFromDisk && allDiskEvents.isNotEmpty()) {
+                    val plan = SonoBackupCodec.planRestore(
+                        incomingEvents = allDiskEvents,
+                        existingEvents = localEvents,
+                        tracks = tracks,
+                        playlists = playlists,
+                    )
+                    if (plan.eventsToInsert.isNotEmpty() || plan.trackRelinks.isNotEmpty() || plan.playlistRelinks.isNotEmpty()) {
+                        libraryDao.applyListeningBackupImport(
+                            newEvents = plan.eventsToInsert,
+                            trackRelinks = plan.trackRelinks,
+                            playlistRelinks = plan.playlistRelinks,
+                        )
+                        localEvents = libraryDao.getAllListeningEvents()
+                    }
+                }
+
+                val currentRecentIds = userPreferencesRepository.recentTrackIds.first()
+                val diskRecentPaths = primaryPayload?.recentTrackPaths.orEmpty()
+                val diskRecentFingerprints = primaryPayload?.recentTrackFingerprints.orEmpty()
+                if (currentRecentIds.isEmpty() && (diskRecentPaths.isNotEmpty() || diskRecentFingerprints.isNotEmpty())) {
+                    val restoredRecentIds = SonoBackupCodec.resolveRecentTrackIds(
+                        recentTrackPaths = diskRecentPaths,
+                        tracks = tracks,
+                        recentTrackFingerprints = diskRecentFingerprints,
+                    )
+                    if (restoredRecentIds.isNotEmpty()) {
+                        userPreferencesRepository.saveRecentTrackIds(restoredRecentIds)
+                    }
+                }
+
+                val tracksById = tracks.associateBy { it.id }
+                val playlistsById = playlists.associateBy { it.id }
+                val localBackupEvents = SonoBackupCodec.fromEntities(
+                    events = localEvents,
+                    tracksById = tracksById,
+                    playlistsById = playlistsById,
+                )
+                val mergedEvents = SonoBackupCodec.mergeBackupEvents(localBackupEvents, allDiskEvents)
+
+                if (mergedEvents.isEmpty()) {
+                    pendingAutoBackup.set(false)
+                    if (primaryDoc != null && primaryDoc.lastModified > 0L) {
+                        userPreferencesRepository.setLastSyncedBackupModifiedMs(primaryDoc.lastModified)
+                    }
+                    return@withContext null
+                }
+
+                val diskCount = primaryPayload?.listeningEvents?.size ?: 0
+                val needsWrite = primaryDoc == null ||
+                    forceWriteIfLocalHasData ||
+                    pendingAutoBackup.get() ||
+                    extraPayloads.isNotEmpty() ||
+                    mergedEvents.size > diskCount
+
+                if (needsWrite) {
+                    val nowMs = System.currentTimeMillis()
+                    val payload = buildPayload(
+                        events = mergedEvents,
+                        tracksById = tracksById,
+                        exportedAtMs = nowMs,
+                    )
+                    val encoded = SonoBackupCodec.encode(payload)
+                    val targetUri = primaryDoc?.uri ?: createRootBackupDocument(treeUri)
+                        ?: throw IOException("Unable to create backup file in music folder")
+                    writeDocumentBytes(targetUri, encoded)
+                    val postModified = queryLastModified(targetUri) ?: nowMs
+
+                    for (conflict in rootScan.conflictDocs) {
+                        runCatching {
+                            DocumentsContract.deleteDocument(context.contentResolver, conflict.uri)
+                        }
+                    }
+
+                    pendingAutoBackup.set(false)
+                    userPreferencesRepository.recordBackupMetadata(
+                        timestampMs = nowMs,
+                        eventCount = mergedEvents.size,
+                        syncedDiskModifiedMs = postModified,
+                    )
+                    BackupSummary(
+                        eventCount = mergedEvents.size,
+                        exportedAtMs = nowMs,
+                    )
+                } else {
+                    pendingAutoBackup.set(false)
+                    val diskTimestamp = primaryPayload?.exportedAtMs
+                        ?: primaryDoc.lastModified.takeIf { it > 0L }
+                        ?: System.currentTimeMillis()
+                    userPreferencesRepository.recordBackupMetadata(
+                        timestampMs = diskTimestamp,
+                        eventCount = mergedEvents.size,
+                        syncedDiskModifiedMs = primaryDoc.lastModified,
+                    )
+                    BackupSummary(
+                        eventCount = mergedEvents.size,
+                        exportedAtMs = diskTimestamp,
+                    )
+                }
+            }
+        }
+    }
+
+    suspend fun exportBackupToUri(destinationUri: Uri): Result<BackupSummary> = backupMutex.withLock {
+        runCatching {
+            withContext(Dispatchers.IO) {
+                val localEvents = libraryDao.getAllListeningEvents()
+                val tracksById = libraryDao.getAllTrackBackupLookups().associateBy { it.id }
+                val playlistsById = libraryDao.getAllPlaylistBackupLookups().associateBy { it.id }
+                val backupEvents = SonoBackupCodec.fromEntities(
+                    events = localEvents,
+                    tracksById = tracksById,
+                    playlistsById = playlistsById,
+                )
+                val nowMs = System.currentTimeMillis()
+                val payload = buildPayload(
+                    events = backupEvents,
+                    tracksById = tracksById,
+                    exportedAtMs = nowMs,
+                )
+                writeDocumentBytes(destinationUri, SonoBackupCodec.encode(payload))
+                userPreferencesRepository.recordBackupMetadata(
+                    timestampMs = nowMs,
+                    eventCount = backupEvents.size,
+                )
+                BackupSummary(
+                    eventCount = backupEvents.size,
+                    exportedAtMs = nowMs,
+                )
+            }
+        }
+    }
+
+    suspend fun importBackupFromUri(
+        sourceUri: Uri,
+        restorePreferences: Boolean = true,
+    ): Result<RestoreSummary> {
+        val importResult = backupMutex.withLock {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    val bytes = readDocumentBytes(sourceUri)
+                        ?: throw IOException("Unable to read selected backup file")
+                    val payload = SonoBackupCodec.decode(bytes)
+
+                    val existingEvents = libraryDao.getAllListeningEvents()
+                    val tracks = libraryDao.getAllTrackBackupLookups()
+                    val playlists = libraryDao.getAllPlaylistBackupLookups()
+
+                    val plan = SonoBackupCodec.planRestore(
+                        incomingEvents = payload.listeningEvents,
+                        existingEvents = existingEvents,
+                        tracks = tracks,
+                        playlists = playlists,
+                    )
+                    if (plan.eventsToInsert.isNotEmpty() || plan.trackRelinks.isNotEmpty() || plan.playlistRelinks.isNotEmpty()) {
+                        libraryDao.applyListeningBackupImport(
+                            newEvents = plan.eventsToInsert,
+                            trackRelinks = plan.trackRelinks,
+                            playlistRelinks = plan.playlistRelinks,
+                        )
+                    }
+
+                    val restoredRecentIds = SonoBackupCodec.resolveRecentTrackIds(
+                        recentTrackPaths = payload.recentTrackPaths,
+                        tracks = tracks,
+                        recentTrackFingerprints = payload.recentTrackFingerprints,
+                    )
+                    if (restoredRecentIds.isNotEmpty()) {
+                        userPreferencesRepository.saveRecentTrackIds(restoredRecentIds)
+                    }
+
+                    val prefsRestored = if (restorePreferences && payload.preferences != null) {
+                        applyUserPreferences(payload.preferences)
+                        true
+                    } else {
+                        false
+                    }
+
+                    val totalAfter = libraryDao.getListeningEventCount()
+                    RestoreSummary(
+                        importedEvents = plan.eventsToInsert.size,
+                        skippedDuplicates = plan.skippedDuplicates,
+                        relinkedEvents = plan.relinkedCount,
+                        totalEventsAfter = totalAfter,
+                        preferencesRestored = prefsRestored,
+                    )
+                }
+            }
+        }
+
+        val summary = importResult.getOrNull()
+        if (summary != null && summary.totalEventsAfter > 0) {
+            val autoEnabled = userPreferencesRepository.backupPreferences.first().autoBackupEnabled
+            if (autoEnabled) {
+                runCatching { syncWithMusicFolder(forceWriteIfLocalHasData = true) }
+            }
+        }
+        return importResult
+    }
+
+    private suspend fun buildPayload(
+        events: List<BackupListeningEvent>,
+        tracksById: Map<Long, TrackBackupLookup>,
+        exportedAtMs: Long,
+    ): SonoBackupPayload {
+        val recentIds = userPreferencesRepository.recentTrackIds.first()
+        val recentTracks = recentIds.mapNotNull { id -> tracksById[id] }
+        val recentPaths = recentTracks.map { it.relativePath }
+        val recentFingerprints = recentTracks.map { SonoBackupCodec.computeTrackFingerprint(it) }
+        val themePrefs = userPreferencesRepository.themePreferences.first()
+        val audioPrefs = userPreferencesRepository.audioPreferences.first()
+        val lyricsPrefs = userPreferencesRepository.lyricsPreferences.first()
+        val listeningPrefs = userPreferencesRepository.listeningPreferences.first()
+        val sortOrder = userPreferencesRepository.songSortOrder.first()
+
+        return SonoBackupPayload(
+            schemaVersion = SonoBackupCodec.CURRENT_SCHEMA_VERSION,
+            exportedAtMs = exportedAtMs,
+            listeningEvents = events,
+            recentTrackPaths = recentPaths,
+            recentTrackFingerprints = recentFingerprints,
+            preferences = BackupUserPreferences(
+                themeMode = themePrefs.themeMode.name,
+                dynamicColor = themePrefs.dynamicColor,
+                albumDynamicColor = themePrefs.albumDynamicColor,
+                amoledBlack = themePrefs.amoledBlack,
+                bitPerfectUsbAudio = audioPrefs.bitPerfectUsbAudio,
+                audioOffloadEnabled = audioPrefs.audioOffloadEnabled,
+                autoFetchLyrics = lyricsPrefs.autoFetchLyrics,
+                trackListeningStats = listeningPrefs.trackListeningStats,
+                autoMixesEnabled = listeningPrefs.autoMixesEnabled,
+                songSortOrder = sortOrder.name,
+            ),
+        )
+    }
+
+    private suspend fun applyUserPreferences(prefs: BackupUserPreferences) {
+        prefs.themeMode
+            ?.let { raw -> AppThemeMode.entries.find { it.name == raw } }
+            ?.let { userPreferencesRepository.setThemeMode(it) }
+        prefs.dynamicColor?.let { userPreferencesRepository.setDynamicColor(it) }
+        prefs.albumDynamicColor?.let { userPreferencesRepository.setAlbumDynamicColor(it) }
+        prefs.amoledBlack?.let { userPreferencesRepository.setAmoledBlack(it) }
+        prefs.bitPerfectUsbAudio?.let { userPreferencesRepository.setBitPerfectUsbAudio(it) }
+        prefs.audioOffloadEnabled?.let { userPreferencesRepository.setAudioOffloadEnabled(it) }
+        prefs.autoFetchLyrics?.let { userPreferencesRepository.setAutoFetchLyrics(it) }
+        prefs.trackListeningStats?.let { userPreferencesRepository.setTrackListeningStats(it) }
+        prefs.autoMixesEnabled?.let { userPreferencesRepository.setAutoMixesEnabled(it) }
+        prefs.songSortOrder
+            ?.let { raw -> SongSortOrder.entries.find { it.name == raw } }
+            ?.let { userPreferencesRepository.setSongSortOrder(it) }
+    }
+
+    private fun scanRootBackupDocs(treeUri: Uri): RootBackupScan {
+        val rootDocId = DocumentsContract.getTreeDocumentId(treeUri)
+        val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, rootDocId)
+        val projection = arrayOf(
+            DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+            DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+            DocumentsContract.Document.COLUMN_MIME_TYPE,
+            DocumentsContract.Document.COLUMN_LAST_MODIFIED,
+        )
+
+        var primaryDoc: RootBackupDoc? = null
+        var fallbackDoc: RootBackupDoc? = null
+        val conflictDocs = ArrayList<RootBackupDoc>()
+
+        context.contentResolver.query(childrenUri, projection, null, null, null)?.use { cursor ->
+            val idIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+            val nameIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+            val mimeIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE)
+            val modifiedIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_LAST_MODIFIED)
+            if (idIdx < 0 || nameIdx < 0 || mimeIdx < 0) return@use
+
+            while (cursor.moveToNext()) {
+                val mime = cursor.getString(mimeIdx) ?: ""
+                if (mime == DocumentsContract.Document.MIME_TYPE_DIR) continue
+                val docId = cursor.getString(idIdx) ?: continue
+                val rawName = cursor.getString(nameIdx) ?: continue
+                val normalized = SafPathUtils.normalizeNfc(rawName)
+                val lower = normalized.lowercase()
+                val lastModified = if (modifiedIdx >= 0 && !cursor.isNull(modifiedIdx)) {
+                    cursor.getLong(modifiedIdx)
+                } else {
+                    0L
+                }
+                val doc = RootBackupDoc(
+                    uri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId),
+                    displayName = normalized,
+                    lastModified = lastModified,
+                )
+
+                when {
+                    lower == BACKUP_FILE_NAME -> primaryDoc = doc
+                    lower == FALLBACK_BACKUP_FILE_NAME -> fallbackDoc = doc
+                    isBackupConflictFile(lower) -> conflictDocs.add(doc)
+                }
+            }
+        }
+
+        return RootBackupScan(
+            primaryDoc = primaryDoc,
+            fallbackDoc = fallbackDoc,
+            conflictDocs = conflictDocs,
+        )
+    }
+
+    private fun isBackupConflictFile(lowerName: String): Boolean =
+        (lowerName.startsWith(".sono-backup.sync-conflict-") ||
+            lowerName.startsWith("sono-backup.sync-conflict-")) &&
+            lowerName.endsWith(".json")
+
+    private fun createRootBackupDocument(treeUri: Uri): Uri? {
+        val rootDocId = DocumentsContract.getTreeDocumentId(treeUri)
+        val rootDocUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, rootDocId)
+        val resolver = context.contentResolver
+        return DocumentsContract.createDocument(
+            resolver,
+            rootDocUri,
+            "application/octet-stream",
+            BACKUP_FILE_NAME,
+        ) ?: DocumentsContract.createDocument(
+            resolver,
+            rootDocUri,
+            "application/octet-stream",
+            FALLBACK_BACKUP_FILE_NAME,
+        )
+    }
+
+    private fun readBackupPayload(uri: Uri): SonoBackupPayload? = runCatching {
+        val bytes = readDocumentBytes(uri) ?: return@runCatching null
+        SonoBackupCodec.decode(bytes)
+    }.getOrNull()
+
+    private fun readDocumentBytes(uri: Uri): ByteArray? = try {
+        context.contentResolver.openInputStream(uri)?.use { stream ->
+            stream.readBytes()
+        }
+    } catch (_: IOException) {
+        null
+    } catch (_: SecurityException) {
+        null
+    }
+
+    private fun writeDocumentBytes(uri: Uri, bytes: ByteArray) {
+        val resolver = context.contentResolver
+        val stream = try {
+            resolver.openOutputStream(uri, "wt")
+        } catch (_: Exception) {
+            resolver.openOutputStream(uri, "w")
+        } ?: throw IOException("Unable to open backup output stream: $uri")
+
+        stream.use { output ->
+            output.write(bytes)
+            output.flush()
+        }
+    }
+
+    private fun queryLastModified(uri: Uri): Long? {
+        val projection = arrayOf(DocumentsContract.Document.COLUMN_LAST_MODIFIED)
+        return try {
+            context.contentResolver.query(uri, projection, null, null, null)?.use { cursor ->
+                if (!cursor.moveToFirst()) return@use null
+                val idx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_LAST_MODIFIED)
+                if (idx >= 0 && !cursor.isNull(idx)) cursor.getLong(idx) else null
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private companion object {
+        const val BACKUP_FILE_NAME = ".sono-backup.json"
+        const val FALLBACK_BACKUP_FILE_NAME = "sono-backup.json"
+        val AUTO_BACKUP_DEBOUNCE = 8.seconds
+    }
+}

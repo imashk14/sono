@@ -114,6 +114,7 @@ import dev.imashk.sono.core.ui.theme.SonoSpacing
 import dev.imashk.sono.core.ui.theme.SonoTheme
 import androidx.window.core.layout.WindowSizeClass
 import kotlinx.serialization.Serializable
+import java.time.LocalDate
 
 sealed interface SonoRoute : NavKey {
     @Serializable
@@ -298,6 +299,22 @@ fun SonoAppShell(
         }
     }
 
+    val exportBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri ->
+        if (uri != null) {
+            viewModel.exportBackup(uri)
+        }
+    }
+
+    val importBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            viewModel.importBackup(uri)
+        }
+    }
+
     SonoTheme(
         darkTheme = darkTheme,
         dynamicColor = uiState.themePreferences.dynamicColor,
@@ -316,6 +333,13 @@ fun SonoAppShell(
             !uiState.hasMusicFolder -> {
                 OnboardingScreen(
                     onPickFolderClick = { folderPickerLauncher.launch(null) },
+                    lyricsPreferences = uiState.lyricsPreferences,
+                    listeningPreferences = uiState.listeningPreferences,
+                    backupPreferences = uiState.backupPreferences,
+                    onAutoFetchLyricsChange = viewModel::setAutoFetchLyrics,
+                    onTrackListeningStatsChange = viewModel::setTrackListeningStats,
+                    onAutoMixesEnabledChange = viewModel::setAutoMixesEnabled,
+                    onAutoBackupChange = viewModel::setAutoBackupEnabled,
                     modifier = modifier,
                 )
             }
@@ -429,6 +453,15 @@ fun SonoAppShell(
                     onBitPerfectUsbAudioChange = viewModel::setBitPerfectUsbAudio,
                     onAudioOffloadChange = viewModel::setAudioOffloadEnabled,
                     onAutoFetchLyricsChange = viewModel::setAutoFetchLyrics,
+                    onTrackListeningStatsChange = viewModel::setTrackListeningStats,
+                    onAutoMixesEnabledChange = viewModel::setAutoMixesEnabled,
+                    onAutoBackupChange = viewModel::setAutoBackupEnabled,
+                    onExportBackupClick = {
+                        exportBackupLauncher.launch("sono-backup-${LocalDate.now()}.json")
+                    },
+                    onImportBackupClick = {
+                        importBackupLauncher.launch(arrayOf("application/json", "application/octet-stream", "*/*"))
+                    },
                     onSortOrderChange = viewModel::setSongSortOrder,
                     modifier = modifier,
                 )
@@ -488,6 +521,11 @@ fun SonoAppContent(
     onBitPerfectUsbAudioChange: (Boolean) -> Unit = {},
     onAudioOffloadChange: (Boolean) -> Unit = {},
     onAutoFetchLyricsChange: (Boolean) -> Unit = {},
+    onTrackListeningStatsChange: (Boolean) -> Unit = {},
+    onAutoMixesEnabledChange: (Boolean) -> Unit = {},
+    onAutoBackupChange: (Boolean) -> Unit = {},
+    onExportBackupClick: () -> Unit = {},
+    onImportBackupClick: () -> Unit = {},
     onSortOrderChange: (SongSortOrder) -> Unit = {},
 ) {
     val navState = remember { SonoNavigationState(SonoRoute.Home) }
@@ -1091,6 +1129,8 @@ fun SonoAppContent(
             themePreferences = uiState.themePreferences,
             audioPreferences = uiState.audioPreferences,
             lyricsPreferences = uiState.lyricsPreferences,
+            listeningPreferences = uiState.listeningPreferences,
+            backupPreferences = uiState.backupPreferences,
             isScanning = uiState.scanState.isScanning,
             onDismiss = { showSettingsSheet = false },
             onThemeModeChange = onThemeModeChange,
@@ -1100,6 +1140,11 @@ fun SonoAppContent(
             onBitPerfectUsbAudioChange = onBitPerfectUsbAudioChange,
             onAudioOffloadChange = onAudioOffloadChange,
             onAutoFetchLyricsChange = onAutoFetchLyricsChange,
+            onTrackListeningStatsChange = onTrackListeningStatsChange,
+            onAutoMixesEnabledChange = onAutoMixesEnabledChange,
+            onAutoBackupChange = onAutoBackupChange,
+            onExportBackupClick = onExportBackupClick,
+            onImportBackupClick = onImportBackupClick,
             onForceRescanClick = onForceRescanClick,
             onChangeFolderClick = onChangeFolderClick,
         )

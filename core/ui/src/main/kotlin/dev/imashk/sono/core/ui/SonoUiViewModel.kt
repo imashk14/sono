@@ -1,10 +1,14 @@
 package dev.imashk.sono.core.ui
 
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dev.imashk.sono.core.data.backup.ListeningBackupManager
 import dev.imashk.sono.core.data.preferences.AppThemeMode
 import dev.imashk.sono.core.data.preferences.AudioPreferences
+import dev.imashk.sono.core.data.preferences.BackupPreferences
+import dev.imashk.sono.core.data.preferences.ListeningPreferences
 import dev.imashk.sono.core.data.preferences.LyricsPreferences
 import dev.imashk.sono.core.data.preferences.SongSortOrder
 import dev.imashk.sono.core.data.preferences.ThemePreferences
@@ -54,6 +58,7 @@ class SonoUiViewModel @Inject constructor(
     private val libraryRepository: LibraryRepository,
     private val userPreferencesRepository: UserPreferencesRepository,
     private val playerConnection: PlayerConnection,
+    private val listeningBackupManager: ListeningBackupManager,
 ) : ViewModel() {
 
     private val localUiState = MutableStateFlow(LocalUiState())
@@ -80,6 +85,8 @@ class SonoUiViewModel @Inject constructor(
         userPreferencesRepository.audioPreferences,
         userPreferencesRepository.lyricsPreferences,
         libraryRepository.listeningEvents,
+        userPreferencesRepository.backupPreferences,
+        userPreferencesRepository.listeningPreferences,
     ) { values ->
         val treeUri = values[0] as String?
         @Suppress("UNCHECKED_CAST")
@@ -101,6 +108,8 @@ class SonoUiViewModel @Inject constructor(
         val lyricsPreferences = values[12] as LyricsPreferences
         @Suppress("UNCHECKED_CAST")
         val listeningEvents = values[13] as List<ListeningEvent>
+        val backupPreferences = values[14] as BackupPreferences
+        val listeningPreferences = values[15] as ListeningPreferences
 
         val sortedTracks = LibraryGrouping.sortTracks(domainTracks, songSortOrder)
         latestSortedDomainTracks = sortedTracks
@@ -122,10 +131,14 @@ class SonoUiViewModel @Inject constructor(
             albumsByKey = uiAlbumsByKey,
             artistsByName = uiArtistsByName,
         )
-        val autoTimePlaylists = ListeningStatsCalculator.computeAutoTimePlaylists(
-            events = listeningEvents,
-            tracksById = uiTracksById,
-        )
+        val autoTimePlaylists = if (listeningPreferences.trackListeningStats && listeningPreferences.autoMixesEnabled) {
+            ListeningStatsCalculator.computeAutoTimePlaylists(
+                events = listeningEvents,
+                tracksById = uiTracksById,
+            )
+        } else {
+            emptyList()
+        }
         latestAutoTimePlaylists = autoTimePlaylists
 
         val uiPlaylists = domainPlaylists.map { playlist ->
@@ -191,6 +204,8 @@ class SonoUiViewModel @Inject constructor(
             themePreferences = themePreferences,
             audioPreferences = audioPreferences,
             lyricsPreferences = lyricsPreferences,
+            listeningPreferences = listeningPreferences,
+            backupPreferences = backupPreferences,
             lyrics = localState.lyrics,
             scanState = mergedScanState,
             listeningEvents = listeningEvents,
@@ -371,6 +386,69 @@ class SonoUiViewModel @Inject constructor(
     fun setAutoFetchLyrics(enabled: Boolean) {
         viewModelScope.launch {
             userPreferencesRepository.setAutoFetchLyrics(enabled)
+        }
+    }
+
+    fun setTrackListeningStats(enabled: Boolean) {
+        viewModelScope.launch {
+            userPreferencesRepository.setTrackListeningStats(enabled)
+        }
+    }
+
+    fun setAutoMixesEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            userPreferencesRepository.setAutoMixesEnabled(enabled)
+        }
+    }
+
+    fun setAutoBackupEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            userPreferencesRepository.setAutoBackupEnabled(enabled)
+            if (enabled) {
+                listeningBackupManager.syncWithMusicFolder(forceWriteIfLocalHasData = true)
+                    .onSuccess { summary ->
+                        if (summary != null) {
+                            val label = if (summary.eventCount == 1) "1 play" else "${summary.eventCount} plays"
+                            showStatus("Synced backup ($label)")
+                        }
+                    }
+                    .onFailure { error ->
+                        showStatus(error.message ?: "Auto-backup sync failed")
+                    }
+            }
+        }
+    }
+
+    fun exportBackup(destinationUri: Uri) {
+        viewModelScope.launch {
+            listeningBackupManager.exportBackupToUri(destinationUri)
+                .onSuccess { summary ->
+                    val label = if (summary.eventCount == 1) "1 play" else "${summary.eventCount} plays"
+                    showStatus(if (summary.eventCount > 0) "Exported backup ($label)" else "Exported backup")
+                }
+                .onFailure { error ->
+                    showStatus(error.message ?: "Failed to export backup")
+                }
+        }
+    }
+
+    fun importBackup(sourceUri: Uri) {
+        viewModelScope.launch {
+            listeningBackupManager.importBackupFromUri(sourceUri)
+                .onSuccess { summary ->
+                    val message = when {
+                        summary.importedEvents > 0 -> {
+                            val label = if (summary.importedEvents == 1) "1 play" else "${summary.importedEvents} plays"
+                            "Restored $label"
+                        }
+                        summary.relinkedEvents > 0 -> "Re-linked ${summary.relinkedEvents} plays to your library"
+                        else -> "Backup is already up to date (${summary.totalEventsAfter} plays)"
+                    }
+                    showStatus(message)
+                }
+                .onFailure { error ->
+                    showStatus(error.message ?: "Failed to restore backup")
+                }
         }
     }
 

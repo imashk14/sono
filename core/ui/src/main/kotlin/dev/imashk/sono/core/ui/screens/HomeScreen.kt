@@ -300,6 +300,7 @@ fun HomeScreen(
                 }
 
                 if (uiState.tracks.isNotEmpty()) {
+                    val showListeningStatsCard = uiState.listeningPreferences.trackListeningStats
                     item(key = "quick_actions") {
                         HomeQuickActionsRow(
                             favoriteCount = uiState.favoriteTrackIds.size,
@@ -308,15 +309,17 @@ fun HomeScreen(
                             onPlayFavorites = onPlayFavorites,
                             onOpenPlaylists = onOpenPlaylists,
                         )
-                        Spacer(modifier = Modifier.height(SonoSpacing.md))
+                        Spacer(modifier = Modifier.height(if (showListeningStatsCard) SonoSpacing.md else SonoSpacing.xl))
                     }
 
-                    item(key = "listening_stats_teaser") {
-                        HomeListeningStatsCard(
-                            summary = uiState.homeListeningSummary,
-                            onClick = onOpenListeningStats,
-                        )
-                        Spacer(modifier = Modifier.height(SonoSpacing.xl))
+                    if (showListeningStatsCard) {
+                        item(key = "listening_stats_teaser") {
+                            HomeListeningStatsCard(
+                                summary = uiState.homeListeningSummary,
+                                onClick = onOpenListeningStats,
+                            )
+                            Spacer(modifier = Modifier.height(SonoSpacing.xl))
+                        }
                     }
                 }
 

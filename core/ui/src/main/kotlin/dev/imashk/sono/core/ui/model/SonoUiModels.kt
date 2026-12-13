@@ -3,6 +3,8 @@ package dev.imashk.sono.core.ui.model
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
 import dev.imashk.sono.core.data.preferences.AudioPreferences
+import dev.imashk.sono.core.data.preferences.BackupPreferences
+import dev.imashk.sono.core.data.preferences.ListeningPreferences
 import dev.imashk.sono.core.data.preferences.LyricsPreferences
 import dev.imashk.sono.core.data.preferences.SongSortOrder
 import dev.imashk.sono.core.data.preferences.ThemePreferences
@@ -233,6 +235,8 @@ data class SonoUiState(
     val themePreferences: ThemePreferences = ThemePreferences(),
     val audioPreferences: AudioPreferences = AudioPreferences(),
     val lyricsPreferences: LyricsPreferences = LyricsPreferences(),
+    val listeningPreferences: ListeningPreferences = ListeningPreferences(),
+    val backupPreferences: BackupPreferences = BackupPreferences(),
     val lyrics: LyricsUiState = LyricsUiState(),
     val scanState: LibraryScanState = LibraryScanState(),
     val listeningEvents: List<ListeningEvent> = emptyList(),

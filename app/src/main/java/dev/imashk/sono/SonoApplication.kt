@@ -2,6 +2,7 @@ package dev.imashk.sono
 
 import android.app.Application
 import dagger.hilt.android.HiltAndroidApp
+import dev.imashk.sono.core.data.backup.ListeningBackupManager
 import dev.imashk.sono.core.data.metadata.CoverArtLoader
 import dev.imashk.sono.core.data.playlist.M3uSyncEngine
 import dev.imashk.sono.core.data.repository.LibraryRepository
@@ -20,6 +21,9 @@ class SonoApplication : Application() {
     @Inject
     lateinit var libraryRepository: LibraryRepository
 
+    @Inject
+    lateinit var listeningBackupManager: ListeningBackupManager
+
     override fun onCreate() {
         super.onCreate()
         SonoCoilInitializer.install(
@@ -28,5 +32,6 @@ class SonoApplication : Application() {
         )
         m3uSyncEngine.startForegroundObservation()
         libraryRepository.startForegroundObservation()
+        listeningBackupManager.startLifecycleObservation()
     }
 }

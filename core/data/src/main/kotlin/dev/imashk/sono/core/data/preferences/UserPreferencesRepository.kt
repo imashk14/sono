@@ -49,6 +49,17 @@ data class LyricsPreferences(
     val autoFetchLyrics: Boolean = true,
 )
 
+data class ListeningPreferences(
+    val trackListeningStats: Boolean = true,
+    val autoMixesEnabled: Boolean = true,
+)
+
+data class BackupPreferences(
+    val autoBackupEnabled: Boolean = true,
+    val lastBackupTimestampMs: Long? = null,
+    val lastBackupEventCount: Int = 0,
+)
+
 data class PersistedPlaybackState(
     val queueTrackIds: List<Long> = emptyList(),
     val currentTrackId: Long? = null,
@@ -88,6 +99,12 @@ class UserPreferencesRepository @Inject constructor(
         val BIT_PERFECT_USB_AUDIO = booleanPreferencesKey("bit_perfect_usb_audio")
         val AUDIO_OFFLOAD_ENABLED = booleanPreferencesKey("audio_offload_enabled")
         val AUTO_FETCH_LYRICS = booleanPreferencesKey("auto_fetch_lyrics")
+        val TRACK_LISTENING_STATS = booleanPreferencesKey("track_listening_stats")
+        val AUTO_MIXES_ENABLED = booleanPreferencesKey("auto_mixes_enabled")
+        val AUTO_BACKUP_ENABLED = booleanPreferencesKey("auto_backup_enabled")
+        val LAST_BACKUP_TIMESTAMP_MS = longPreferencesKey("last_backup_timestamp_ms")
+        val LAST_BACKUP_EVENT_COUNT = intPreferencesKey("last_backup_event_count")
+        val LAST_SYNCED_BACKUP_MODIFIED_MS = longPreferencesKey("last_synced_backup_modified_ms")
     }
 
     val musicTreeUri: Flow<String?> = context.userPreferencesDataStore.data.map { prefs ->
@@ -135,6 +152,25 @@ class UserPreferencesRepository @Inject constructor(
         LyricsPreferences(
             autoFetchLyrics = prefs[Keys.AUTO_FETCH_LYRICS] ?: true,
         )
+    }
+
+    val listeningPreferences: Flow<ListeningPreferences> = context.userPreferencesDataStore.data.map { prefs ->
+        ListeningPreferences(
+            trackListeningStats = prefs[Keys.TRACK_LISTENING_STATS] ?: true,
+            autoMixesEnabled = prefs[Keys.AUTO_MIXES_ENABLED] ?: true,
+        )
+    }
+
+    val backupPreferences: Flow<BackupPreferences> = context.userPreferencesDataStore.data.map { prefs ->
+        BackupPreferences(
+            autoBackupEnabled = prefs[Keys.AUTO_BACKUP_ENABLED] ?: true,
+            lastBackupTimestampMs = prefs[Keys.LAST_BACKUP_TIMESTAMP_MS],
+            lastBackupEventCount = prefs[Keys.LAST_BACKUP_EVENT_COUNT] ?: 0,
+        )
+    }
+
+    val lastSyncedBackupModifiedMs: Flow<Long?> = context.userPreferencesDataStore.data.map { prefs ->
+        prefs[Keys.LAST_SYNCED_BACKUP_MODIFIED_MS]
     }
 
     val songSortOrder: Flow<SongSortOrder> = context.userPreferencesDataStore.data.map { prefs ->
@@ -230,9 +266,47 @@ class UserPreferencesRepository @Inject constructor(
         }
     }
 
+    suspend fun setTrackListeningStats(enabled: Boolean) {
+        context.userPreferencesDataStore.edit { prefs ->
+            prefs[Keys.TRACK_LISTENING_STATS] = enabled
+        }
+    }
+
+    suspend fun setAutoMixesEnabled(enabled: Boolean) {
+        context.userPreferencesDataStore.edit { prefs ->
+            prefs[Keys.AUTO_MIXES_ENABLED] = enabled
+        }
+    }
+
     suspend fun setSongSortOrder(order: SongSortOrder) {
         context.userPreferencesDataStore.edit { prefs ->
             prefs[Keys.SONG_SORT_ORDER] = order.name
+        }
+    }
+
+    suspend fun setAutoBackupEnabled(enabled: Boolean) {
+        context.userPreferencesDataStore.edit { prefs ->
+            prefs[Keys.AUTO_BACKUP_ENABLED] = enabled
+        }
+    }
+
+    suspend fun recordBackupMetadata(
+        timestampMs: Long,
+        eventCount: Int,
+        syncedDiskModifiedMs: Long? = null,
+    ) {
+        context.userPreferencesDataStore.edit { prefs ->
+            prefs[Keys.LAST_BACKUP_TIMESTAMP_MS] = timestampMs
+            prefs[Keys.LAST_BACKUP_EVENT_COUNT] = eventCount.coerceAtLeast(0)
+            if (syncedDiskModifiedMs != null) {
+                prefs[Keys.LAST_SYNCED_BACKUP_MODIFIED_MS] = syncedDiskModifiedMs
+            }
+        }
+    }
+
+    suspend fun setLastSyncedBackupModifiedMs(modifiedMs: Long) {
+        context.userPreferencesDataStore.edit { prefs ->
+            prefs[Keys.LAST_SYNCED_BACKUP_MODIFIED_MS] = modifiedMs
         }
     }
 }
