@@ -282,7 +282,7 @@ private fun OnboardingHeroSection(
                 )
             }
             Image(
-                painter = painterResource(id = R.drawable.sono_treble_clef_logo),
+                painter = painterResource(id = R.drawable.sono_logo),
                 contentDescription = "Sono logo",
                 contentScale = ContentScale.Fit,
                 modifier = Modifier.size(114.dp),
