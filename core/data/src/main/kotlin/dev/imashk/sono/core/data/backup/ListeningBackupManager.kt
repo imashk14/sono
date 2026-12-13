@@ -8,6 +8,8 @@ import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
 import dagger.hilt.android.qualifiers.ApplicationContext
+import dev.imashk.sono.core.data.playlist.PlaylistCoverCodec
+import dev.imashk.sono.core.data.playlist.StoredPlaylistCover
 import dev.imashk.sono.core.data.preferences.AppThemeMode
 import dev.imashk.sono.core.data.preferences.SongSortOrder
 import dev.imashk.sono.core.data.preferences.UserPreferencesRepository
@@ -313,8 +315,14 @@ class ListeningBackupManager @Inject constructor(
                         userPreferencesRepository.saveRecentTrackIds(restoredRecentIds)
                     }
 
-                    val prefsRestored = if (restorePreferences && payload.preferences != null) {
-                        applyUserPreferences(payload.preferences)
+                    val prefsRestored = if (
+                        restorePreferences &&
+                        (payload.preferences != null || payload.playlistIconCovers.isNotEmpty())
+                    ) {
+                        payload.preferences?.let { applyUserPreferences(it) }
+                        if (payload.playlistIconCovers.isNotEmpty()) {
+                            restoreMissingPlaylistIconCovers(payload.playlistIconCovers)
+                        }
                         true
                     } else {
                         false
@@ -356,6 +364,21 @@ class ListeningBackupManager @Inject constructor(
         val lyricsPrefs = userPreferencesRepository.lyricsPreferences.first()
         val listeningPrefs = userPreferencesRepository.listeningPreferences.first()
         val sortOrder = userPreferencesRepository.songSortOrder.first()
+        val iconCovers = PlaylistCoverCodec.decodeMap(
+            userPreferencesRepository.playlistCoversJson.first(),
+        ).mapNotNull { (key, stored) ->
+            if (stored.type == StoredPlaylistCover.TYPE_ICON &&
+                !stored.iconKey.isNullOrBlank() &&
+                !stored.colorKey.isNullOrBlank()
+            ) {
+                key to BackupPlaylistIconCover(
+                    iconKey = stored.iconKey,
+                    colorKey = stored.colorKey,
+                )
+            } else {
+                null
+            }
+        }.toMap()
 
         return SonoBackupPayload(
             schemaVersion = SonoBackupCodec.CURRENT_SCHEMA_VERSION,
@@ -375,7 +398,33 @@ class ListeningBackupManager @Inject constructor(
                 autoMixesEnabled = listeningPrefs.autoMixesEnabled,
                 songSortOrder = sortOrder.name,
             ),
+            playlistIconCovers = iconCovers,
         )
+    }
+
+    private suspend fun restoreMissingPlaylistIconCovers(
+        incoming: Map<String, BackupPlaylistIconCover>,
+    ) {
+        userPreferencesRepository.updatePlaylistCoversJson { raw ->
+            val current = LinkedHashMap(PlaylistCoverCodec.decodeMap(raw))
+            for ((rawKey, cover) in incoming) {
+                val normKey = PlaylistCoverCodec.normalizeKey(rawKey)
+                val iconKey = cover.iconKey.trim()
+                val colorKey = cover.colorKey.trim()
+                if (normKey.isNotBlank() &&
+                    iconKey.isNotBlank() &&
+                    colorKey.isNotBlank() &&
+                    !current.containsKey(normKey)
+                ) {
+                    current[normKey] = StoredPlaylistCover(
+                        type = StoredPlaylistCover.TYPE_ICON,
+                        iconKey = iconKey,
+                        colorKey = colorKey,
+                    )
+                }
+            }
+            PlaylistCoverCodec.encodeMap(current)
+        }
     }
 
     private suspend fun applyUserPreferences(prefs: BackupUserPreferences) {

@@ -2,4 +2,5 @@
 <full-backup-content>
     <include domain="database" path="." />
     <include domain="file" path="datastore/sono_preferences.preferences_pb" />
+    <include domain="file" path="playlist_covers" />
 </full-backup-content>

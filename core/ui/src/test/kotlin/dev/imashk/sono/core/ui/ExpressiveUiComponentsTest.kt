@@ -5,8 +5,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import dev.imashk.sono.core.ui.components.PlaylistCoverCatalog
 import dev.imashk.sono.core.ui.components.distributeNavPillTabWidths
+import dev.imashk.sono.core.ui.components.resolvePlaylistArtworkTiles
 import dev.imashk.sono.core.ui.components.segmentedListItemShape
+import dev.imashk.sono.core.ui.model.SonoArtworkPalettes
+import dev.imashk.sono.core.ui.model.UiPlaylist
+import dev.imashk.sono.core.ui.model.UiPlaylistEntry
+import dev.imashk.sono.core.ui.model.UiTrack
 import dev.imashk.sono.core.ui.screens.TrackTransitionDirection
 import dev.imashk.sono.core.ui.screens.evaluateSwipeSkip
 import dev.imashk.sono.core.ui.screens.resolveTrackTransitionDirection
@@ -232,6 +238,92 @@ class ExpressiveUiComponentsTest {
         assertTrue(cramped.all { it > 0 })
         assertTrue(cramped[2] > cramped[1])
         assertTrue(cramped[1] >= cramped[0])
+    }
+
+    @Test
+    fun `PlaylistCoverCatalog exposes unique keys, safe fallbacks, and accessible static contrasts`() {
+        assertEquals(16, PlaylistCoverCatalog.icons.size)
+        assertEquals(
+            PlaylistCoverCatalog.icons.size,
+            PlaylistCoverCatalog.icons.map { it.key }.distinct().size,
+        )
+        assertEquals(8, PlaylistCoverCatalog.colorStyles.size)
+        assertEquals(
+            PlaylistCoverCatalog.colorStyles.size,
+            PlaylistCoverCatalog.colorStyles.map { it.key }.distinct().size,
+        )
+
+        assertEquals(
+            PlaylistCoverCatalog.icons.first().key,
+            PlaylistCoverCatalog.resolveIcon("non_existent_icon").key,
+        )
+        assertEquals(
+            PlaylistCoverCatalog.colorStyles.first().key,
+            PlaylistCoverCatalog.resolveColorStyleSpec("non_existent_color").key,
+        )
+
+        for (style in PlaylistCoverCatalog.colorStyles) {
+            val pair = PlaylistCoverCatalog.resolveStaticColors(style.key) ?: continue
+            assertTrue(
+                "Expected >= 4.5 contrast for ${style.key}",
+                contrastRatio(pair.first, pair.second) >= 4.5,
+            )
+        }
+    }
+
+    @Test
+    fun `resolvePlaylistArtworkTiles returns four tiles when four distinct artworks exist and single fallback otherwise`() {
+        fun entry(id: Long, model: Any?): UiPlaylistEntry = UiPlaylistEntry(
+            entryId = id,
+            position = id.toInt(),
+            title = "Track $id",
+            relativePath = "track_$id.flac",
+            track = UiTrack(
+                id = id,
+                title = "Track $id",
+                artist = "Artist",
+                album = "Album $id",
+                durationMs = 180_000L,
+                artworkPalette = SonoArtworkPalettes.MidnightSignal,
+                artworkModel = model,
+            ),
+        )
+
+        val fourDistinct = UiPlaylist(
+            id = 1L,
+            name = "Four",
+            trackIds = listOf(1L, 2L, 3L, 4L, 5L),
+            entries = listOf(
+                entry(1L, "art1"),
+                entry(2L, "art2"),
+                entry(3L, "art3"),
+                entry(4L, "art4"),
+                entry(5L, "art5"),
+            ),
+            artworkModel = "art1",
+        )
+        assertEquals(listOf("art1", "art2", "art3", "art4"), resolvePlaylistArtworkTiles(fourDistinct).map { it.model })
+
+        val twoDistinct = UiPlaylist(
+            id = 2L,
+            name = "Two",
+            trackIds = listOf(1L, 2L),
+            entries = listOf(entry(1L, "art1"), entry(2L, "art2")),
+            artworkModel = "art1",
+        )
+        assertEquals(listOf("art1"), resolvePlaylistArtworkTiles(twoDistinct).map { it.model })
+
+        val modelFallbackOnly = UiPlaylist(
+            id = 3L,
+            name = "Fallback",
+            trackIds = emptyList(),
+            entries = emptyList(),
+            artworkModel = "fallback_art",
+        )
+        assertEquals(listOf("fallback_art"), resolvePlaylistArtworkTiles(modelFallbackOnly).map { it.model })
+
+        val empty = UiPlaylist(id = 4L, name = "Empty", trackIds = emptyList())
+        assertTrue(resolvePlaylistArtworkTiles(empty).isEmpty())
     }
 
     private fun contrastRatio(first: Color, second: Color): Double {

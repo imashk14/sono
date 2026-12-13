@@ -5,6 +5,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dev.imashk.sono.core.data.backup.ListeningBackupManager
+import dev.imashk.sono.core.data.playlist.PlaylistCover
+import dev.imashk.sono.core.data.playlist.PlaylistCoverCodec
 import dev.imashk.sono.core.data.preferences.AppThemeMode
 import dev.imashk.sono.core.data.preferences.AudioPreferences
 import dev.imashk.sono.core.data.preferences.BackupPreferences
@@ -32,6 +34,7 @@ import dev.imashk.sono.core.ui.model.SonoUiState
 import dev.imashk.sono.core.ui.model.UiLyricLine
 import dev.imashk.sono.core.ui.model.UiLyricWord
 import dev.imashk.sono.core.ui.model.UiPlaylist
+import dev.imashk.sono.core.ui.model.UiPlaylistCover
 import dev.imashk.sono.core.ui.model.UiPlaylistEntry
 import dev.imashk.sono.core.ui.model.UiTrack
 import kotlinx.coroutines.Job
@@ -44,6 +47,7 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.io.File
 import javax.inject.Inject
 
 private data class LocalUiState(
@@ -87,6 +91,7 @@ class SonoUiViewModel @Inject constructor(
         libraryRepository.listeningEvents,
         userPreferencesRepository.backupPreferences,
         userPreferencesRepository.listeningPreferences,
+        libraryRepository.playlistCovers,
     ) { values ->
         val treeUri = values[0] as String?
         @Suppress("UNCHECKED_CAST")
@@ -110,6 +115,8 @@ class SonoUiViewModel @Inject constructor(
         val listeningEvents = values[13] as List<ListeningEvent>
         val backupPreferences = values[14] as BackupPreferences
         val listeningPreferences = values[15] as ListeningPreferences
+        @Suppress("UNCHECKED_CAST")
+        val playlistCovers = values[16] as Map<String, PlaylistCover>
 
         val sortedTracks = LibraryGrouping.sortTracks(domainTracks, songSortOrder)
         latestSortedDomainTracks = sortedTracks
@@ -154,13 +161,28 @@ class SonoUiViewModel @Inject constructor(
                     track = resolvedUiTrack,
                 )
             }
+            val customCover = playlistCovers[PlaylistCoverCodec.normalizeKey(playlist.relativePath)]
+            val uiCustomCover = when (customCover) {
+                is PlaylistCover.Image -> UiPlaylistCover.Image(customCover.filePath)
+                is PlaylistCover.Icon -> UiPlaylistCover.Icon(
+                    iconKey = customCover.iconKey,
+                    colorKey = customCover.colorKey,
+                )
+                null -> null
+            }
+            val artworkModel = when (uiCustomCover) {
+                is UiPlaylistCover.Image -> File(uiCustomCover.filePath)
+                is UiPlaylistCover.Icon -> null
+                null -> uiEntries.firstNotNullOfOrNull { it.track?.artworkModel }
+            }
             UiPlaylist(
                 id = playlist.id,
                 name = playlist.name,
                 trackIds = playlist.trackIds,
                 entries = uiEntries,
                 unresolvedCount = playlist.unresolvedCount,
-                artworkModel = uiEntries.firstNotNullOfOrNull { it.track?.artworkModel },
+                artworkModel = artworkModel,
+                customCover = uiCustomCover,
             )
         }
 
@@ -668,6 +690,45 @@ class SonoUiViewModel @Inject constructor(
                 }
                 .onFailure { error ->
                     showStatus(error.message ?: "Failed to delete playlist")
+                }
+        }
+    }
+
+    fun setPlaylistImageCover(playlistId: Long, imageUri: Uri) {
+        viewModelScope.launch {
+            libraryRepository.setPlaylistImageCover(
+                playlistId = playlistId,
+                imageUri = imageUri,
+            ).onSuccess {
+                showStatus("Updated playlist cover")
+            }.onFailure { error ->
+                showStatus(error.message ?: "Failed to update playlist cover")
+            }
+        }
+    }
+
+    fun setPlaylistIconCover(playlistId: Long, iconKey: String, colorKey: String) {
+        viewModelScope.launch {
+            libraryRepository.setPlaylistIconCover(
+                playlistId = playlistId,
+                iconKey = iconKey,
+                colorKey = colorKey,
+            ).onSuccess {
+                showStatus("Updated playlist icon")
+            }.onFailure { error ->
+                showStatus(error.message ?: "Failed to update playlist icon")
+            }
+        }
+    }
+
+    fun clearPlaylistCover(playlistId: Long) {
+        viewModelScope.launch {
+            libraryRepository.clearPlaylistCover(playlistId)
+                .onSuccess {
+                    showStatus("Reset playlist cover")
+                }
+                .onFailure { error ->
+                    showStatus(error.message ?: "Failed to reset playlist cover")
                 }
         }
     }

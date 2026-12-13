@@ -105,6 +105,7 @@ class UserPreferencesRepository @Inject constructor(
         val LAST_BACKUP_TIMESTAMP_MS = longPreferencesKey("last_backup_timestamp_ms")
         val LAST_BACKUP_EVENT_COUNT = intPreferencesKey("last_backup_event_count")
         val LAST_SYNCED_BACKUP_MODIFIED_MS = longPreferencesKey("last_synced_backup_modified_ms")
+        val PLAYLIST_COVERS_JSON = stringPreferencesKey("playlist_covers_json")
     }
 
     val musicTreeUri: Flow<String?> = context.userPreferencesDataStore.data.map { prefs ->
@@ -177,6 +178,10 @@ class UserPreferencesRepository @Inject constructor(
         prefs[Keys.SONG_SORT_ORDER]?.let { raw ->
             SongSortOrder.entries.find { it.name == raw }
         } ?: SongSortOrder.TITLE_ASC
+    }
+
+    val playlistCoversJson: Flow<String?> = context.userPreferencesDataStore.data.map { prefs ->
+        prefs[Keys.PLAYLIST_COVERS_JSON]
     }
 
     suspend fun setMusicTreeUri(uri: String?) {
@@ -307,6 +312,17 @@ class UserPreferencesRepository @Inject constructor(
     suspend fun setLastSyncedBackupModifiedMs(modifiedMs: Long) {
         context.userPreferencesDataStore.edit { prefs ->
             prefs[Keys.LAST_SYNCED_BACKUP_MODIFIED_MS] = modifiedMs
+        }
+    }
+
+    suspend fun updatePlaylistCoversJson(transform: (String?) -> String?) {
+        context.userPreferencesDataStore.edit { prefs ->
+            val updated = transform(prefs[Keys.PLAYLIST_COVERS_JSON])
+            if (updated.isNullOrBlank()) {
+                prefs.remove(Keys.PLAYLIST_COVERS_JSON)
+            } else {
+                prefs[Keys.PLAYLIST_COVERS_JSON] = updated
+            }
         }
     }
 }

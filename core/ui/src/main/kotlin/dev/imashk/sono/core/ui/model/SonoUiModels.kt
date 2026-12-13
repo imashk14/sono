@@ -163,6 +163,12 @@ data class UiPlaylistEntry(
 )
 
 @Immutable
+sealed interface UiPlaylistCover {
+    data class Image(val filePath: String) : UiPlaylistCover
+    data class Icon(val iconKey: String, val colorKey: String) : UiPlaylistCover
+}
+
+@Immutable
 data class UiPlaylist(
     val id: Long,
     val name: String,
@@ -170,6 +176,7 @@ data class UiPlaylist(
     val entries: List<UiPlaylistEntry> = emptyList(),
     val unresolvedCount: Int = 0,
     val artworkModel: Any? = null,
+    val customCover: UiPlaylistCover? = null,
 )
 
 @Immutable

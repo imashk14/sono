@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.core.LinearEasing
@@ -35,8 +36,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
@@ -86,17 +89,21 @@ import androidx.navigation3.ui.NavDisplay
 import androidx.navigationevent.NavigationEvent
 import dev.imashk.sono.core.data.preferences.AppThemeMode
 import dev.imashk.sono.core.data.preferences.SongSortOrder
+import dev.imashk.sono.core.ui.components.PlaylistIconCoverArt
 import dev.imashk.sono.core.ui.components.QueueBottomSheet
 import dev.imashk.sono.core.ui.components.SettingsBottomSheet
 import dev.imashk.sono.core.ui.components.SonoFloatingBottomBar
 import dev.imashk.sono.core.ui.components.SonoNavigationDrawerContent
 import dev.imashk.sono.core.ui.components.SonoNavigationRail
 import dev.imashk.sono.core.ui.components.SonoTopLevelTab
+import dev.imashk.sono.core.ui.components.TrackArtwork
 import dev.imashk.sono.core.ui.components.segmentedListItemShape
 import dev.imashk.sono.core.ui.model.LibrarySection
+import dev.imashk.sono.core.ui.model.SonoArtworkPalettes
 import dev.imashk.sono.core.ui.model.SonoSampleData
 import dev.imashk.sono.core.ui.model.SonoUiState
 import dev.imashk.sono.core.ui.model.UiPlaylist
+import dev.imashk.sono.core.ui.model.UiPlaylistCover
 import dev.imashk.sono.core.ui.screens.AlbumDetailScreen
 import dev.imashk.sono.core.ui.screens.ArtistDetailScreen
 import dev.imashk.sono.core.ui.screens.AutoPlaylistDetailScreen
@@ -114,6 +121,7 @@ import dev.imashk.sono.core.ui.theme.SonoSpacing
 import dev.imashk.sono.core.ui.theme.SonoTheme
 import androidx.window.core.layout.WindowSizeClass
 import kotlinx.serialization.Serializable
+import java.io.File
 import java.time.LocalDate
 
 sealed interface SonoRoute : NavKey {
@@ -315,6 +323,20 @@ fun SonoAppShell(
         }
     }
 
+    var pendingCoverPlaylistId by rememberSaveable { mutableStateOf<Long?>(null) }
+    val playlistCoverPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia(),
+    ) { uri ->
+        val targetPlaylistId = pendingCoverPlaylistId
+        pendingCoverPlaylistId = null
+        if (uri != null && targetPlaylistId != null) {
+            viewModel.setPlaylistImageCover(
+                playlistId = targetPlaylistId,
+                imageUri = uri,
+            )
+        }
+    }
+
     SonoTheme(
         darkTheme = darkTheme,
         dynamicColor = uiState.themePreferences.dynamicColor,
@@ -437,6 +459,14 @@ fun SonoAppShell(
                     onMovePlaylistEntry = viewModel::movePlaylistEntry,
                     onRenamePlaylist = viewModel::renamePlaylist,
                     onDeletePlaylist = viewModel::deletePlaylist,
+                    onPickPlaylistImageCover = { playlistId ->
+                        pendingCoverPlaylistId = playlistId
+                        playlistCoverPickerLauncher.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                        )
+                    },
+                    onSetPlaylistIconCover = viewModel::setPlaylistIconCover,
+                    onResetPlaylistCover = viewModel::clearPlaylistCover,
                     onPlayAutoPlaylist = { slotKey, shuffle, startTrackId ->
                         ensureNotificationPermissionIfNeeded()
                         viewModel.playAutoPlaylist(
@@ -512,6 +542,9 @@ fun SonoAppContent(
     onMovePlaylistEntry: (Long, Int, Int) -> Unit = { _, _, _ -> },
     onRenamePlaylist: (Long, String) -> Unit = { _, _ -> },
     onDeletePlaylist: (Long) -> Unit = {},
+    onPickPlaylistImageCover: (Long) -> Unit = {},
+    onSetPlaylistIconCover: (Long, String, String) -> Unit = { _, _, _ -> },
+    onResetPlaylistCover: (Long) -> Unit = {},
     onPlayAutoPlaylist: (String, Boolean, Long?) -> Unit = { _, _, trackId -> trackId?.let(onTrackClick) },
     onSaveAutoPlaylistAsM3u: (String) -> Unit = {},
     onThemeModeChange: (AppThemeMode) -> Unit = {},
@@ -917,6 +950,15 @@ fun SonoAppContent(
                                         onDeletePlaylist(playlist.id)
                                         navState.navigateBack()
                                     },
+                                    onPickImageCover = {
+                                        onPickPlaylistImageCover(playlist.id)
+                                    },
+                                    onSelectIconCover = { iconKey, colorKey ->
+                                        onSetPlaylistIconCover(playlist.id, iconKey, colorKey)
+                                    },
+                                    onResetCover = {
+                                        onResetPlaylistCover(playlist.id)
+                                    },
                                 )
                             }
                         }
@@ -1303,11 +1345,36 @@ private fun AddToPlaylistPickerSheet(
                             )
                         },
                         leadingContent = {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.PlaylistPlay,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                            when (val customCover = playlist.customCover) {
+                                is UiPlaylistCover.Image -> {
+                                    TrackArtwork(
+                                        palette = playlist.entries.firstNotNullOfOrNull { it.track?.artworkPalette }
+                                            ?: SonoArtworkPalettes.MidnightSignal,
+                                        artworkModel = File(customCover.filePath),
+                                        contentDescription = null,
+                                        cornerRadius = 10.dp,
+                                        modifier = Modifier.size(40.dp),
+                                    )
+                                }
+
+                                is UiPlaylistCover.Icon -> {
+                                    PlaylistIconCoverArt(
+                                        iconKey = customCover.iconKey,
+                                        colorKey = customCover.colorKey,
+                                        modifier = Modifier
+                                            .size(40.dp)
+                                            .clip(RoundedCornerShape(10.dp)),
+                                    )
+                                }
+
+                                null -> {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Rounded.PlaylistPlay,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
                         },
                         trailingContent = {
                             Text(

@@ -1,6 +1,7 @@
 package dev.imashk.sono.core.data.repository
 
 import android.content.Context
+import android.net.Uri
 import androidx.core.net.toUri
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
@@ -13,6 +14,8 @@ import dev.imashk.sono.core.data.metadata.LrclibFetchResult
 import dev.imashk.sono.core.data.metadata.ParsedLyrics
 import dev.imashk.sono.core.data.metadata.TagLibMetadataReader
 import dev.imashk.sono.core.data.playlist.M3uSyncEngine
+import dev.imashk.sono.core.data.playlist.PlaylistCover
+import dev.imashk.sono.core.data.playlist.PlaylistCoverStore
 import dev.imashk.sono.core.data.preferences.UserPreferencesRepository
 import dev.imashk.sono.core.data.saf.SafLyricsWriter
 import dev.imashk.sono.core.data.saf.SafPathUtils
@@ -75,6 +78,7 @@ class LibraryRepository @Inject constructor(
     private val userPreferencesRepository: UserPreferencesRepository,
     private val m3uSyncEngine: M3uSyncEngine,
     private val listeningBackupManager: ListeningBackupManager,
+    private val playlistCoverStore: PlaylistCoverStore,
 ) {
     private val syncMutex = Mutex()
     private val observerRegistered = AtomicBoolean(false)
@@ -125,6 +129,8 @@ class LibraryRepository @Inject constructor(
     val tracks: Flow<List<Track>> = libraryDao.observeAllTracksWithRelations().map { rows ->
         rows.map { it.toDomainTrack() }
     }
+
+    val playlistCovers: Flow<Map<String, PlaylistCover>> = playlistCoverStore.coversByKey
 
     val listeningEvents: Flow<List<ListeningEvent>> = libraryDao.observeAllListeningEvents().map { rows ->
         rows.map { entity ->
@@ -261,10 +267,80 @@ class LibraryRepository @Inject constructor(
     suspend fun renamePlaylist(
         playlistId: Long,
         newName: String,
-    ): Result<Unit> = m3uSyncEngine.renamePlaylist(playlistId = playlistId, newName = newName)
+    ): Result<Unit> {
+        val oldPath = withContext(Dispatchers.IO) {
+            libraryDao.getPlaylistById(playlistId)?.relativePath
+        }
+        val result = m3uSyncEngine.renamePlaylist(playlistId = playlistId, newName = newName)
+        if (result.isSuccess && oldPath != null) {
+            val newPath = withContext(Dispatchers.IO) {
+                libraryDao.getPlaylistById(playlistId)?.relativePath
+            }
+            if (newPath != null && newPath != oldPath) {
+                playlistCoverStore.onPlaylistRenamed(
+                    oldRelativePath = oldPath,
+                    newRelativePath = newPath,
+                )
+                listeningBackupManager.scheduleAutoBackup()
+            }
+        }
+        return result
+    }
 
-    suspend fun deletePlaylist(playlistId: Long): Result<Unit> =
-        m3uSyncEngine.deletePlaylist(playlistId = playlistId)
+    suspend fun deletePlaylist(playlistId: Long): Result<Unit> {
+        val oldPath = withContext(Dispatchers.IO) {
+            libraryDao.getPlaylistById(playlistId)?.relativePath
+        }
+        val result = m3uSyncEngine.deletePlaylist(playlistId = playlistId)
+        if (result.isSuccess && oldPath != null) {
+            playlistCoverStore.onPlaylistDeleted(oldPath)
+            listeningBackupManager.scheduleAutoBackup()
+        }
+        return result
+    }
+
+    suspend fun setPlaylistImageCover(
+        playlistId: Long,
+        imageUri: Uri,
+    ): Result<Unit> {
+        val playlist = withContext(Dispatchers.IO) {
+            libraryDao.getPlaylistById(playlistId)
+        } ?: return Result.failure(IllegalStateException("Playlist not found"))
+        return playlistCoverStore.setImageCoverFromUri(
+            playlistRelativePath = playlist.relativePath,
+            sourceUri = imageUri,
+        )
+    }
+
+    suspend fun setPlaylistIconCover(
+        playlistId: Long,
+        iconKey: String,
+        colorKey: String,
+    ): Result<Unit> {
+        val playlist = withContext(Dispatchers.IO) {
+            libraryDao.getPlaylistById(playlistId)
+        } ?: return Result.failure(IllegalStateException("Playlist not found"))
+        val result = playlistCoverStore.setIconCover(
+            playlistRelativePath = playlist.relativePath,
+            iconKey = iconKey,
+            colorKey = colorKey,
+        )
+        if (result.isSuccess) {
+            listeningBackupManager.scheduleAutoBackup()
+        }
+        return result
+    }
+
+    suspend fun clearPlaylistCover(playlistId: Long): Result<Unit> {
+        val playlist = withContext(Dispatchers.IO) {
+            libraryDao.getPlaylistById(playlistId)
+        } ?: return Result.failure(IllegalStateException("Playlist not found"))
+        val result = playlistCoverStore.clearCover(playlist.relativePath)
+        if (result.isSuccess) {
+            listeningBackupManager.scheduleAutoBackup()
+        }
+        return result
+    }
 
     suspend fun dismissConflictFile(conflictFileName: String): Result<Unit> {
         val result = m3uSyncEngine.dismissConflictFile(conflictFileName)

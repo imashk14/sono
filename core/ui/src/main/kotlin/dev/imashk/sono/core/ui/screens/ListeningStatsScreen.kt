@@ -70,6 +70,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.window.core.layout.WindowSizeClass
+import dev.imashk.sono.core.ui.components.PlaylistArtworkContent
 import dev.imashk.sono.core.ui.components.TrackArtwork
 import dev.imashk.sono.core.ui.components.segmentedListItemShape
 import dev.imashk.sono.core.ui.model.AutoTimePlaylist
@@ -1406,17 +1407,15 @@ private fun RankedPlaylistRow(
                 modifier = Modifier.width(22.dp),
                 textAlign = TextAlign.Center,
             )
-            val artworkModel = stat.playlist?.artworkModel
-                ?: stat.playlist?.entries?.firstNotNullOfOrNull { it.track?.artworkModel }
-            val artworkPalette = stat.playlist?.entries?.firstNotNullOfOrNull { it.track?.artworkPalette }
-                ?: SonoArtworkPalettes.forKey(stat.name)
-            if (artworkModel != null) {
-                TrackArtwork(
-                    palette = artworkPalette,
-                    artworkModel = artworkModel,
+            val playlist = stat.playlist
+            if (playlist != null) {
+                PlaylistArtworkContent(
+                    playlist = playlist,
                     contentDescription = "${stat.name} artwork",
-                    cornerRadius = 12.dp,
-                    modifier = Modifier.size(46.dp),
+                    mosaicGap = 1.dp,
+                    modifier = Modifier
+                        .size(46.dp)
+                        .clip(RoundedCornerShape(12.dp)),
                 )
             } else {
                 Box(

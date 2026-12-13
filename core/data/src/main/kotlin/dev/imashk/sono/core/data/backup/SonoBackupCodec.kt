@@ -11,6 +11,12 @@ import java.security.MessageDigest
 import java.util.Locale
 
 @Serializable
+data class BackupPlaylistIconCover(
+    val iconKey: String,
+    val colorKey: String,
+)
+
+@Serializable
 data class SonoBackupPayload(
     val schemaVersion: Int = SonoBackupCodec.CURRENT_SCHEMA_VERSION,
     val exportedAtMs: Long,
@@ -18,6 +24,7 @@ data class SonoBackupPayload(
     val recentTrackPaths: List<String> = emptyList(),
     val recentTrackFingerprints: List<String> = emptyList(),
     val preferences: BackupUserPreferences? = null,
+    val playlistIconCovers: Map<String, BackupPlaylistIconCover> = emptyMap(),
 )
 
 @Serializable

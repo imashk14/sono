@@ -46,6 +46,7 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Done
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.MoreVert
@@ -93,22 +94,24 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.window.core.layout.WindowSizeClass
+import dev.imashk.sono.core.ui.components.PlaylistArtworkContent
+import dev.imashk.sono.core.ui.components.PlaylistCoverCustomizerSheet
 import dev.imashk.sono.core.ui.components.PlaylistGeometricPlaceholder
 import dev.imashk.sono.core.ui.components.SonoFloatingBottomBar
 import dev.imashk.sono.core.ui.components.SonoPinnedSearchHeader
 import dev.imashk.sono.core.ui.components.SonoSearchBar
 import dev.imashk.sono.core.ui.components.SonoTopLevelTab
-import dev.imashk.sono.core.ui.components.TrackArtwork
 import dev.imashk.sono.core.ui.components.TrackListRow
+import dev.imashk.sono.core.ui.components.resolvePlaylistArtworkTiles
 import dev.imashk.sono.core.ui.components.segmentedListItemShape
 import dev.imashk.sono.core.ui.model.AutoTimePlaylist
-import dev.imashk.sono.core.ui.model.OrbitalArtworkPalette
-import dev.imashk.sono.core.ui.model.SonoArtworkPalettes
 import dev.imashk.sono.core.ui.model.SonoSampleData
 import dev.imashk.sono.core.ui.model.SonoUiState
 import dev.imashk.sono.core.ui.model.UiPlaylist
+import dev.imashk.sono.core.ui.model.UiPlaylistCover
 import dev.imashk.sono.core.ui.model.UiPlaylistEntry
 import dev.imashk.sono.core.ui.model.UiTrack
 import dev.imashk.sono.core.ui.theme.LocalSonoBottomPadding
@@ -645,11 +648,6 @@ private fun SyncConflictBanner(
     }
 }
 
-private data class PlaylistArtworkTile(
-    val model: Any?,
-    val palette: OrbitalArtworkPalette,
-)
-
 private fun formatPlaylistTotalDuration(totalMs: Long): String {
     if (totalMs <= 0L) return ""
     val totalMinutes = (totalMs / 60_000L).toInt()
@@ -810,26 +808,7 @@ private fun PlaylistGridCard(
     )
 
     val mosaicTiles = remember(playlist.entries, playlist.artworkModel) {
-        val uniqueFromEntries = playlist.entries
-            .mapNotNull { entry ->
-                val track = entry.track ?: return@mapNotNull null
-                val model = track.artworkModel ?: return@mapNotNull null
-                PlaylistArtworkTile(model = model, palette = track.artworkPalette)
-            }
-            .distinctBy { it.model }
-            .take(4)
-
-        when {
-            uniqueFromEntries.size >= 4 -> uniqueFromEntries
-            uniqueFromEntries.isNotEmpty() -> listOf(uniqueFromEntries.first())
-            playlist.artworkModel != null -> listOf(
-                PlaylistArtworkTile(
-                    model = playlist.artworkModel,
-                    palette = SonoArtworkPalettes.MidnightSignal,
-                ),
-            )
-            else -> emptyList()
-        }
+        resolvePlaylistArtworkTiles(playlist)
     }
 
     val songCount = playlist.trackIds.size
@@ -874,83 +853,16 @@ private fun PlaylistGridCard(
                     .fillMaxWidth()
                     .aspectRatio(1f),
             ) {
-                when {
-                    mosaicTiles.size >= 4 -> {
-                        Column(
-                            modifier = Modifier.fillMaxSize(),
-                            verticalArrangement = Arrangement.spacedBy(2.dp),
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(2.dp),
-                            ) {
-                                TrackArtwork(
-                                    palette = mosaicTiles[0].palette,
-                                    artworkModel = mosaicTiles[0].model,
-                                    contentDescription = null,
-                                    cornerRadius = 0.dp,
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .fillMaxHeight(),
-                                )
-                                TrackArtwork(
-                                    palette = mosaicTiles[1].palette,
-                                    artworkModel = mosaicTiles[1].model,
-                                    contentDescription = null,
-                                    cornerRadius = 0.dp,
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .fillMaxHeight(),
-                                )
-                            }
-                            Row(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(2.dp),
-                            ) {
-                                TrackArtwork(
-                                    palette = mosaicTiles[2].palette,
-                                    artworkModel = mosaicTiles[2].model,
-                                    contentDescription = null,
-                                    cornerRadius = 0.dp,
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .fillMaxHeight(),
-                                )
-                                TrackArtwork(
-                                    palette = mosaicTiles[3].palette,
-                                    artworkModel = mosaicTiles[3].model,
-                                    contentDescription = null,
-                                    cornerRadius = 0.dp,
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .fillMaxHeight(),
-                                )
-                            }
-                        }
-                    }
+                PlaylistArtworkContent(
+                    playlist = playlist,
+                    contentDescription = "${playlist.name} cover",
+                    tiles = mosaicTiles,
+                    modifier = Modifier.fillMaxSize(),
+                )
 
-                    mosaicTiles.size == 1 -> {
-                        TrackArtwork(
-                            palette = mosaicTiles[0].palette,
-                            artworkModel = mosaicTiles[0].model,
-                            contentDescription = "${playlist.name} cover",
-                            cornerRadius = 0.dp,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    }
-
-                    else -> {
-                        PlaylistGeometricPlaceholder(
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    }
-                }
-
-                if (mosaicTiles.isNotEmpty()) {
+                val showBottomScrim = playlist.customCover is UiPlaylistCover.Image ||
+                    (playlist.customCover == null && mosaicTiles.isNotEmpty())
+                if (showBottomScrim) {
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
@@ -1044,6 +956,9 @@ fun PlaylistDetailScreen(
     onMoveEntry: (Int, Int) -> Unit = { _, _ -> },
     onRenamePlaylist: (String) -> Unit = {},
     onDeletePlaylist: () -> Unit = {},
+    onPickImageCover: () -> Unit = {},
+    onSelectIconCover: (String, String) -> Unit = { _, _ -> },
+    onResetCover: () -> Unit = {},
 ) {
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -1058,6 +973,7 @@ fun PlaylistDetailScreen(
     var showRenameDialog by remember { mutableStateOf(false) }
     var showDeleteDialog by remember { mutableStateOf(false) }
     var showAddTracksSheet by remember { mutableStateOf(false) }
+    var showCoverSheet by remember { mutableStateOf(false) }
 
     val entryKeys = remember(playlist.entries) {
         val counts = HashMap<Long, Int>(playlist.entries.size)
@@ -1076,12 +992,15 @@ fun PlaylistDetailScreen(
         }
     }
 
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.surface),
-        contentAlignment = Alignment.TopCenter,
+    Surface(
+        modifier = modifier.fillMaxSize(),
+        color = MaterialTheme.colorScheme.surface,
+        contentColor = MaterialTheme.colorScheme.onSurface,
     ) {
+        Box(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.TopCenter,
+        ) {
         if (isMediumOrWider) {
             Column(
                 modifier = Modifier
@@ -1099,6 +1018,10 @@ fun PlaylistDetailScreen(
                     onToggleEditMode = { isEditMode = !isEditMode },
                     onOpenMenu = { showMenu = true },
                     onDismissMenu = { showMenu = false },
+                    onChangeCoverClick = {
+                        showMenu = false
+                        showCoverSheet = true
+                    },
                     onRenameClick = {
                         showMenu = false
                         showRenameDialog = true
@@ -1119,24 +1042,13 @@ fun PlaylistDetailScreen(
                             .width(280.dp)
                             .padding(bottom = navBarBottom + bottomClearance),
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(220.dp)
-                                .clip(MaterialTheme.shapes.extraLarge),
-                        ) {
-                            if (playlist.artworkModel != null) {
-                                TrackArtwork(
-                                    palette = playlist.entries.firstNotNullOfOrNull { it.track?.artworkPalette }
-                                        ?: SonoArtworkPalettes.MidnightSignal,
-                                    artworkModel = playlist.artworkModel,
-                                    contentDescription = "${playlist.name} artwork",
-                                    cornerRadius = 28.dp,
-                                    modifier = Modifier.fillMaxSize(),
-                                )
-                            } else {
-                                PlaylistGeometricPlaceholder(modifier = Modifier.fillMaxSize())
-                            }
-                        }
+                        PlaylistHeroCover(
+                            playlist = playlist,
+                            size = 220.dp,
+                            cornerRadius = 28.dp,
+                            isEditMode = isEditMode,
+                            onClick = { showCoverSheet = true },
+                        )
                         Spacer(modifier = Modifier.height(SonoSpacing.lg))
                         Text(
                             text = playlist.name,
@@ -1237,6 +1149,10 @@ fun PlaylistDetailScreen(
                         onToggleEditMode = { isEditMode = !isEditMode },
                         onOpenMenu = { showMenu = true },
                         onDismissMenu = { showMenu = false },
+                        onChangeCoverClick = {
+                            showMenu = false
+                            showCoverSheet = true
+                        },
                         onRenameClick = {
                             showMenu = false
                             showRenameDialog = true
@@ -1254,24 +1170,13 @@ fun PlaylistDetailScreen(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(112.dp)
-                                .clip(MaterialTheme.shapes.extraLarge),
-                        ) {
-                            if (playlist.artworkModel != null) {
-                                TrackArtwork(
-                                    palette = playlist.entries.firstNotNullOfOrNull { it.track?.artworkPalette }
-                                        ?: SonoArtworkPalettes.MidnightSignal,
-                                    artworkModel = playlist.artworkModel,
-                                    contentDescription = "${playlist.name} artwork",
-                                    cornerRadius = 24.dp,
-                                    modifier = Modifier.fillMaxSize(),
-                                )
-                            } else {
-                                PlaylistGeometricPlaceholder(modifier = Modifier.fillMaxSize())
-                            }
-                        }
+                        PlaylistHeroCover(
+                            playlist = playlist,
+                            size = 112.dp,
+                            cornerRadius = 24.dp,
+                            isEditMode = isEditMode,
+                            onClick = { showCoverSheet = true },
+                        )
                         Spacer(modifier = Modifier.width(SonoSpacing.lg))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
@@ -1349,6 +1254,7 @@ fun PlaylistDetailScreen(
                 }
             }
         }
+        }
     }
 
     if (showRenameDialog) {
@@ -1402,6 +1308,67 @@ fun PlaylistDetailScreen(
             )
         }
     }
+
+    if (showCoverSheet) {
+        PlaylistCoverCustomizerSheet(
+            playlist = playlist,
+            onDismiss = { showCoverSheet = false },
+            onPickImageClick = onPickImageCover,
+            onApplyIconCover = onSelectIconCover,
+            onResetCover = onResetCover,
+        )
+    }
+}
+
+@Composable
+private fun PlaylistHeroCover(
+    playlist: UiPlaylist,
+    size: Dp,
+    cornerRadius: Dp,
+    isEditMode: Boolean,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .size(size)
+            .clip(RoundedCornerShape(cornerRadius))
+            .clickable(
+                onClickLabel = "Change playlist cover",
+                onClick = onClick,
+            ),
+    ) {
+        PlaylistArtworkContent(
+            playlist = playlist,
+            contentDescription = "${playlist.name} artwork",
+            modifier = Modifier.fillMaxSize(),
+        )
+
+        Surface(
+            shape = CircleShape,
+            color = if (isEditMode) {
+                MaterialTheme.colorScheme.primaryContainer
+            } else {
+                MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.90f)
+            },
+            contentColor = if (isEditMode) {
+                MaterialTheme.colorScheme.onPrimaryContainer
+            } else {
+                MaterialTheme.colorScheme.onSurface
+            },
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(8.dp)
+                .size(32.dp),
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = Icons.Rounded.Edit,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+        }
+    }
 }
 
 @Composable
@@ -1414,6 +1381,7 @@ private fun PlaylistDetailTopBar(
     onToggleEditMode: () -> Unit,
     onOpenMenu: () -> Unit,
     onDismissMenu: () -> Unit,
+    onChangeCoverClick: () -> Unit,
     onRenameClick: () -> Unit,
     onDeleteClick: () -> Unit,
 ) {
@@ -1477,6 +1445,16 @@ private fun PlaylistDetailTopBar(
                 expanded = showMenu,
                 onDismissRequest = onDismissMenu,
             ) {
+                DropdownMenuItem(
+                    text = { Text("Change cover") },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Rounded.Image,
+                            contentDescription = null,
+                        )
+                    },
+                    onClick = onChangeCoverClick,
+                )
                 DropdownMenuItem(
                     text = { Text("Rename") },
                     onClick = onRenameClick,
@@ -1564,9 +1542,14 @@ private fun PlaylistEntryRow(
         }
 
         if (isEditMode) {
+            val reorderButtonColors = IconButtonDefaults.iconButtonColors(
+                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f),
+            )
             IconButton(
                 onClick = onMoveUp,
                 enabled = index > 0,
+                colors = reorderButtonColors,
             ) {
                 Icon(
                     imageVector = Icons.Rounded.KeyboardArrowUp,
@@ -1576,13 +1559,19 @@ private fun PlaylistEntryRow(
             IconButton(
                 onClick = onMoveDown,
                 enabled = index < totalCount - 1,
+                colors = reorderButtonColors,
             ) {
                 Icon(
                     imageVector = Icons.Rounded.KeyboardArrowDown,
                     contentDescription = "Move down",
                 )
             }
-            IconButton(onClick = onRemove) {
+            IconButton(
+                onClick = onRemove,
+                colors = IconButtonDefaults.iconButtonColors(
+                    contentColor = MaterialTheme.colorScheme.error,
+                ),
+            ) {
                 Icon(
                     imageVector = Icons.Rounded.Close,
                     contentDescription = "Remove from playlist",

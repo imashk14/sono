@@ -47,6 +47,12 @@ class SonoBackupCodecTest {
                 autoMixesEnabled = false,
                 songSortOrder = "ARTIST_ASC",
             ),
+            playlistIconCovers = mapOf(
+                "night mix.m3u8" to BackupPlaylistIconCover(
+                    iconKey = "nightlight",
+                    colorKey = "midnight",
+                ),
+            ),
         )
 
         val encoded = SonoBackupCodec.encode(original)
@@ -278,5 +284,18 @@ class SonoBackupCodecTest {
 
         assertEquals(listOf(10L, 20L), resolved)
         assertTrue(resolved.size == 2)
+    }
+
+    @Test
+    fun `decode defaults playlistIconCovers to emptyMap when absent in legacy payloads`() {
+        val legacyJson = """
+            {
+              "schemaVersion": 1,
+              "exportedAtMs": 1700000000000,
+              "listeningEvents": []
+            }
+        """.trimIndent().toByteArray(Charsets.UTF_8)
+        val decoded = SonoBackupCodec.decode(legacyJson)
+        assertEquals(emptyMap<String, BackupPlaylistIconCover>(), decoded.playlistIconCovers)
     }
 }
