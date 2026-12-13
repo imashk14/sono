@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="512"
+    android:viewportHeight="512">
+    <group
+        android:translateX="256"
+        android:translateY="256"
+        android:scaleX="0.65"
+        android:scaleY="0.65">
+        <group
+            android:translateX="-256"
+            android:translateY="-255">
+
+            <!-- Left stem -->
+            <path
+                android:fillColor="#FF000000"
+                android:pathData="M172,154 A22,22 0 0,1 216,154 V362 A22,22 0 0,1 172,362 Z" />
+
+            <!-- Right stem -->
+            <path
+                android:fillColor="#FF000000"
+                android:pathData="M372,114 A22,22 0 0,1 416,114 V322 A22,22 0 0,1 372,322 Z" />
+
+            <!-- Left notehead -->
+            <group
+                android:pivotX="154"
+                android:pivotY="372"
+                android:rotation="-11">
+                <path
+                    android:fillColor="#FF000000"
+                    android:pathData="M94,372 A60,45 0 1,1 214,372 A60,45 0 1,1 94,372 Z" />
+            </group>
+
+            <!-- Right notehead -->
+            <group
+                android:pivotX="354"
+                android:pivotY="332"
+                android:rotation="-11">
+                <path
+                    android:fillColor="#FF000000"
+                    android:pathData="M294,332 A60,45 0 1,1 414,332 A60,45 0 1,1 294,332 Z" />
+            </group>
+
+            <!-- Slanted top pill beam -->
+            <group
+                android:translateX="194"
+                android:translateY="154"
+                android:rotation="-11.31">
+                <path
+                    android:fillColor="#FF000000"
+                    android:pathData="M0,-24 H204 A24,24 0 0,1 204,24 H0 A24,24 0 0,1 0,-24 Z" />
+            </group>
+
+        </group>
+    </group>
+</vector>
