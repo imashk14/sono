@@ -5,6 +5,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import dev.imashk.sono.core.ui.components.distributeNavPillTabWidths
 import dev.imashk.sono.core.ui.components.segmentedListItemShape
 import dev.imashk.sono.core.ui.screens.TrackTransitionDirection
 import dev.imashk.sono.core.ui.screens.evaluateSwipeSkip
@@ -203,6 +204,34 @@ class ExpressiveUiComponentsTest {
                 canSwipeNext = false,
             ),
         )
+    }
+
+    @Test
+    fun `distributeNavPillTabWidths preserves intrinsic tab widths and prioritizes selected tab surplus`() {
+        val preferred = intArrayOf(68, 72, 96)
+        val widths = distributeNavPillTabWidths(
+            preferredWidths = preferred,
+            selectionFractions = floatArrayOf(1f, 0f, 0f),
+            availableWidth = 288,
+        )
+
+        assertEquals(288, widths.sum())
+        for (i in preferred.indices) {
+            assertTrue("Tab $i width ${widths[i]} < preferred ${preferred[i]}", widths[i] >= preferred[i])
+        }
+        assertTrue((widths[0] - preferred[0]) > (widths[1] - preferred[1]))
+        assertTrue((widths[0] - preferred[0]) > (widths[2] - preferred[2]))
+
+        val cramped = distributeNavPillTabWidths(
+            preferredWidths = preferred,
+            selectionFractions = floatArrayOf(1f, 0f, 0f),
+            availableWidth = 180,
+        )
+
+        assertEquals(180, cramped.sum())
+        assertTrue(cramped.all { it > 0 })
+        assertTrue(cramped[2] > cramped[1])
+        assertTrue(cramped[1] >= cramped[0])
     }
 
     private fun contrastRatio(first: Color, second: Color): Double {

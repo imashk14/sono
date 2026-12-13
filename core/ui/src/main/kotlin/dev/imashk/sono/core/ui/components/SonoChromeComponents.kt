@@ -61,6 +61,7 @@ import androidx.compose.material3.PermanentDrawerSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -76,6 +77,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -83,6 +85,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.graphics.shapes.Morph
@@ -484,14 +487,23 @@ fun SonoFloatingBottomBar(
             color = MaterialTheme.colorScheme.surfaceContainerLow,
             shadowElevation = 3.dp,
         ) {
-            Row(
+            val tabs = SonoTopLevelTab.entries
+            val selectionFractions = tabs.map { tab ->
+                animateFloatAsState(
+                    targetValue = if (tab == selectedTab) 1f else 0f,
+                    animationSpec = spatialSpec,
+                    label = "navPillSelection_${tab.name}",
+                )
+            }
+
+            NavPillTabsLayout(
+                selectionFractions = selectionFractions,
+                itemSpacing = SonoSpacing.xs,
                 modifier = Modifier
-                    .fillMaxWidth()
+                    .fillMaxSize()
                     .padding(horizontal = SonoSpacing.xs + 2.dp, vertical = SonoSpacing.xs + 2.dp),
-                horizontalArrangement = Arrangement.spacedBy(SonoSpacing.xs),
-                verticalAlignment = Alignment.CenterVertically,
             ) {
-                SonoTopLevelTab.entries.forEach { tab ->
+                tabs.forEach { tab ->
                     val isSelected = tab == selectedTab
                     val containerColor by animateColorAsState(
                         targetValue = if (isSelected) {
@@ -511,15 +523,9 @@ fun SonoFloatingBottomBar(
                         animationSpec = effectsSpec,
                         label = "navPillContent",
                     )
-                    val tabWeight by animateFloatAsState(
-                        targetValue = if (isSelected) 1.08f else 0.96f,
-                        animationSpec = spatialSpec,
-                        label = "navPillWeight",
-                    )
 
                     Row(
                         modifier = Modifier
-                            .weight(tabWeight)
                             .fillMaxHeight()
                             .defaultMinSize(minHeight = 48.dp)
                             .clip(CircleShape)
@@ -531,7 +537,7 @@ fun SonoFloatingBottomBar(
                                 role = Role.Tab,
                                 onClick = { onTabSelected(tab) },
                             )
-                            .padding(horizontal = SonoSpacing.sm),
+                            .padding(horizontal = SonoSpacing.xs + 2.dp),
                         horizontalArrangement = Arrangement.Center,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -541,7 +547,7 @@ fun SonoFloatingBottomBar(
                             tint = contentColor,
                             modifier = Modifier.size(18.dp),
                         )
-                        Spacer(modifier = Modifier.width(SonoSpacing.xs + 1.dp))
+                        Spacer(modifier = Modifier.width(SonoSpacing.xs))
                         Text(
                             text = tab.label,
                             style = if (isSelected) {
@@ -567,6 +573,113 @@ fun SonoFloatingBottomBar(
             modifier = Modifier.size(62.dp),
         )
     }
+}
+
+@Composable
+private fun NavPillTabsLayout(
+    selectionFractions: List<State<Float>>,
+    itemSpacing: Dp,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    Layout(
+        content = content,
+        modifier = modifier,
+    ) { measurables, constraints ->
+        if (measurables.isEmpty()) {
+            return@Layout layout(constraints.minWidth, constraints.minHeight) {}
+        }
+
+        val count = measurables.size
+        val spacingPx = itemSpacing.roundToPx()
+        val totalSpacing = spacingPx * (count - 1)
+        val height = if (constraints.hasBoundedHeight) {
+            constraints.maxHeight
+        } else {
+            measurables.maxOf { it.maxIntrinsicHeight(Constraints.Infinity) }
+                .coerceAtLeast(constraints.minHeight)
+        }
+        val preferredWidths = IntArray(count) { i ->
+            measurables[i].maxIntrinsicWidth(height)
+        }
+        val totalWidth = if (constraints.hasBoundedWidth) {
+            constraints.maxWidth
+        } else {
+            (preferredWidths.sum() + totalSpacing).coerceAtLeast(constraints.minWidth)
+        }
+        val availableWidth = (totalWidth - totalSpacing).coerceAtLeast(0)
+        val fractions = FloatArray(count) { i ->
+            selectionFractions.getOrNull(i)?.value ?: 0f
+        }
+        val tabWidths = distributeNavPillTabWidths(
+            preferredWidths = preferredWidths,
+            selectionFractions = fractions,
+            availableWidth = availableWidth,
+        )
+        val placeables = measurables.mapIndexed { index, measurable ->
+            measurable.measure(Constraints.fixed(width = tabWidths[index], height = height))
+        }
+
+        layout(width = totalWidth, height = height) {
+            var x = 0
+            placeables.forEach { placeable ->
+                placeable.placeRelative(x = x, y = 0)
+                x += placeable.width + spacingPx
+            }
+        }
+    }
+}
+
+internal fun distributeNavPillTabWidths(
+    preferredWidths: IntArray,
+    selectionFractions: FloatArray,
+    availableWidth: Int,
+): IntArray {
+    if (preferredWidths.isEmpty()) return IntArray(0)
+
+    val count = preferredWidths.size
+    val clampedAvailable = availableWidth.coerceAtLeast(0)
+    val sanitizedPreferred = IntArray(count) { preferredWidths[it].coerceAtLeast(0) }
+    val totalPreferred = sanitizedPreferred.sum()
+
+    if (totalPreferred == 0) {
+        val base = clampedAvailable / count
+        val remainder = clampedAvailable % count
+        return IntArray(count) { i -> base + if (i < remainder) 1 else 0 }
+    }
+
+    if (clampedAvailable >= totalPreferred) {
+        val surplus = clampedAvailable - totalPreferred
+        val weights = FloatArray(count) { i ->
+            1f + 0.45f * selectionFractions.getOrElse(i) { 0f }.coerceIn(0f, 1f)
+        }
+        val totalWeight = weights.sum().coerceAtLeast(0.001f)
+        val extras = IntArray(count) { i ->
+            (surplus * (weights[i] / totalWeight)).toInt()
+        }
+        var remainder = surplus - extras.sum()
+        val order = (0 until count).sortedByDescending { weights[it] }
+        var idx = 0
+        while (remainder > 0) {
+            extras[order[idx % count]] += 1
+            remainder -= 1
+            idx += 1
+        }
+        return IntArray(count) { i -> sanitizedPreferred[i] + extras[i] }
+    }
+
+    val result = IntArray(count) { i ->
+        ((clampedAvailable.toLong() * sanitizedPreferred[i]) / totalPreferred).toInt()
+    }
+    var remainder = clampedAvailable - result.sum()
+    val order = (0 until count).sortedByDescending { sanitizedPreferred[it] }
+    var idx = 0
+    while (remainder > 0) {
+        result[order[idx % count]] += 1
+        remainder -= 1
+        idx += 1
+    }
+    return result
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)

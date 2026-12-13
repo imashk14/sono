@@ -308,6 +308,14 @@ fun HomeScreen(
                             onPlayFavorites = onPlayFavorites,
                             onOpenPlaylists = onOpenPlaylists,
                         )
+                        Spacer(modifier = Modifier.height(SonoSpacing.md))
+                    }
+
+                    item(key = "listening_stats_teaser") {
+                        HomeListeningStatsCard(
+                            summary = uiState.homeListeningSummary,
+                            onClick = onOpenListeningStats,
+                        )
                         Spacer(modifier = Modifier.height(SonoSpacing.xl))
                     }
                 }
@@ -348,16 +356,6 @@ fun HomeScreen(
                 }
 
                 val currentMix = uiState.autoTimePlaylists.firstOrNull { it.isCurrentSlot }
-                if (uiState.tracks.isNotEmpty()) {
-                    item(key = "listening_stats_teaser") {
-                        HomeListeningStatsCard(
-                            summary = uiState.homeListeningSummary,
-                            onClick = onOpenListeningStats,
-                        )
-                        Spacer(modifier = Modifier.height(if (currentMix != null) SonoSpacing.sm else SonoSpacing.xl))
-                    }
-                }
-
                 if (currentMix != null) {
                     item(key = "home_routine_mix") {
                         HomeRoutineMixCard(
