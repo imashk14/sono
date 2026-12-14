@@ -60,9 +60,8 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.CloudDownload
-import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -238,14 +237,15 @@ private data class ActiveSwipeCommit(
 @Composable
 fun NowPlayingScreen(
     playback: PlaybackUiState,
-    isFavorite: Boolean,
     onBackClick: () -> Unit,
-    onToggleFavorite: () -> Unit,
     onSeekTo: (Long) -> Unit,
     onTogglePlayPause: () -> Unit,
     onSkipPrevious: () -> Unit,
     onSkipNext: () -> Unit,
     modifier: Modifier = Modifier,
+    isFavorite: Boolean = false,
+    onToggleFavorite: () -> Unit = {},
+    onOpenTrackInfo: () -> Unit = {},
     onSwipePrevious: () -> Unit = onSkipPrevious,
     lyrics: LyricsUiState = LyricsUiState(),
     onRequestLyrics: (Long) -> Unit = {},
@@ -420,9 +420,8 @@ fun NowPlayingScreen(
                 NowPlayingTopBar(
                     showLyrics = showLyrics,
                     hasTrack = track != null,
-                    isFavorite = isFavorite,
                     onBackClick = onBackClick,
-                    onToggleFavorite = onToggleFavorite,
+                    onOpenTrackInfo = onOpenTrackInfo,
                 )
 
                 if (useSideBySide) {
@@ -790,16 +789,9 @@ private fun rememberSmoothPositionMs(
 private fun NowPlayingTopBar(
     showLyrics: Boolean,
     hasTrack: Boolean,
-    isFavorite: Boolean,
     onBackClick: () -> Unit,
-    onToggleFavorite: () -> Unit,
+    onOpenTrackInfo: () -> Unit,
 ) {
-    val favoriteScale by animateFloatAsState(
-        targetValue = if (isFavorite) 1.08f else 1f,
-        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
-        label = "favoriteIconScale",
-    )
-
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -832,44 +824,24 @@ private fun NowPlayingTopBar(
             color = MaterialTheme.colorScheme.onSurface,
         )
 
-        ActionIconTooltip(
-            label = if (isFavorite) "Remove from favorites" else "Add to favorites",
-        ) {
-            FilledTonalIconToggleButton(
-                checked = isFavorite,
-                onCheckedChange = { onToggleFavorite() },
+        ActionIconTooltip(label = "Track info") {
+            FilledTonalIconButton(
+                onClick = onOpenTrackInfo,
                 enabled = hasTrack,
-                shapes = IconButtonDefaults.toggleableShapes(
+                shapes = IconButtonDefaults.shapes(
                     shape = CircleShape,
                     pressedShape = RoundedCornerShape(14.dp),
-                    checkedShape = RoundedCornerShape(16.dp),
                 ),
-                colors = IconButtonDefaults.filledTonalIconToggleButtonColors(
+                colors = IconButtonDefaults.filledTonalIconButtonColors(
                     containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                     contentColor = MaterialTheme.colorScheme.onSurface,
-                    checkedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                    checkedContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                 ),
-                modifier = Modifier
-                    .size(48.dp)
-                    .semantics {
-                        stateDescription = if (isFavorite) "Favorited" else "Not favorited"
-                    },
+                modifier = Modifier.size(48.dp),
             ) {
                 Icon(
-                    imageVector = if (isFavorite) {
-                        Icons.Rounded.Favorite
-                    } else {
-                        Icons.Rounded.FavoriteBorder
-                    },
-                    contentDescription = if (isFavorite) {
-                        "Remove from favorites"
-                    } else {
-                        "Add to favorites"
-                    },
-                    modifier = Modifier
-                        .size(22.dp)
-                        .scale(favoriteScale),
+                    imageVector = Icons.Rounded.Info,
+                    contentDescription = "Track info",
+                    modifier = Modifier.size(22.dp),
                 )
             }
         }

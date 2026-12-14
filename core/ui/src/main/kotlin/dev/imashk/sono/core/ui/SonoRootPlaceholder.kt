@@ -89,6 +89,7 @@ import androidx.navigation3.ui.NavDisplay
 import androidx.navigationevent.NavigationEvent
 import dev.imashk.sono.core.data.preferences.AppThemeMode
 import dev.imashk.sono.core.data.preferences.SongSortOrder
+import dev.imashk.sono.core.model.TrackMetadataEdit
 import dev.imashk.sono.core.ui.components.PlaylistIconCoverArt
 import dev.imashk.sono.core.ui.components.QueueBottomSheet
 import dev.imashk.sono.core.ui.components.SettingsBottomSheet
@@ -97,6 +98,7 @@ import dev.imashk.sono.core.ui.components.SonoNavigationDrawerContent
 import dev.imashk.sono.core.ui.components.SonoNavigationRail
 import dev.imashk.sono.core.ui.components.SonoTopLevelTab
 import dev.imashk.sono.core.ui.components.TrackArtwork
+import dev.imashk.sono.core.ui.components.TrackInfoBottomSheet
 import dev.imashk.sono.core.ui.components.segmentedListItemShape
 import dev.imashk.sono.core.ui.model.LibrarySection
 import dev.imashk.sono.core.ui.model.SonoArtworkPalettes
@@ -451,6 +453,9 @@ fun SonoAppShell(
                     onKeepConflict = viewModel::keepConflictPlaylist,
                     onRequestLyrics = viewModel::loadLyricsForTrack,
                     onFetchLyrics = viewModel::fetchLyricsForTrack,
+                    onLoadTrackInfo = viewModel::loadTrackInfo,
+                    onSaveTrackMetadata = viewModel::saveTrackMetadata,
+                    onClearTrackInfoError = viewModel::clearTrackInfoError,
                     onCreatePlaylist = { name, initialTrackId ->
                         viewModel.createPlaylist(name = name, initialTrackId = initialTrackId)
                     },
@@ -536,6 +541,9 @@ fun SonoAppContent(
     onKeepConflict: (String) -> Unit = {},
     onRequestLyrics: (Long) -> Unit = {},
     onFetchLyrics: (Long) -> Unit = {},
+    onLoadTrackInfo: (Long) -> Unit = {},
+    onSaveTrackMetadata: (Long, TrackMetadataEdit, () -> Unit) -> Unit = { _, _, _ -> },
+    onClearTrackInfoError: () -> Unit = {},
     onCreatePlaylist: (String, Long?) -> Unit = { _, _ -> },
     onAddTrackToPlaylist: (Long, Long) -> Unit = { _, _ -> },
     onRemovePlaylistEntry: (Long, Long, Int) -> Unit = { _, _, _ -> },
@@ -575,6 +583,7 @@ fun SonoAppContent(
     var showCreatePlaylistForTrackDialog by remember { mutableStateOf(false) }
     var showQueueSheet by remember { mutableStateOf(false) }
     var showSettingsSheet by remember { mutableStateOf(false) }
+    var showTrackInfoSheet by remember { mutableStateOf(false) }
 
     val adaptiveInfo = currentWindowAdaptiveInfoV2()
     val useExpandedDrawer = adaptiveInfo.windowSizeClass.isWidthAtLeastBreakpoint(
@@ -1015,6 +1024,11 @@ fun SonoAppContent(
                                 isFavorite = uiState.isCurrentTrackFavorite,
                                 onBackClick = { navState.navigateBack() },
                                 onToggleFavorite = onToggleFavorite,
+                                onOpenTrackInfo = {
+                                    val trackId = uiState.playback.currentTrack?.id ?: return@NowPlayingScreen
+                                    onLoadTrackInfo(trackId)
+                                    showTrackInfoSheet = true
+                                },
                                 onSeekTo = onSeekTo,
                                 onTogglePlayPause = onTogglePlayPause,
                                 onSkipPrevious = onSkipPrevious,
@@ -1190,6 +1204,26 @@ fun SonoAppContent(
             onForceRescanClick = onForceRescanClick,
             onChangeFolderClick = onChangeFolderClick,
         )
+    }
+
+    if (showTrackInfoSheet) {
+        val track = uiState.playback.currentTrack
+        if (track != null) {
+            TrackInfoBottomSheet(
+                track = track,
+                trackInfo = uiState.trackInfo,
+                onDismiss = {
+                    onClearTrackInfoError()
+                    showTrackInfoSheet = false
+                },
+                onSaveMetadata = { edit, onSaved ->
+                    onSaveTrackMetadata(track.id, edit, onSaved)
+                },
+                onClearError = onClearTrackInfoError,
+            )
+        } else {
+            showTrackInfoSheet = false
+        }
     }
 }
 

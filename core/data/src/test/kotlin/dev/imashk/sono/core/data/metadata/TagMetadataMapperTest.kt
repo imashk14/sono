@@ -5,6 +5,9 @@ import com.kyant.taglib.Metadata
 import com.kyant.taglib.Picture
 import com.kyant.taglib.PropertyMap
 import dev.imashk.sono.core.data.saf.ScannedAudioFile
+import dev.imashk.sono.core.model.Track
+import dev.imashk.sono.core.model.TrackMetadataEdit
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -98,5 +101,112 @@ class TagMetadataMapperTest {
         assertEquals(0, payload.entity.bitrateKbps)
         assertEquals(0, payload.entity.sampleRateHz)
         assertFalse(payload.entity.hasEmbeddedArt)
+    }
+
+    @Test
+    fun `applyMetadataEdit merges tags, splits multi-value fields, cleans aliases, and preserves untouched tags`() {
+        val existing = PropertyMap().apply {
+            put("title", arrayOf("Old Title"))
+            put("ALBUM ARTIST", arrayOf("Legacy Album Artist"))
+            put("year", arrayOf("2020"))
+            put("track", arrayOf("1"))
+            put("disc", arrayOf("1"))
+            put("REPLAYGAIN_TRACK_GAIN", arrayOf("-6.5 dB"))
+            put("LYRICS", arrayOf("[00:10.00]Hello"))
+            put("MUSICBRAINZ_TRACKID", arrayOf("mbid-123"))
+        }
+
+        val updated = TagMetadataMapper.applyMetadataEdit(
+            existing = existing,
+            edit = TrackMetadataEdit(
+                title = "  New Title  ",
+                artists = "Artist One, Artist Two, Artist One",
+                album = "New Album",
+                albumArtist = "New Album Artist",
+                genres = "Electronic, Ambient",
+                year = "2026",
+                trackNumber = "4",
+                discNumber = "",
+                comment = "Mastered 24-bit",
+            ),
+        )
+
+        assertArrayEquals(arrayOf("New Title"), updated["TITLE"])
+        assertArrayEquals(arrayOf("Artist One", "Artist Two"), updated["ARTIST"])
+        assertArrayEquals(arrayOf("New Album"), updated["ALBUM"])
+        assertArrayEquals(arrayOf("New Album Artist"), updated["ALBUMARTIST"])
+        assertFalse(updated.containsKey("ALBUM ARTIST"))
+        assertArrayEquals(arrayOf("Electronic", "Ambient"), updated["GENRE"])
+        assertArrayEquals(arrayOf("2026"), updated["DATE"])
+        assertFalse(updated.containsKey("year"))
+        assertArrayEquals(arrayOf("4"), updated["TRACKNUMBER"])
+        assertFalse(updated.containsKey("track"))
+        assertFalse(updated.containsKey("DISCNUMBER"))
+        assertFalse(updated.containsKey("disc"))
+        assertArrayEquals(arrayOf("Mastered 24-bit"), updated["COMMENT"])
+
+        // Untouched tags preserved verbatim
+        assertArrayEquals(arrayOf("-6.5 dB"), updated["REPLAYGAIN_TRACK_GAIN"])
+        assertArrayEquals(arrayOf("[00:10.00]Hello"), updated["LYRICS"])
+        assertArrayEquals(arrayOf("mbid-123"), updated["MUSICBRAINZ_TRACKID"])
+    }
+
+    @Test
+    fun `toTrackFileDetails combines live audio properties and tag fallbacks`() {
+        val track = Track(
+            id = 7L,
+            relativePath = "Ambient/Track.flac",
+            documentUri = "content://tree/7",
+            folderPath = "Ambient",
+            title = "Fallback Title",
+            albumTitle = "Fallback Album",
+            albumArtist = "Fallback Album Artist",
+            albumKey = "fallback album::fallback album artist",
+            artistsDisplay = "Fallback Artist",
+            artists = listOf("Fallback Artist"),
+            genres = listOf("Ambient"),
+            trackNumber = 2,
+            discNumber = 1,
+            releaseYear = 2024,
+            durationMs = 200_000L,
+            bitrateKbps = 900,
+            sampleRateHz = 44_100,
+            hasEmbeddedArt = true,
+            lastModified = 100L,
+            fileSize = 24_000_000L,
+        )
+
+        val liveDetails = TagMetadataMapper.toTrackFileDetails(
+            track = track,
+            audioProperties = AudioProperties(
+                length = 215_000,
+                bitrate = 1024,
+                sampleRate = 96_000,
+                channels = 2,
+            ),
+            metadata = Metadata(
+                propertyMap = PropertyMap().apply {
+                    put("COMMENT", arrayOf("Vinyl rip"))
+                },
+                pictures = emptyArray(),
+            ),
+        )
+        assertEquals("FLAC", liveDetails.formatLabel)
+        assertTrue(liveDetails.isLossless)
+        assertEquals(1024, liveDetails.bitrateKbps)
+        assertEquals(96_000, liveDetails.sampleRateHz)
+        assertEquals(2, liveDetails.channels)
+        assertEquals("Fallback Title", liveDetails.title)
+        assertEquals("Vinyl rip", liveDetails.comment)
+
+        val fallbackDetails = TagMetadataMapper.toTrackFileDetails(
+            track = track,
+            audioProperties = null,
+            metadata = null,
+        )
+        assertEquals(900, fallbackDetails.bitrateKbps)
+        assertEquals(44_100, fallbackDetails.sampleRateHz)
+        assertEquals(0, fallbackDetails.channels)
+        assertEquals("2024", fallbackDetails.year)
     }
 }

@@ -36,7 +36,7 @@
 
 ### 📂 Syncthing-Ready Library & Metadata
 - **Folder-Scoped Access:** Pick your `Music/` folder once—no broad storage permissions required. Fast incremental scans keep large libraries snappy.
-- **Rich Tags & Artwork:** Full support for `.flac` and `.mp3` tags—including multi-value artists and genres, album artists, disc/track numbers, release year, bitrate/sample rate info, and embedded or folder cover art.
+- **Rich Tags & In-App Tag Editor:** Full support for `.flac` and `.mp3` tags—including multi-value artists and genres, album artists, disc/track numbers, release year, bitrate/sample rate/channel info, and embedded or folder cover art—with an in-app **Track Info & Tag Editor** that writes tag changes directly back to the audio file while preserving lyrics and ReplayGain tags.
 - **Private & Offline-First:** No accounts, no analytics, and no background telemetry. Network access is only used if you opt into automatic lyrics lookup.
 
 ### 🔄 Live Two-Way `.m3u` Playlist Sync
@@ -53,14 +53,14 @@
 - **Expressive Theming:** Dynamic wallpaper colors, System / Light / Dark modes, optional AMOLED pure black surfaces, and toggleable per-track album-art theming.
 - **Adaptive Layout:** Floating navigation bar on phones, navigation rail/drawer on larger screens, and a pinned search bar across Home, Songs, and Playlists.
 - **Custom Playlist Covers:** Personalize playlists with your own images or expressive icon and color presets.
-- **Swipeable Now Playing & Widget:** Blurred artwork backdrop, swipe-to-skip cover art, squiggly progress slider, codec/quality badge, draggable queue sheet, and a Material 3 home screen widget.
+- **Swipeable Now Playing & Widget:** Blurred artwork backdrop, swipe-to-skip cover art, squiggly progress slider, codec/quality badge, Track Info (`i`) & tag editor sheet, draggable queue sheet, and a Material 3 home screen widget.
 
 ### 🎤 Synced Lyrics & LRCLIB Auto-Fetch
 - **Synced & Embedded Lyrics:** Displays `.lrc` sidecars and embedded lyrics on the Now Playing screen with tap-to-seek.
 - **LRCLIB Auto-Fetch:** Optionally downloads synced lyrics from LRCLIB and saves `.lrc` sidecars directly into `Music/` so Syncthing syncs them across your devices.
 
 ### 📊 Listening Stats, Auto Mixes & Synced Backup
-- **Listening Stats:** Track your top songs, artists, albums, genres, and day-part listening habits across selectable time ranges.
+- **Listening Stats:** Track your top songs, artists, albums, playlists, genres, and day-part listening habits across selectable time ranges.
 - **Automatic Time-of-Day Mixes:** Personalized mixes generated from your listening patterns, ready to play or save as `.m3u` playlists.
 - **Cross-Device Backup:** Automatically backs up listening stats, playlist covers, and preferences to `.sono-backup.json` in `Music/` with Syncthing conflict handling and restore controls.
 
@@ -89,7 +89,7 @@ Pre-built APKs are available on [GitHub Releases](https://github.com/imashk14/so
 
 ## 🛠️ Building
 
-Requires **Android Studio** / **JDK 17+**, AGP `9.5.3`, Kotlin `2.4.0`, and Android SDK `compileSdk = 37` (`minSdk = 31`).
+Requires **Android Studio** / **JDK 17+**, AGP `9.5.3`, Kotlin `2.4.0`, and Android SDK `compileSdk = 37` (`minSdk = 31`). Debug builds use `dev.imashk.sono.debug` (**Sono Debug**) so they can be installed side-by-side with release builds (`dev.imashk.sono`).
 
 ```bash
 ./gradlew :app:assembleDebug

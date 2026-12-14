@@ -108,4 +108,37 @@ data class ListeningEvent(
     val playlistName: String? = null,
 )
 
+data class TrackFileDetails(
+    val trackId: Long,
+    val relativePath: String,
+    val fileSizeBytes: Long,
+    val durationMs: Long,
+    val formatLabel: String,
+    val isLossless: Boolean,
+    val bitrateKbps: Int,
+    val sampleRateHz: Int,
+    val channels: Int,
+    val title: String,
+    val artists: String,
+    val album: String,
+    val albumArtist: String,
+    val genres: String,
+    val year: String,
+    val trackNumber: String,
+    val discNumber: String,
+    val comment: String,
+)
+
+data class TrackMetadataEdit(
+    val title: String,
+    val artists: String,
+    val album: String,
+    val albumArtist: String,
+    val genres: String,
+    val year: String,
+    val trackNumber: String,
+    val discNumber: String,
+    val comment: String,
+)
+
 

@@ -307,6 +307,30 @@ class PlayerConnection @Inject constructor(
         }
     }
 
+    fun updateQueuedTrackMetadata(updatedTrack: Track) {
+        withController { controller ->
+            val folderArt = libraryRepository.folderArtUris.value[updatedTrack.folderPath]
+            val targetId = updatedTrack.id
+            var replacedAny = false
+            for (index in 0 until controller.mediaItemCount) {
+                val existing = controller.getMediaItemAt(index)
+                if (existing.mediaId.toLongOrNull() == targetId) {
+                    val updatedItem = MediaItemMapper.toMediaItem(
+                        track = updatedTrack,
+                        folderArtUri = folderArt,
+                        playlistId = MediaItemMapper.playlistIdFrom(existing),
+                        playlistName = MediaItemMapper.playlistNameFrom(existing),
+                    )
+                    controller.replaceMediaItem(index, updatedItem)
+                    replacedAny = true
+                }
+            }
+            if (replacedAny) {
+                syncFromPlayer(controller)
+            }
+        }
+    }
+
     @OptIn(UnstableApi::class)
     private fun syncFromPlayer(player: Player) {
         val count = player.mediaItemCount

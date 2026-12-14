@@ -30,6 +30,8 @@ import dev.imashk.sono.core.model.ListeningEvent
 import dev.imashk.sono.core.model.Playlist
 import dev.imashk.sono.core.model.PlaylistEntry
 import dev.imashk.sono.core.model.Track
+import dev.imashk.sono.core.model.TrackFileDetails
+import dev.imashk.sono.core.model.TrackMetadataEdit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -470,6 +472,24 @@ class LibraryRepository @Inject constructor(
         }
     }
 
+    suspend fun loadTrackFileDetails(track: Track): TrackFileDetails = withContext(Dispatchers.IO) {
+        tagLibMetadataReader.readTrackFileDetails(track)
+    }
+
+    suspend fun updateTrackMetadata(
+        track: Track,
+        edit: TrackMetadataEdit,
+    ): Result<Track> = withContext(Dispatchers.IO) {
+        tagLibMetadataReader.writeTrackMetadata(track = track, edit = edit).map { payload ->
+            libraryDao.applyTrackSync(
+                upserts = listOf(payload),
+                uriUpdates = emptyMap(),
+                deleteIds = emptyList(),
+            )
+            payload.toDomainTrack()
+        }
+    }
+
     suspend fun syncLibrary(
         forceFullRescan: Boolean = false,
         isAutomatic: Boolean = false,
@@ -638,6 +658,37 @@ class LibraryRepository @Inject constructor(
             hasEmbeddedArt = track.hasEmbeddedArt,
             lastModified = track.lastModified,
             fileSize = track.fileSize,
+        )
+    }
+
+    private fun TrackUpsertPayload.toDomainTrack(): Track {
+        val trackArtistNames = trackArtists.ifEmpty {
+            entity.artistsDisplay
+                .split(',')
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+        }
+        return Track(
+            id = entity.id,
+            relativePath = entity.relativePath,
+            documentUri = entity.documentUri,
+            folderPath = entity.folderPath,
+            title = entity.title,
+            albumTitle = entity.albumTitle,
+            albumArtist = entity.albumArtist,
+            albumKey = entity.albumKey,
+            artistsDisplay = entity.artistsDisplay,
+            artists = trackArtistNames,
+            genres = genres,
+            trackNumber = entity.trackNumber,
+            discNumber = entity.discNumber,
+            releaseYear = entity.releaseYear,
+            durationMs = entity.durationMs,
+            bitrateKbps = entity.bitrateKbps,
+            sampleRateHz = entity.sampleRateHz,
+            hasEmbeddedArt = entity.hasEmbeddedArt,
+            lastModified = entity.lastModified,
+            fileSize = entity.fileSize,
         )
     }
 

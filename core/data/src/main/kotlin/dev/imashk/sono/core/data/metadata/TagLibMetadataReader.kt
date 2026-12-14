@@ -1,6 +1,7 @@
 package dev.imashk.sono.core.data.metadata
 
 import android.content.Context
+import android.provider.DocumentsContract
 import androidx.core.net.toUri
 import com.kyant.taglib.AudioProperties
 import com.kyant.taglib.AudioPropertiesReadStyle
@@ -11,6 +12,10 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import dev.imashk.sono.core.data.saf.ScannedAudioFile
 import dev.imashk.sono.core.database.dao.TrackUpsertPayload
 import dev.imashk.sono.core.database.entity.TrackEntity
+import dev.imashk.sono.core.model.Track
+import dev.imashk.sono.core.model.TrackFileDetails
+import dev.imashk.sono.core.model.TrackMetadataEdit
+import java.io.IOException
 import java.text.Normalizer
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -64,6 +69,108 @@ class TagLibMetadataReader @Inject constructor(
         }
     } catch (_: Exception) {
         null
+    }
+
+    fun readTrackFileDetails(track: Track): TrackFileDetails {
+        return try {
+            val uri = track.documentUri.toUri()
+            context.contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
+                val audioProps: AudioProperties? = pfd.dup().use { duped ->
+                    TagLib.getAudioProperties(duped.detachFd(), AudioPropertiesReadStyle.Average)
+                }
+                val metadata: Metadata? = pfd.dup().use { duped ->
+                    TagLib.getMetadata(duped.detachFd(), readPictures = false)
+                }
+                TagMetadataMapper.toTrackFileDetails(
+                    track = track,
+                    audioProperties = audioProps,
+                    metadata = metadata,
+                )
+            } ?: TagMetadataMapper.toTrackFileDetails(
+                track = track,
+                audioProperties = null,
+                metadata = null,
+            )
+        } catch (_: Exception) {
+            TagMetadataMapper.toTrackFileDetails(
+                track = track,
+                audioProperties = null,
+                metadata = null,
+            )
+        }
+    }
+
+    fun writeTrackMetadata(
+        track: Track,
+        edit: TrackMetadataEdit,
+    ): Result<TrackUpsertPayload> = runCatching {
+        val uri = track.documentUri.toUri()
+        val resolver = context.contentResolver
+
+        val existingPropertyMap = resolver.openFileDescriptor(uri, "r")?.use { pfd ->
+            TagLib.getMetadata(pfd.detachFd(), readPictures = false)?.propertyMap
+        }
+        val updatedMap = TagMetadataMapper.applyMetadataEdit(
+            existing = existingPropertyMap,
+            edit = edit,
+        )
+
+        val pfd = try {
+            resolver.openFileDescriptor(uri, "rw")
+        } catch (e: SecurityException) {
+            throw IOException(
+                "Unable to open file for writing. Make sure your Music folder has write access.",
+                e,
+            )
+        } ?: throw IOException(
+            "Unable to open file for writing. Make sure your Music folder has write access.",
+        )
+
+        pfd.use { descriptor ->
+            val saved = TagLib.savePropertyMap(descriptor.detachFd(), updatedMap)
+            if (!saved) {
+                throw IOException("Failed to save metadata to audio file")
+            }
+        }
+
+        val fallbackName = track.relativePath.substringAfterLast('/', track.relativePath)
+        var displayName = fallbackName
+        var lastModified = System.currentTimeMillis()
+        var fileSize = track.fileSize
+        val projection = arrayOf(
+            DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+            DocumentsContract.Document.COLUMN_LAST_MODIFIED,
+            DocumentsContract.Document.COLUMN_SIZE,
+        )
+        runCatching {
+            resolver.query(uri, projection, null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val nameIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+                    val modifiedIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_LAST_MODIFIED)
+                    val sizeIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_SIZE)
+                    if (nameIdx >= 0 && !cursor.isNull(nameIdx)) {
+                        displayName = cursor.getString(nameIdx) ?: fallbackName
+                    }
+                    if (modifiedIdx >= 0 && !cursor.isNull(modifiedIdx)) {
+                        lastModified = cursor.getLong(modifiedIdx)
+                    }
+                    if (sizeIdx >= 0 && !cursor.isNull(sizeIdx)) {
+                        fileSize = cursor.getLong(sizeIdx)
+                    }
+                }
+            }
+        }
+
+        val scannedFile = ScannedAudioFile(
+            relativePath = track.relativePath,
+            folderPath = track.folderPath,
+            documentUri = track.documentUri,
+            displayName = displayName,
+            lastModified = lastModified,
+            fileSize = fileSize,
+        )
+        read(file = scannedFile, existingTrackId = track.id)
+            ?: throw IOException("Unable to re-read updated audio file")
     }
 }
 
@@ -126,6 +233,99 @@ internal object TagMetadataMapper {
             albumArtists = rawAlbumArtists,
             genres = genres,
         )
+    }
+
+    fun toTrackFileDetails(
+        track: Track,
+        audioProperties: AudioProperties?,
+        metadata: Metadata?,
+    ): TrackFileDetails {
+        val props = normalizePropertyKeys(metadata?.propertyMap)
+        return TrackFileDetails(
+            trackId = track.id,
+            relativePath = track.relativePath,
+            fileSizeBytes = track.fileSize,
+            durationMs = (audioProperties?.length ?: 0).takeIf { it > 0 }?.toLong() ?: track.durationMs,
+            formatLabel = track.fileExtension.takeIf { it.isNotEmpty() }?.uppercase() ?: "AUDIO",
+            isLossless = track.isLossless,
+            bitrateKbps = (audioProperties?.bitrate ?: 0).takeIf { it > 0 } ?: track.bitrateKbps,
+            sampleRateHz = (audioProperties?.sampleRate ?: 0).takeIf { it > 0 } ?: track.sampleRateHz,
+            channels = (audioProperties?.channels ?: 0).coerceAtLeast(0),
+            title = firstValue(props, "TITLE") ?: track.title,
+            artists = values(props, "ARTIST").takeIf { it.isNotEmpty() }?.joinToString(", ")
+                ?: track.artistsDisplay,
+            album = firstValue(props, "ALBUM") ?: track.albumTitle,
+            albumArtist = firstValue(props, "ALBUMARTIST", "ALBUM ARTIST") ?: track.albumArtist.orEmpty(),
+            genres = values(props, "GENRE").takeIf { it.isNotEmpty() }?.joinToString(", ")
+                ?: track.genres.joinToString(", "),
+            year = firstValue(props, "DATE", "YEAR", "ORIGINALDATE")
+                ?: track.releaseYear.takeIf { it > 0 }?.toString().orEmpty(),
+            trackNumber = firstValue(props, "TRACKNUMBER", "TRACK")
+                ?: track.trackNumber.takeIf { it > 0 }?.toString().orEmpty(),
+            discNumber = firstValue(props, "DISCNUMBER", "DISC")
+                ?: track.discNumber.takeIf { it > 0 }?.toString().orEmpty(),
+            comment = firstValue(props, "COMMENT", "DESCRIPTION").orEmpty(),
+        )
+    }
+
+    fun applyMetadataEdit(
+        existing: PropertyMap?,
+        edit: TrackMetadataEdit,
+    ): PropertyMap {
+        val result = PropertyMap()
+        if (existing != null) {
+            for ((key, value) in existing) {
+                result[key] = value.copyOf()
+            }
+        }
+
+        fun removeKeysIgnoreCase(vararg keys: String) {
+            val upperTargets = keys.mapTo(HashSet()) { it.uppercase() }
+            val toRemove = result.keys.filter { it.uppercase() in upperTargets }
+            for (key in toRemove) {
+                result.remove(key)
+            }
+        }
+
+        fun setSingleTag(
+            canonicalKey: String,
+            value: String,
+            vararg aliasKeys: String,
+        ) {
+            removeKeysIgnoreCase(canonicalKey, *aliasKeys)
+            val trimmed = value.trim()
+            if (trimmed.isNotEmpty()) {
+                result[canonicalKey] = arrayOf(trimmed)
+            }
+        }
+
+        fun setMultiTag(
+            canonicalKey: String,
+            rawCommaSeparated: String,
+            vararg aliasKeys: String,
+        ) {
+            removeKeysIgnoreCase(canonicalKey, *aliasKeys)
+            val items = rawCommaSeparated
+                .split(',')
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .distinct()
+            if (items.isNotEmpty()) {
+                result[canonicalKey] = items.toTypedArray()
+            }
+        }
+
+        setSingleTag("TITLE", edit.title)
+        setMultiTag("ARTIST", edit.artists)
+        setSingleTag("ALBUM", edit.album)
+        setSingleTag("ALBUMARTIST", edit.albumArtist, "ALBUM ARTIST")
+        setMultiTag("GENRE", edit.genres)
+        setSingleTag("DATE", edit.year, "YEAR")
+        setSingleTag("TRACKNUMBER", edit.trackNumber, "TRACK")
+        setSingleTag("DISCNUMBER", edit.discNumber, "DISC")
+        setSingleTag("COMMENT", edit.comment)
+
+        return result
     }
 
     fun normalizePropertyKeys(propertyMap: PropertyMap?): Map<String, List<String>> {

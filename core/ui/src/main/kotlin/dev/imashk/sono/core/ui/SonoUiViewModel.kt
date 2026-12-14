@@ -22,6 +22,7 @@ import dev.imashk.sono.core.model.LibraryScanState
 import dev.imashk.sono.core.model.ListeningEvent
 import dev.imashk.sono.core.model.Playlist
 import dev.imashk.sono.core.model.Track
+import dev.imashk.sono.core.model.TrackMetadataEdit
 import dev.imashk.sono.core.ui.coil.TrackCoverRequest
 import dev.imashk.sono.core.ui.model.AudioQualityUi
 import dev.imashk.sono.core.ui.model.AutoTimePlaylist
@@ -31,6 +32,7 @@ import dev.imashk.sono.core.ui.model.LyricsUiState
 import dev.imashk.sono.core.ui.model.PlaybackUiState
 import dev.imashk.sono.core.ui.model.SonoArtworkPalettes
 import dev.imashk.sono.core.ui.model.SonoUiState
+import dev.imashk.sono.core.ui.model.TrackInfoUiState
 import dev.imashk.sono.core.ui.model.UiLyricLine
 import dev.imashk.sono.core.ui.model.UiLyricWord
 import dev.imashk.sono.core.ui.model.UiPlaylist
@@ -54,6 +56,7 @@ private data class LocalUiState(
     val searchQuery: String = "",
     val favoriteTrackIds: Set<Long> = emptySet(),
     val lyrics: LyricsUiState = LyricsUiState(),
+    val trackInfo: TrackInfoUiState = TrackInfoUiState(),
     val statusMessage: String? = null,
 )
 
@@ -72,6 +75,7 @@ class SonoUiViewModel @Inject constructor(
     private var latestRecentIds: List<Long> = emptyList()
     private var lastRecordedTrackId: Long? = null
     private var lyricsLoadJob: Job? = null
+    private var trackInfoLoadJob: Job? = null
     private val backfilledAudioPropertyTrackIds = HashSet<Long>()
 
     val uiState: StateFlow<SonoUiState> = combine(
@@ -229,6 +233,7 @@ class SonoUiViewModel @Inject constructor(
             listeningPreferences = listeningPreferences,
             backupPreferences = backupPreferences,
             lyrics = localState.lyrics,
+            trackInfo = localState.trackInfo,
             scanState = mergedScanState,
             listeningEvents = listeningEvents,
             homeListeningSummary = homeListeningSummary,
@@ -366,6 +371,92 @@ class SonoUiViewModel @Inject constructor(
             if (forceFetchOnline && result.savedToSidecar) {
                 showStatus("Saved lyrics as .lrc")
             }
+        }
+    }
+
+    fun loadTrackInfo(trackId: Long) {
+        val track = latestSortedDomainTracks.find { it.id == trackId } ?: return
+        trackInfoLoadJob?.cancel()
+        localUiState.update { state ->
+            state.copy(
+                trackInfo = TrackInfoUiState(
+                    trackId = trackId,
+                    details = if (state.trackInfo.trackId == trackId) state.trackInfo.details else null,
+                    isLoading = true,
+                    isSaving = false,
+                    errorMessage = null,
+                ),
+            )
+        }
+        trackInfoLoadJob = viewModelScope.launch {
+            val details = libraryRepository.loadTrackFileDetails(track)
+            localUiState.update { state ->
+                if (state.trackInfo.trackId != trackId) {
+                    state
+                } else {
+                    state.copy(
+                        trackInfo = state.trackInfo.copy(
+                            details = details,
+                            isLoading = false,
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    fun saveTrackMetadata(
+        trackId: Long,
+        edit: TrackMetadataEdit,
+        onSaved: () -> Unit = {},
+    ) {
+        val track = latestSortedDomainTracks.find { it.id == trackId } ?: return
+        localUiState.update { state ->
+            state.copy(
+                trackInfo = state.trackInfo.copy(
+                    trackId = trackId,
+                    isSaving = true,
+                    errorMessage = null,
+                ),
+            )
+        }
+        viewModelScope.launch {
+            libraryRepository.updateTrackMetadata(track = track, edit = edit)
+                .onSuccess { updatedTrack ->
+                    playerConnection.updateQueuedTrackMetadata(updatedTrack)
+                    val refreshedDetails = libraryRepository.loadTrackFileDetails(updatedTrack)
+                    localUiState.update { state ->
+                        state.copy(
+                            trackInfo = TrackInfoUiState(
+                                trackId = trackId,
+                                details = refreshedDetails,
+                                isLoading = false,
+                                isSaving = false,
+                                errorMessage = null,
+                            ),
+                        )
+                    }
+                    showStatus("Saved track metadata")
+                    onSaved()
+                }
+                .onFailure { error ->
+                    localUiState.update { state ->
+                        state.copy(
+                            trackInfo = state.trackInfo.copy(
+                                isSaving = false,
+                                errorMessage = error.message ?: "Failed to save track metadata",
+                            ),
+                        )
+                    }
+                }
+        }
+    }
+
+    fun clearTrackInfoError() {
+        localUiState.update { state ->
+            state.copy(
+                trackInfo = state.trackInfo.copy(errorMessage = null),
+            )
         }
     }
 
