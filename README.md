@@ -1,30 +1,78 @@
+<div align="center">
+
+<img src="docs/assets/sono-logo.svg" alt="Sono logo" width="112" height="112" />
+
 # Sono
 
-An offline-first, open-source Android music player built for **Syncthing-synced** `Music/` libraries (`.flac` and `.mp3`), featuring **two-way UTF-8 `.m3u` playlist syncing** and a **Material 3 Expressive** Compose UI.
+**An offline-first, open-source Android music player built for Syncthing-synced `Music/` libraries**
 
-## Features
+*Gapless `.flac` & `.mp3` playback · Two-way UTF-8 `.m3u` playlist sync · Material 3 Expressive UI*
 
-- **Play Store-Compliant SAF Scanning:** Pick your `Music/` root once with `ACTION_OPEN_DOCUMENT_TREE`—no `MANAGE_EXTERNAL_STORAGE` or broad media permissions required. Direct `DocumentsContract` queries and incremental `(relativePath, lastModified, fileSize)` diffing keep scans fast.
-- **TagLib Metadata & Embedded Cover Art:** Uses `io.github.kyant0:taglib` over detached SAF file descriptors for multi-value Vorbis `ARTIST` / `GENRE` tags, album artists, disc/track numbers, release year, bitrate/sample rate info, and on-demand embedded or folder cover art via Coil 3.
-- **Live Two-Way `.m3u` Playlist Sync:**
-  - Automatically detects and parses root `.m3u` / `.m3u8` files on launch, foreground resume, 10s foreground polling, and manual refresh.
-  - NFC Unicode normalization, `#EXTM3U` / `#EXTINF` round-trip fidelity, nullable `track_id` linking for staggered Syncthing transfers, and SHA-256 echo-loop prevention.
-  - Create, rename, delete, reorder, and edit playlists directly back to disk with Syncthing `.sync-conflict-*.m3u` detection and in-app conflict resolution.
-- **Media3 Gapless Playback, USB Audio & Android Auto:**
-  - Background `MediaLibraryService` backed by `ExoPlayer` with gapless FLAC/MP3 playback, persistent queue/position restoration, and lockscreen artwork.
-  - Optional Audio Offload and **Bit-Perfect USB DAC** output (Android 14+ / API 34+) via `AudioMixerAttributes`.
-  - Full Android Auto browse tree (`Songs`, `Albums`, `Artists`, `Playlists`, plus voice/text search).
-- **Material 3 Expressive UI, Lyrics & Widget:**
-  - Built on `MaterialExpressiveTheme` (`MotionScheme.expressive()`), Roboto Flex typography, dynamic wallpaper colors, System / Light / Dark modes, optional AMOLED pure black surfaces, and toggleable per-track **album-art dynamic theming** (`material-kolor`).
-  - Expressive onboarding with toggleable **LRCLIB auto-fetch lyrics** (saves `.lrc` sidecars directly to `Music/`) and **automatic listening stats & settings backup** (`.sono-backup.json` in `Music/` root with Syncthing conflict handling).
-  - Adaptive navigation chrome (`SonoFloatingBottomBar` with morphing `NowPlayingOrbTrigger` on compact screens; navigation rail / drawer on larger screens).
-  - Consistent pinned search header across **Home**, **Songs**, and **Playlists**.
-  - Expressive **Home** dashboard (Continue Listening card, Listening Stats summary, current time-of-day mix, quick actions, Album multi-browse carousel, Recently Played), connected-tab **Songs** browser (`Songs`, `Albums`, `Artists`, `Folders` with sort & fast scrollbar), and **Playlists** 2×2 artwork mosaic grid with **custom playlist covers** (image or icon/color), quick-play controls, and **automatic time-of-day mixes** saveable as `.m3u`.
-  - Dedicated **Listening Stats** screen (`ListeningStatsScreen`) with time-range filtering, top tracks/artists/albums/genres, day-part activity, and backup/restore controls.
-  - Swipeable **Now Playing** screen with adjacent cover prefetching & peeking, blurred artwork backdrop, squiggly progress slider, codec/quality badge, draggable queue sheet, and synced `.lrc` sidecar + embedded lyrics with tap-to-seek.
-  - Jetpack Glance Material 3 home screen widget.
+[![GitHub Release](https://img.shields.io/github/v/release/imashk14/sono?style=for-the-badge&color=FBBC04&labelColor=2B1A45)](https://github.com/imashk14/sono/releases)
+![Android 12+](https://img.shields.io/badge/Android-12%2B%20(API%2031%2B)-3DDC84?style=for-the-badge&logo=android&logoColor=white&labelColor=2B1A45)
+![Kotlin 2.4.0](https://img.shields.io/badge/Kotlin-2.4.0-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white&labelColor=2B1A45)
+![Material 3 Expressive](https://img.shields.io/badge/Material%203-Expressive-FBBC04?style=for-the-badge&logo=materialdesign&logoColor=white&labelColor=2B1A45)
 
-## Module Architecture
+</div>
+
+---
+
+> [!NOTE]
+> **Disclaimer:** Sono is largely vibecoded (built with AI assistance). While tested on real libraries, expect occasional rough edges—always keep backups of your `Music/` library and `.m3u` playlists!
+
+## 📸 Screenshots
+
+<div align="center">
+
+| Home | Songs | Playlists | Now Playing |
+| :---: | :---: | :---: | :---: |
+| <img src="docs/screenshots/home.png" alt="Home screen" width="200" /> | <img src="docs/screenshots/songs.png" alt="Songs screen" width="200" /> | <img src="docs/screenshots/playlists.png" alt="Playlists screen" width="200" /> | <img src="docs/screenshots/now-playing.png" alt="Now Playing screen" width="200" /> |
+
+</div>
+
+---
+
+## ✨ Features
+
+### 📂 Syncthing-Ready Library & Metadata
+- **Folder-Scoped Access:** Pick your `Music/` folder once—no broad storage permissions required. Fast incremental scans keep large libraries snappy.
+- **Rich Tags & Artwork:** Full support for `.flac` and `.mp3` tags—including multi-value artists and genres, album artists, disc/track numbers, release year, bitrate/sample rate info, and embedded or folder cover art.
+- **Private & Offline-First:** No accounts, no analytics, and no background telemetry. Network access is only used if you opt into automatic lyrics lookup.
+
+### 🔄 Live Two-Way `.m3u` Playlist Sync
+- **Automatic Sync:** Detects and imports `.m3u` / `.m3u8` playlists in your `Music/` root automatically, even when Syncthing delivers playlists before the audio files finish transferring.
+- **Two-Way Editing:** Create, rename, delete, reorder, and edit playlists directly back to `.m3u` files on disk.
+- **Conflict Resolution:** Automatically spots Syncthing `.sync-conflict-*.m3u` files and lets you resolve them cleanly in-app.
+
+### 🎧 Gapless Playback, USB DAC & Android Auto
+- **Gapless Audio:** Smooth `.flac` and `.mp3` playback with persistent queue/position restore and lockscreen controls.
+- **Bit-Perfect USB DAC & Offload:** Optional Audio Offload and Bit-Perfect USB DAC output on Android 14+.
+- **Android Auto:** Full browse tree (`Songs`, `Albums`, `Artists`, `Playlists`) plus voice and text search.
+
+### 🎨 Material 3 Expressive UI & Custom Covers
+- **Expressive Theming:** Dynamic wallpaper colors, System / Light / Dark modes, optional AMOLED pure black surfaces, and toggleable per-track album-art theming.
+- **Adaptive Layout:** Floating navigation bar on phones, navigation rail/drawer on larger screens, and a pinned search bar across Home, Songs, and Playlists.
+- **Custom Playlist Covers:** Personalize playlists with your own images or expressive icon and color presets.
+- **Swipeable Now Playing & Widget:** Blurred artwork backdrop, swipe-to-skip cover art, squiggly progress slider, codec/quality badge, draggable queue sheet, and a Material 3 home screen widget.
+
+### 🎤 Synced Lyrics & LRCLIB Auto-Fetch
+- **Synced & Embedded Lyrics:** Displays `.lrc` sidecars and embedded lyrics on the Now Playing screen with tap-to-seek.
+- **LRCLIB Auto-Fetch:** Optionally downloads synced lyrics from LRCLIB and saves `.lrc` sidecars directly into `Music/` so Syncthing syncs them across your devices.
+
+### 📊 Listening Stats, Auto Mixes & Synced Backup
+- **Listening Stats:** Track your top songs, artists, albums, genres, and day-part listening habits across selectable time ranges.
+- **Automatic Time-of-Day Mixes:** Personalized mixes generated from your listening patterns, ready to play or save as `.m3u` playlists.
+- **Cross-Device Backup:** Automatically backs up listening stats, playlist covers, and preferences to `.sono-backup.json` in `Music/` with Syncthing conflict handling and restore controls.
+
+---
+
+## 📲 Download
+
+Pre-built APKs are available on [GitHub Releases](https://github.com/imashk14/sono/releases).
+
+---
+
+## 🏗️ Module Architecture
 
 ```text
 :app            ──▶ MainActivity, Hilt Application, Glance widget, R8 keep rules & ProfileInstaller
@@ -35,9 +83,13 @@ An offline-first, open-source Android music player built for **Syncthing-synced*
 :core:model     ──▶ Pure Kotlin domain models
 ```
 
-## Building
+> 📖 See [docs/ARCHITECTURE_AND_ROADMAP.md](docs/ARCHITECTURE_AND_ROADMAP.md) for the full Room schema, SAF/Syncthing sync edge-case mitigations, and implementation details.
 
-Requires Android Studio / JDK 17+, AGP `9.5.3`, Kotlin `2.4.0`, and Android SDK `compileSdk = 37` (`minSdk = 31`).
+---
+
+## 🛠️ Building
+
+Requires **Android Studio** / **JDK 17+**, AGP `9.5.3`, Kotlin `2.4.0`, and Android SDK `compileSdk = 37` (`minSdk = 31`).
 
 ```bash
 ./gradlew :app:assembleDebug

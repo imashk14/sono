@@ -1,0 +1,116 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <clipPath id="icon-bounds">
+      <rect width="512" height="512" rx="116" />
+    </clipPath>
+
+    <linearGradient id="left-stem-grad" x1="194" y1="132" x2="194" y2="386" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFD41D" />
+      <stop offset="0.55" stop-color="#FBBC04" />
+      <stop offset="1" stop-color="#F57C00" />
+    </linearGradient>
+
+    <linearGradient id="right-stem-grad" x1="394" y1="92" x2="394" y2="346" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFCA1A" />
+      <stop offset="0.55" stop-color="#FA9D05" />
+      <stop offset="1" stop-color="#EF6C00" />
+    </linearGradient>
+
+    <linearGradient id="left-shadow-grad" x1="194" y1="174" x2="194" y2="212" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#E65100" stop-opacity="0.278" />
+      <stop offset="1" stop-color="#E65100" stop-opacity="0" />
+    </linearGradient>
+
+    <linearGradient id="right-shadow-grad" x1="394" y1="134" x2="394" y2="172" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#E65100" stop-opacity="0.278" />
+      <stop offset="1" stop-color="#E65100" stop-opacity="0" />
+    </linearGradient>
+
+    <clipPath id="left-note-clip">
+      <path d="M94,372 A60,45 0 1,1 214,372 A60,45 0 1,1 94,372 Z" />
+    </clipPath>
+
+    <linearGradient id="left-note-grad" x1="100" y1="326" x2="214" y2="414" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFE62B" />
+      <stop offset="0.52" stop-color="#FBBC04" />
+      <stop offset="1" stop-color="#FF7B00" />
+    </linearGradient>
+
+    <radialGradient id="note-glow-grad" cx="0" cy="0" r="50" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFF59D" stop-opacity="0.349" />
+      <stop offset="1" stop-color="#FFF59D" stop-opacity="0" />
+    </radialGradient>
+
+    <clipPath id="right-note-clip">
+      <path d="M294,332 A60,45 0 1,1 414,332 A60,45 0 1,1 294,332 Z" />
+    </clipPath>
+
+    <linearGradient id="right-note-grad" x1="300" y1="286" x2="414" y2="374" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFE026" />
+      <stop offset="0.52" stop-color="#FAAC05" />
+      <stop offset="1" stop-color="#FF6F00" />
+    </linearGradient>
+
+    <clipPath id="beam-clip">
+      <path d="M0,-24 H204 A24,24 0 0,1 204,24 H0 A24,24 0 0,1 0,-24 Z" />
+    </clipPath>
+
+    <linearGradient id="beam-grad" x1="-24" y1="-24" x2="228" y2="24" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFE933" />
+      <stop offset="0.48" stop-color="#FFC700" />
+      <stop offset="1" stop-color="#FF8C00" />
+    </linearGradient>
+
+    <linearGradient id="beam-left-cap-grad" x1="-24" y1="-24" x2="24" y2="24" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFF9C4" stop-opacity="0.439" />
+      <stop offset="1" stop-color="#FFE082" stop-opacity="0.059" />
+    </linearGradient>
+
+    <linearGradient id="beam-right-cap-grad" x1="180" y1="-24" x2="228" y2="24" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFF59D" stop-opacity="0.341" />
+      <stop offset="1" stop-color="#FF6D00" stop-opacity="0.141" />
+    </linearGradient>
+  </defs>
+
+  <g clip-path="url(#icon-bounds)">
+    <rect width="512" height="512" fill="#FFFFFF" />
+    <rect x="4" y="4" width="504" height="504" rx="112" fill="none" stroke="#E5E7EB" stroke-width="6" />
+
+    <g transform="translate(256, 256) scale(0.74) translate(-256, -255)">
+      <!-- Left stem -->
+      <path d="M172,154 A22,22 0 0,1 216,154 V362 A22,22 0 0,1 172,362 Z" fill="url(#left-stem-grad)" />
+
+      <!-- Right stem -->
+      <path d="M372,114 A22,22 0 0,1 416,114 V322 A22,22 0 0,1 372,322 Z" fill="url(#right-stem-grad)" />
+
+      <!-- Soft under-beam shadow on left stem -->
+      <path d="M172,170 H216 V212 H172 Z" fill="url(#left-shadow-grad)" />
+
+      <!-- Soft under-beam shadow on right stem -->
+      <path d="M372,130 H416 V172 H372 Z" fill="url(#right-shadow-grad)" />
+
+      <!-- Left notehead + inner luminous glow -->
+      <g transform="rotate(-11 154 372)" clip-path="url(#left-note-clip)">
+        <path d="M94,372 A60,45 0 1,1 214,372 A60,45 0 1,1 94,372 Z" fill="url(#left-note-grad)" />
+        <g transform="translate(132, 354) scale(1.4, 1)">
+          <path d="M-50,0 A50,50 0 1,1 50,0 A50,50 0 1,1 -50,0 Z" fill="url(#note-glow-grad)" />
+        </g>
+      </g>
+
+      <!-- Right notehead + inner luminous glow -->
+      <g transform="rotate(-11 354 332)" clip-path="url(#right-note-clip)">
+        <path d="M294,332 A60,45 0 1,1 414,332 A60,45 0 1,1 294,332 Z" fill="url(#right-note-grad)" />
+        <g transform="translate(332, 314) scale(1.4, 1)">
+          <path d="M-50,0 A50,50 0 1,1 50,0 A50,50 0 1,1 -50,0 Z" fill="url(#note-glow-grad)" />
+        </g>
+      </g>
+
+      <!-- Slanted top pill beam + frosted overlap caps -->
+      <g transform="translate(194, 154) rotate(-11.31)" clip-path="url(#beam-clip)">
+        <path d="M0,-24 H204 A24,24 0 0,1 204,24 H0 A24,24 0 0,1 0,-24 Z" fill="url(#beam-grad)" />
+        <path d="M-24,0 A24,24 0 1,1 24,0 A24,24 0 1,1 -24,0 Z" fill="url(#beam-left-cap-grad)" />
+        <path d="M180,0 A24,24 0 1,1 228,0 A24,24 0 1,1 180,0 Z" fill="url(#beam-right-cap-grad)" />
+      </g>
+    </g>
+  </g>
+</svg>

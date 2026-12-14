@@ -420,6 +420,7 @@ object SonoSampleData {
         id: Long,
         name: String,
         trackIds: List<Long>,
+        customCover: UiPlaylistCover? = null,
     ): UiPlaylist {
         val entries = trackIds.mapIndexedNotNull { index, trackId ->
             val track = tracks.find { it.id == trackId } ?: return@mapIndexedNotNull null
@@ -436,16 +437,47 @@ object SonoSampleData {
             name = name,
             trackIds = trackIds,
             entries = entries,
+            customCover = customCover,
         )
     }
 
     val playlists: List<UiPlaylist> = listOf(
-        samplePlaylist(id = 1L, name = "Late Night", trackIds = listOf(1L, 2L, 5L)),
-        samplePlaylist(id = 2L, name = "Deep Focus", trackIds = listOf(2L, 3L, 4L)),
-        samplePlaylist(id = 3L, name = "Coastal Drive", trackIds = listOf(3L, 4L, 1L)),
-        samplePlaylist(id = 4L, name = "After Hours", trackIds = listOf(5L, 1L, 4L)),
-        samplePlaylist(id = 5L, name = "Ambient Flow", trackIds = listOf(2L, 5L, 3L)),
-        samplePlaylist(id = 6L, name = "Favorites", trackIds = listOf(1L, 3L, 5L)),
+        samplePlaylist(
+            id = 1L,
+            name = "Late Night",
+            trackIds = listOf(1L, 2L, 5L),
+            customCover = UiPlaylistCover.Icon("nightlight", "midnight"),
+        ),
+        samplePlaylist(
+            id = 2L,
+            name = "Deep Focus",
+            trackIds = listOf(2L, 3L, 4L),
+            customCover = UiPlaylistCover.Icon("headphones", "teal"),
+        ),
+        samplePlaylist(
+            id = 3L,
+            name = "Coastal Drive",
+            trackIds = listOf(3L, 4L, 1L),
+            customCover = UiPlaylistCover.Icon("directions_car", "warm"),
+        ),
+        samplePlaylist(
+            id = 4L,
+            name = "After Hours",
+            trackIds = listOf(5L, 1L, 4L),
+            customCover = UiPlaylistCover.Icon("local_cafe", "indigo"),
+        ),
+        samplePlaylist(
+            id = 5L,
+            name = "Ambient Flow",
+            trackIds = listOf(2L, 5L, 3L),
+            customCover = UiPlaylistCover.Icon("auto_awesome", "primary"),
+        ),
+        samplePlaylist(
+            id = 6L,
+            name = "Favorites",
+            trackIds = listOf(1L, 3L, 5L),
+            customCover = UiPlaylistCover.Icon("favorite", "error"),
+        ),
     )
 
     val sampleSyncedLyrics: LyricsUiState = LyricsUiState(
