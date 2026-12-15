@@ -1,5 +1,7 @@
 package dev.imashk.sono.core.ui.screens
 
+import dev.imashk.sono.core.model.PlaybackQueueSource
+import dev.imashk.sono.core.model.PlaybackQueueSourceType
 import dev.imashk.sono.core.ui.model.AudioQualityUi
 import dev.imashk.sono.core.ui.model.UiLyricLine
 import dev.imashk.sono.core.ui.model.UiLyricWord
@@ -102,5 +104,21 @@ class NowPlayingFeaturesTest {
         assertEquals(0, LyricsWordSync.activeLineIndex(lines, isSynced = true, positionMs = 1_000L))
         assertEquals(1, LyricsWordSync.activeLineIndex(lines, isSynced = true, positionMs = 6_000L))
         assertEquals(2, LyricsWordSync.activeLineIndex(lines, isSynced = true, positionMs = 10_000L))
+    }
+
+    @Test
+    fun `queueSourceHeaderSubtitle formats all source types and ignores blank names`() {
+        for (type in PlaybackQueueSourceType.entries) {
+            val label = defaultQueueSourceTypeLabel(type)
+            val source = PlaybackQueueSource(type = type, name = "  Anime/J-pop  ")
+            assertEquals("$label · Anime/J-pop", queueSourceHeaderSubtitle(source, label))
+        }
+        assertNull(queueSourceHeaderSubtitle(null, "Playlist"))
+        assertNull(
+            queueSourceHeaderSubtitle(
+                PlaybackQueueSource(PlaybackQueueSourceType.PLAYLIST, "   "),
+                "Playlist",
+            ),
+        )
     }
 }

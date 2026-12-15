@@ -15,6 +15,7 @@ import dev.imashk.sono.core.ui.model.SonoArtworkPalettes
 import dev.imashk.sono.core.ui.model.UiPlaylist
 import dev.imashk.sono.core.ui.model.UiPlaylistEntry
 import dev.imashk.sono.core.ui.model.UiTrack
+import dev.imashk.sono.core.ui.model.formatDuration
 import dev.imashk.sono.core.ui.screens.TrackTransitionDirection
 import dev.imashk.sono.core.ui.screens.evaluateSwipeSkip
 import dev.imashk.sono.core.ui.screens.resolveTrackTransitionDirection
@@ -364,6 +365,14 @@ class ExpressiveUiComponentsTest {
             listOf("content://track/1", "content://track/4", "content://track/5", "content://track/6"),
             mosaic.map { (it.model as TrackCoverRequest).documentUri },
         )
+    }
+
+    @Test
+    fun `formatDuration formats sub-hour and hour-plus durations`() {
+        assertEquals("0:00", formatDuration(0L))
+        assertEquals("3:42", formatDuration(222_000L))
+        assertEquals("1:00:00", formatDuration(3_600_000L))
+        assertEquals("1:02:05", formatDuration(3_725_000L))
     }
 
     private fun contrastRatio(first: Color, second: Color): Double {

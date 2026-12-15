@@ -1,8 +1,11 @@
 package dev.imashk.sono.widget
 
+import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
+import android.util.Log
 import android.widget.RemoteViews
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.unit.DpSize
@@ -18,15 +21,16 @@ import androidx.glance.GlanceModifier
 import androidx.glance.GlanceTheme
 import androidx.glance.Image
 import androidx.glance.ImageProvider
+import androidx.glance.LocalContext
 import androidx.glance.LocalSize
 import androidx.glance.action.ActionParameters
-import androidx.glance.action.actionStartActivity
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.action.ActionCallback
 import androidx.glance.appwidget.action.actionRunCallback
+import androidx.glance.appwidget.action.actionStartActivity
 import androidx.glance.appwidget.appWidgetBackground
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.provideContent
@@ -56,9 +60,13 @@ import dev.imashk.sono.R
 import dev.imashk.sono.core.data.preferences.UserPreferencesRepository
 import dev.imashk.sono.core.data.repository.LibraryRepository
 import dev.imashk.sono.core.media.PlayerConnection
+import dev.imashk.sono.core.media.SonoIntents
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
+
+private const val TAG = "SonoPlayerWidget"
 
 object SonoWidgetStateKeys {
     val TRACK_ID = longPreferencesKey("widget_track_id")
@@ -79,6 +87,7 @@ interface SonoWidgetEntryPoint {
 
 private data class InitialWidgetSnapshot(
     val trackId: Long? = null,
+    val lastModified: Long? = null,
     val title: String? = null,
     val artist: String? = null,
     val bitmap: Bitmap? = null,
@@ -101,37 +110,47 @@ class SonoPlayerWidget : GlanceAppWidget() {
             SonoWidgetEntryPoint::class.java,
         )
         val initialSnapshot = withContext(Dispatchers.IO) {
-            runCatching {
+            try {
                 val savedPlayback = entryPoint.userPreferencesRepository().persistedPlaybackState.first()
                 val trackId = savedPlayback.currentTrackId
                 val track = trackId?.let { targetId ->
-                    entryPoint.libraryRepository().tracks.first().find { it.id == targetId }
+                    entryPoint.libraryRepository().getTrackById(targetId)
                 }
                 val bitmap = entryPoint.artworkCache().getOrLoad(trackId)
                 InitialWidgetSnapshot(
                     trackId = trackId,
+                    lastModified = track?.lastModified,
                     title = track?.title,
                     artist = track?.artistsDisplay,
                     bitmap = bitmap,
                 )
-            }.getOrDefault(InitialWidgetSnapshot())
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                Log.w(TAG, "Failed to load initial widget snapshot", t)
+                InitialWidgetSnapshot()
+            }
         }
 
         provideContent {
+            val appContext = LocalContext.current
             val prefs = currentState<Preferences>()
             val trackId = prefs[SonoWidgetStateKeys.TRACK_ID] ?: initialSnapshot.trackId
-            val revision = prefs[SonoWidgetStateKeys.REVISION] ?: 0L
-            val title = prefs[SonoWidgetStateKeys.TITLE] ?: initialSnapshot.title ?: "Sono"
+            val title = prefs[SonoWidgetStateKeys.TITLE]
+                ?: initialSnapshot.title
+                ?: appContext.getString(R.string.app_name)
             val artist = prefs[SonoWidgetStateKeys.ARTIST]
                 ?: initialSnapshot.artist
-                ?: "Tap to play your library"
+                ?: appContext.getString(R.string.widget_default_subtitle)
             val isPlaying = prefs[SonoWidgetStateKeys.IS_PLAYING] ?: false
 
-            val cachedBitmap = if (revision >= 0L) {
-                entryPoint.artworkCache().getCachedIfReady(trackId) ?: initialSnapshot.bitmap
+            val expectedLastModified = if (trackId == initialSnapshot.trackId) {
+                initialSnapshot.lastModified
             } else {
-                initialSnapshot.bitmap
+                null
             }
+            val cachedBitmap = entryPoint.artworkCache().getCachedIfReady(trackId, expectedLastModified)
+                ?: initialSnapshot.bitmap.takeIf { trackId != null && trackId == initialSnapshot.trackId }
 
             GlanceTheme {
                 SonoPlayerWidgetContent(
@@ -150,10 +169,25 @@ class SonoPlayerWidget : GlanceAppWidget() {
         appWidgetId: Int,
         throwable: Throwable,
     ) {
+        Log.e(TAG, "Widget composition error for appWidgetId=$appWidgetId", throwable)
         val fallback = RemoteViews(context.packageName, R.layout.widget_error_fallback)
+        val launchIntent = createOpenNowPlayingIntent(context)
+        val pendingIntent = PendingIntent.getActivity(
+            context,
+            appWidgetId,
+            launchIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        fallback.setOnClickPendingIntent(R.id.widget_error_root, pendingIntent)
         AppWidgetManager.getInstance(context).updateAppWidget(appWidgetId, fallback)
     }
 }
+
+private fun createOpenNowPlayingIntent(context: Context): Intent =
+    Intent(context, MainActivity::class.java).apply {
+        putExtra(SonoIntents.EXTRA_OPEN_NOW_PLAYING, true)
+        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+    }
 
 @Composable
 private fun SonoPlayerWidgetContent(
@@ -162,6 +196,7 @@ private fun SonoPlayerWidgetContent(
     isPlaying: Boolean,
     artworkBitmap: Bitmap?,
 ) {
+    val context = LocalContext.current
     val size = LocalSize.current
     val showPrevious = size.width >= 240.dp
     val artSize = if (size.height >= 84.dp) 58.dp else 48.dp
@@ -178,13 +213,16 @@ private fun SonoPlayerWidgetContent(
         Row(
             modifier = GlanceModifier
                 .defaultWeight()
-                .clickable(actionStartActivity<MainActivity>()),
+                .clickable(actionStartActivity(createOpenNowPlayingIntent(context))),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (artworkBitmap != null) {
                 Image(
                     provider = ImageProvider(artworkBitmap),
-                    contentDescription = "$title artwork",
+                    contentDescription = context.getString(
+                        R.string.widget_artwork_content_description,
+                        title,
+                    ),
                     contentScale = ContentScale.Crop,
                     modifier = GlanceModifier
                         .size(artSize)
@@ -236,14 +274,14 @@ private fun SonoPlayerWidgetContent(
             if (showPrevious) {
                 Box(
                     modifier = GlanceModifier
-                        .size(36.dp)
-                        .cornerRadius(18.dp)
+                        .size(48.dp)
+                        .cornerRadius(24.dp)
                         .clickable(actionRunCallback<SkipPreviousWidgetAction>()),
                     contentAlignment = Alignment.Center,
                 ) {
                     Image(
                         provider = ImageProvider(R.drawable.ic_widget_skip_previous),
-                        contentDescription = "Previous track",
+                        contentDescription = context.getString(R.string.widget_previous_track),
                         colorFilter = ColorFilter.tint(GlanceTheme.colors.onSurface),
                         modifier = GlanceModifier.size(22.dp),
                     )
@@ -253,7 +291,7 @@ private fun SonoPlayerWidgetContent(
 
             Box(
                 modifier = GlanceModifier
-                    .size(42.dp)
+                    .size(48.dp)
                     .cornerRadius(16.dp)
                     .background(GlanceTheme.colors.primaryContainer)
                     .clickable(actionRunCallback<TogglePlayPauseWidgetAction>()),
@@ -263,7 +301,9 @@ private fun SonoPlayerWidgetContent(
                     provider = ImageProvider(
                         if (isPlaying) R.drawable.ic_widget_pause else R.drawable.ic_widget_play,
                     ),
-                    contentDescription = if (isPlaying) "Pause" else "Play",
+                    contentDescription = context.getString(
+                        if (isPlaying) R.string.widget_pause else R.string.widget_play,
+                    ),
                     colorFilter = ColorFilter.tint(GlanceTheme.colors.onPrimaryContainer),
                     modifier = GlanceModifier.size(22.dp),
                 )
@@ -273,14 +313,14 @@ private fun SonoPlayerWidgetContent(
 
             Box(
                 modifier = GlanceModifier
-                    .size(36.dp)
-                    .cornerRadius(18.dp)
+                    .size(48.dp)
+                    .cornerRadius(24.dp)
                     .clickable(actionRunCallback<SkipNextWidgetAction>()),
                 contentAlignment = Alignment.Center,
             ) {
                 Image(
                     provider = ImageProvider(R.drawable.ic_widget_skip_next),
-                    contentDescription = "Next track",
+                    contentDescription = context.getString(R.string.widget_next_track),
                     colorFilter = ColorFilter.tint(GlanceTheme.colors.onSurface),
                     modifier = GlanceModifier.size(22.dp),
                 )
@@ -303,8 +343,17 @@ class TogglePlayPauseWidgetAction : ActionCallback {
             context.applicationContext,
             SonoWidgetEntryPoint::class.java,
         )
-        withContext(Dispatchers.Main.immediate) {
-            entryPoint.playerConnection().togglePlayPause()
+        try {
+            val handled = withContext(Dispatchers.Main.immediate) {
+                entryPoint.playerConnection().togglePlayPauseAndAwait()
+            }
+            if (!handled) {
+                Log.w(TAG, "togglePlayPauseAndAwait timed out waiting for MediaController")
+            }
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (t: Throwable) {
+            Log.e(TAG, "TogglePlayPauseWidgetAction failed", t)
         }
     }
 }
@@ -319,8 +368,17 @@ class SkipNextWidgetAction : ActionCallback {
             context.applicationContext,
             SonoWidgetEntryPoint::class.java,
         )
-        withContext(Dispatchers.Main.immediate) {
-            entryPoint.playerConnection().skipToNext()
+        try {
+            val handled = withContext(Dispatchers.Main.immediate) {
+                entryPoint.playerConnection().skipToNextAndAwait()
+            }
+            if (!handled) {
+                Log.w(TAG, "skipToNextAndAwait timed out waiting for MediaController")
+            }
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (t: Throwable) {
+            Log.e(TAG, "SkipNextWidgetAction failed", t)
         }
     }
 }
@@ -335,8 +393,17 @@ class SkipPreviousWidgetAction : ActionCallback {
             context.applicationContext,
             SonoWidgetEntryPoint::class.java,
         )
-        withContext(Dispatchers.Main.immediate) {
-            entryPoint.playerConnection().skipToPrevious()
+        try {
+            val handled = withContext(Dispatchers.Main.immediate) {
+                entryPoint.playerConnection().skipToPreviousAndAwait()
+            }
+            if (!handled) {
+                Log.w(TAG, "skipToPreviousAndAwait timed out waiting for MediaController")
+            }
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (t: Throwable) {
+            Log.e(TAG, "SkipPreviousWidgetAction failed", t)
         }
     }
 }

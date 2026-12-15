@@ -66,10 +66,13 @@ fun FastScrollbar(
         derivedStateOf {
             if (isDragging) {
                 dragFraction
+            } else if (!listState.canScrollForward && listState.canScrollBackward) {
+                1f
             } else {
                 val visible = (listState.firstVisibleItemIndex - headerItemCount).coerceAtLeast(0)
-                val maxIndex = (itemCount - 1).coerceAtLeast(1)
-                (visible.toFloat() / maxIndex.toFloat()).coerceIn(0f, 1f)
+                val visibleCount = listState.layoutInfo.visibleItemsInfo.size.coerceAtLeast(1)
+                val maxScrollIndex = (itemCount - visibleCount).coerceAtLeast(1)
+                (visible.toFloat() / maxScrollIndex.toFloat()).coerceIn(0f, 1f)
             }
         }
     }
@@ -156,7 +159,12 @@ fun FastScrollbar(
             ),
             modifier = Modifier
                 .align(Alignment.TopEnd)
-                .offset { IntOffset(x = with(density) { (-42).dp.roundToPx() }, y = (thumbOffsetY - 6).coerceAtLeast(0)) },
+                .offset {
+                    IntOffset(
+                        x = with(density) { (-42).dp.roundToPx() },
+                        y = (thumbOffsetY - with(density) { 6.dp.roundToPx() }).coerceAtLeast(0),
+                    )
+                },
         ) {
             Surface(
                 shape = RoundedCornerShape(

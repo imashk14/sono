@@ -17,6 +17,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -28,8 +29,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -61,101 +65,175 @@ fun TrackInfoBottomSheet(
     onDismiss: () -> Unit,
     onSaveMetadata: (TrackMetadataEdit, () -> Unit) -> Unit,
     onClearError: () -> Unit,
+    onRetryLoad: () -> Unit = {},
+    snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val details = trackInfo.details?.takeIf { it.trackId == track.id }
     var isEditing by rememberSaveable(track.id) { mutableStateOf(false) }
+    var hasUnsavedChanges by rememberSaveable(track.id) { mutableStateOf(false) }
+    var showDiscardDialog by rememberSaveable(track.id) { mutableStateOf(false) }
+
+    val handleDismissRequest = {
+        if (isEditing && hasUnsavedChanges && !trackInfo.isSaving) {
+            showDiscardDialog = true
+        } else {
+            onDismiss()
+        }
+    }
 
     ModalBottomSheet(
-        onDismissRequest = onDismiss,
+        onDismissRequest = handleDismissRequest,
         sheetState = sheetState,
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .imePadding()
-                .padding(horizontal = SonoSpacing.xl)
-                .padding(bottom = SonoSpacing.xl),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+        Box(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .imePadding()
+                    .padding(horizontal = SonoSpacing.xl)
+                    .padding(bottom = SonoSpacing.xl),
             ) {
-                Text(
-                    text = if (isEditing) "Edit tags" else "Track info",
-                    style = MaterialTheme.typography.titleLargeEmphasized,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.semantics { heading() },
-                )
-                if (!isEditing) {
-                    FilledTonalButton(
-                        onClick = {
-                            onClearError()
-                            isEditing = true
-                        },
-                        enabled = details != null && !trackInfo.isLoading && !trackInfo.isSaving,
-                        shapes = ButtonDefaults.shapes(),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Edit,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = "Edit tags",
-                            style = MaterialTheme.typography.labelLargeEmphasized,
-                        )
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(SonoSpacing.lg))
-
-            when {
-                details == null && trackInfo.isLoading -> {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = SonoSpacing.xxl),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        LoadingIndicator()
-                    }
-                }
-
-                details != null && !isEditing -> {
-                    TrackInfoReadOnlyContent(
-                        track = track,
-                        details = details,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f, fill = false),
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = if (isEditing) "Edit tags" else "Track info",
+                        style = MaterialTheme.typography.titleLargeEmphasized,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.semantics { heading() },
                     )
+                    if (!isEditing) {
+                        FilledTonalButton(
+                            onClick = {
+                                onClearError()
+                                isEditing = true
+                            },
+                            enabled = details != null && !trackInfo.isLoading && !trackInfo.isSaving,
+                            shapes = ButtonDefaults.shapes(),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Edit,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "Edit tags",
+                                style = MaterialTheme.typography.labelLargeEmphasized,
+                            )
+                        }
+                    }
                 }
 
-                details != null && isEditing -> {
-                    TrackInfoEditContent(
-                        details = details,
-                        isSaving = trackInfo.isSaving,
-                        errorMessage = trackInfo.errorMessage,
-                        onCancel = {
-                            onClearError()
-                            isEditing = false
-                        },
-                        onSave = { edit ->
-                            onSaveMetadata(edit) {
-                                isEditing = false
+                Spacer(modifier = Modifier.height(SonoSpacing.lg))
+
+                when {
+                    details == null && trackInfo.isLoading -> {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = SonoSpacing.xxl),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            LoadingIndicator()
+                        }
+                    }
+
+                    details == null -> {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = SonoSpacing.xl),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(SonoSpacing.md),
+                        ) {
+                            Text(
+                                text = trackInfo.errorMessage ?: "Could not load track details.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Button(
+                                onClick = onRetryLoad,
+                                shapes = ButtonDefaults.shapes(),
+                            ) {
+                                Text("Retry")
                             }
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f, fill = false),
-                    )
+                        }
+                    }
+
+                    !isEditing -> {
+                        TrackInfoReadOnlyContent(
+                            track = track,
+                            details = details,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f, fill = false),
+                        )
+                    }
+
+                    else -> {
+                        TrackInfoEditContent(
+                            details = details,
+                            isSaving = trackInfo.isSaving,
+                            errorMessage = trackInfo.errorMessage,
+                            onDirtyChange = { hasUnsavedChanges = it },
+                            onCancel = {
+                                if (hasUnsavedChanges) {
+                                    showDiscardDialog = true
+                                } else {
+                                    onClearError()
+                                    isEditing = false
+                                }
+                            },
+                            onSave = { edit ->
+                                onSaveMetadata(edit) {
+                                    hasUnsavedChanges = false
+                                    isEditing = false
+                                }
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f, fill = false),
+                        )
+                    }
                 }
             }
+
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(horizontal = SonoSpacing.lg, vertical = SonoSpacing.md),
+            )
         }
+    }
+
+    if (showDiscardDialog) {
+        AlertDialog(
+            onDismissRequest = { showDiscardDialog = false },
+            title = { Text("Discard changes?") },
+            text = { Text("You have unsaved tag edits for this track.") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showDiscardDialog = false
+                        hasUnsavedChanges = false
+                        onClearError()
+                        isEditing = false
+                    },
+                ) {
+                    Text("Discard")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDiscardDialog = false }) {
+                    Text("Keep editing")
+                }
+            },
+        )
     }
 }
 
@@ -315,19 +393,39 @@ private fun TrackInfoEditContent(
     details: TrackFileDetails,
     isSaving: Boolean,
     errorMessage: String?,
+    onDirtyChange: (Boolean) -> Unit,
     onCancel: () -> Unit,
     onSave: (TrackMetadataEdit) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var title by remember(details) { mutableStateOf(details.title) }
-    var artists by remember(details) { mutableStateOf(details.artists) }
-    var album by remember(details) { mutableStateOf(details.album) }
-    var albumArtist by remember(details) { mutableStateOf(details.albumArtist) }
-    var genres by remember(details) { mutableStateOf(details.genres) }
-    var year by remember(details) { mutableStateOf(details.year) }
-    var trackNumber by remember(details) { mutableStateOf(details.trackNumber) }
-    var discNumber by remember(details) { mutableStateOf(details.discNumber) }
-    var comment by remember(details) { mutableStateOf(details.comment) }
+    var title by rememberSaveable(details.trackId) { mutableStateOf(details.title) }
+    var artists by rememberSaveable(details.trackId) { mutableStateOf(details.artists) }
+    var album by rememberSaveable(details.trackId) { mutableStateOf(details.album) }
+    var albumArtist by rememberSaveable(details.trackId) { mutableStateOf(details.albumArtist) }
+    var genres by rememberSaveable(details.trackId) { mutableStateOf(details.genres) }
+    var year by rememberSaveable(details.trackId) { mutableStateOf(details.year) }
+    var trackNumber by rememberSaveable(details.trackId) { mutableStateOf(details.trackNumber) }
+    var discNumber by rememberSaveable(details.trackId) { mutableStateOf(details.discNumber) }
+    var comment by rememberSaveable(details.trackId) { mutableStateOf(details.comment) }
+
+    val isDirty = title != details.title ||
+        artists != details.artists ||
+        album != details.album ||
+        albumArtist != details.albumArtist ||
+        genres != details.genres ||
+        year != details.year ||
+        trackNumber != details.trackNumber ||
+        discNumber != details.discNumber ||
+        comment != details.comment
+
+    androidx.compose.runtime.LaunchedEffect(isDirty) {
+        onDirtyChange(isDirty)
+    }
+
+    val yearValid = year.trim().let { it.isEmpty() || (it.toIntOrNull() in 1000..9999) }
+    val trackValid = trackNumber.trim().let { it.isEmpty() || (it.toIntOrNull()?.let { n -> n >= 0 } == true) }
+    val discValid = discNumber.trim().let { it.isEmpty() || (it.toIntOrNull()?.let { n -> n >= 0 } == true) }
+    val allNumericValid = yearValid && trackValid && discValid
 
     Column(modifier = modifier) {
         Column(
@@ -349,7 +447,7 @@ private fun TrackInfoEditContent(
                 value = artists,
                 onValueChange = { artists = it },
                 label = { Text("Artist") },
-                supportingText = { Text("Separate multiple artists with commas") },
+                supportingText = { Text("Separate multiple artists with semicolons (;)") },
                 singleLine = true,
                 enabled = !isSaving,
                 modifier = Modifier.fillMaxWidth(),
@@ -387,6 +485,12 @@ private fun TrackInfoEditContent(
                     value = year,
                     onValueChange = { year = it },
                     label = { Text("Year") },
+                    isError = !yearValid,
+                    supportingText = if (!yearValid) {
+                        { Text("4-digit year") }
+                    } else {
+                        null
+                    },
                     singleLine = true,
                     enabled = !isSaving,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -396,6 +500,12 @@ private fun TrackInfoEditContent(
                     value = trackNumber,
                     onValueChange = { trackNumber = it },
                     label = { Text("Track") },
+                    isError = !trackValid,
+                    supportingText = if (!trackValid) {
+                        { Text("Number >= 0") }
+                    } else {
+                        null
+                    },
                     singleLine = true,
                     enabled = !isSaving,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -405,6 +515,12 @@ private fun TrackInfoEditContent(
                     value = discNumber,
                     onValueChange = { discNumber = it },
                     label = { Text("Disc") },
+                    isError = !discValid,
+                    supportingText = if (!discValid) {
+                        { Text("Number >= 0") }
+                    } else {
+                        null
+                    },
                     singleLine = true,
                     enabled = !isSaving,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -445,7 +561,7 @@ private fun TrackInfoEditContent(
         ) {
             OutlinedButton(
                 onClick = onCancel,
-                enabled = !isSaving,
+                enabled = !isSaving && allNumericValid,
                 shapes = ButtonDefaults.shapes(),
                 modifier = Modifier
                     .weight(1f)
@@ -472,7 +588,7 @@ private fun TrackInfoEditContent(
                         ),
                     )
                 },
-                enabled = !isSaving,
+                enabled = !isSaving && allNumericValid,
                 shapes = ButtonDefaults.shapes(),
                 modifier = Modifier
                     .weight(1f)
@@ -500,9 +616,9 @@ private fun formatFileSizeBytes(bytes: Long): String {
     val mb = kb / 1024.0
     val gb = mb / 1024.0
     return when {
-        gb >= 1.0 -> String.format(Locale.US, "%.2f GB", gb)
-        mb >= 1.0 -> String.format(Locale.US, "%.1f MB", mb)
-        kb >= 1.0 -> String.format(Locale.US, "%.0f KB", kb)
+        gb >= 1.0 -> String.format(Locale.getDefault(), "%.2f GB", gb)
+        mb >= 1.0 -> String.format(Locale.getDefault(), "%.1f MB", mb)
+        kb >= 1.0 -> String.format(Locale.getDefault(), "%.0f KB", kb)
         else -> "$bytes B"
     }
 }

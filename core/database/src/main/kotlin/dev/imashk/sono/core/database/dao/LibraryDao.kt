@@ -4,7 +4,6 @@ import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Embedded
 import androidx.room.Insert
-import androidx.room.Junction
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Relation
@@ -20,6 +19,7 @@ import dev.imashk.sono.core.database.entity.TrackArtistCrossRef
 import dev.imashk.sono.core.database.entity.TrackEntity
 import dev.imashk.sono.core.database.entity.TrackGenreCrossRef
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 
 data class TrackCacheKey(
     val id: Long,
@@ -82,28 +82,26 @@ data class PlaylistCacheKey(
     val contentHash: String,
 )
 
+data class TrackArtistRow(
+    @ColumnInfo(name = "track_id")
+    val trackId: Long,
+    @ColumnInfo(name = "artist_id")
+    val artistId: Long,
+    val name: String,
+    val position: Int,
+)
+
+data class TrackGenreRow(
+    @ColumnInfo(name = "track_id")
+    val trackId: Long,
+    @ColumnInfo(name = "genre_id")
+    val genreId: Long,
+    val name: String,
+)
+
 data class TrackWithRelations(
-    @Embedded
     val track: TrackEntity,
-    @Relation(
-        parentColumn = "id",
-        entityColumn = "id",
-        associateBy = Junction(
-            value = TrackArtistCrossRef::class,
-            parentColumn = "track_id",
-            entityColumn = "artist_id",
-        ),
-    )
     val artists: List<ArtistEntity>,
-    @Relation(
-        parentColumn = "id",
-        entityColumn = "id",
-        associateBy = Junction(
-            value = TrackGenreCrossRef::class,
-            parentColumn = "track_id",
-            entityColumn = "genre_id",
-        ),
-    )
     val genres: List<GenreEntity>,
 )
 
@@ -140,9 +138,101 @@ data class PlaylistMetadataUpdate(
 @Dao
 interface LibraryDao {
 
+    @Query(
+        """
+        SELECT ref.track_id, a.id AS artist_id, a.name, ref.position
+        FROM track_artist_cross_ref AS ref
+        INNER JOIN artists AS a ON a.id = ref.artist_id
+        WHERE ref.role = 'TRACK_ARTIST'
+        ORDER BY ref.track_id ASC, ref.position ASC, a.id ASC
+        """,
+    )
+    fun observeTrackArtistRows(): Flow<List<TrackArtistRow>>
+
+    @Query(
+        """
+        SELECT ref.track_id, g.id AS genre_id, g.name
+        FROM track_genre_cross_ref AS ref
+        INNER JOIN genres AS g ON g.id = ref.genre_id
+        ORDER BY ref.track_id ASC, g.name COLLATE NOCASE ASC
+        """,
+    )
+    fun observeTrackGenreRows(): Flow<List<TrackGenreRow>>
+
+    fun observeAllTracksWithRelations(): Flow<List<TrackWithRelations>> = combine(
+        observeAllTracks(),
+        observeTrackArtistRows(),
+        observeTrackGenreRows(),
+    ) { tracks, artistRows, genreRows ->
+        val artistsByTrackId = HashMap<Long, MutableList<ArtistEntity>>()
+        val seenArtistNamesByTrackId = HashMap<Long, HashSet<String>>()
+        for (row in artistRows) {
+            val seen = seenArtistNamesByTrackId.getOrPut(row.trackId) { HashSet() }
+            if (seen.add(row.name)) {
+                artistsByTrackId.getOrPut(row.trackId) { ArrayList() }
+                    .add(ArtistEntity(id = row.artistId, name = row.name))
+            }
+        }
+
+        val genresByTrackId = HashMap<Long, MutableList<GenreEntity>>()
+        val seenGenreNamesByTrackId = HashMap<Long, HashSet<String>>()
+        for (row in genreRows) {
+            val seen = seenGenreNamesByTrackId.getOrPut(row.trackId) { HashSet() }
+            if (seen.add(row.name)) {
+                genresByTrackId.getOrPut(row.trackId) { ArrayList() }
+                    .add(GenreEntity(id = row.genreId, name = row.name))
+            }
+        }
+
+        tracks.map { track ->
+            TrackWithRelations(
+                track = track,
+                artists = artistsByTrackId[track.id].orEmpty(),
+                genres = genresByTrackId[track.id].orEmpty(),
+            )
+        }
+    }
+
+    @Query("SELECT * FROM tracks WHERE id = :trackId LIMIT 1")
+    suspend fun getTrackEntityById(trackId: Long): TrackEntity?
+
+    @Query(
+        """
+        SELECT ref.track_id, a.id AS artist_id, a.name, ref.position
+        FROM track_artist_cross_ref AS ref
+        INNER JOIN artists AS a ON a.id = ref.artist_id
+        WHERE ref.track_id = :trackId AND ref.role = 'TRACK_ARTIST'
+        ORDER BY ref.position ASC, a.id ASC
+        """,
+    )
+    suspend fun getTrackArtistRowsForTrack(trackId: Long): List<TrackArtistRow>
+
+    @Query(
+        """
+        SELECT ref.track_id, g.id AS genre_id, g.name
+        FROM track_genre_cross_ref AS ref
+        INNER JOIN genres AS g ON g.id = ref.genre_id
+        WHERE ref.track_id = :trackId
+        ORDER BY g.name COLLATE NOCASE ASC
+        """,
+    )
+    suspend fun getTrackGenreRowsForTrack(trackId: Long): List<TrackGenreRow>
+
     @Transaction
-    @Query("SELECT * FROM tracks ORDER BY title COLLATE NOCASE ASC")
-    fun observeAllTracksWithRelations(): Flow<List<TrackWithRelations>>
+    suspend fun getTrackById(trackId: Long): TrackWithRelations? {
+        val track = getTrackEntityById(trackId) ?: return null
+        val artists = getTrackArtistRowsForTrack(trackId)
+            .distinctBy { it.name }
+            .map { ArtistEntity(id = it.artistId, name = it.name) }
+        val genres = getTrackGenreRowsForTrack(trackId)
+            .distinctBy { it.name }
+            .map { GenreEntity(id = it.genreId, name = it.name) }
+        return TrackWithRelations(
+            track = track,
+            artists = artists,
+            genres = genres,
+        )
+    }
 
     @Query("SELECT * FROM tracks ORDER BY title COLLATE NOCASE ASC")
     fun observeAllTracks(): Flow<List<TrackEntity>>
@@ -459,4 +549,24 @@ interface LibraryDao {
 
     @Query("DELETE FROM listening_events")
     suspend fun clearListeningEvents()
+
+    @Query("DELETE FROM tracks")
+    suspend fun deleteAllTracks()
+
+    @Query("DELETE FROM playlists")
+    suspend fun deleteAllPlaylists()
+
+    @Query("DELETE FROM artists")
+    suspend fun deleteAllArtists()
+
+    @Query("DELETE FROM genres")
+    suspend fun deleteAllGenres()
+
+    @Transaction
+    suspend fun clearLibraryTables() {
+        deleteAllPlaylists()
+        deleteAllTracks()
+        deleteAllArtists()
+        deleteAllGenres()
+    }
 }

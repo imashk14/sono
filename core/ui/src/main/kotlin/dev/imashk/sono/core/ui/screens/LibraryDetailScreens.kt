@@ -25,7 +25,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -119,6 +121,8 @@ fun AlbumDetailScreen(
                     Column(
                         modifier = Modifier
                             .width(280.dp)
+                            .fillMaxHeight()
+                            .verticalScroll(rememberScrollState())
                             .padding(bottom = navBarBottom + bottomClearance),
                     ) {
                         TrackArtwork(
@@ -310,6 +314,8 @@ fun ArtistDetailScreen(
                     Column(
                         modifier = Modifier
                             .width(280.dp)
+                            .fillMaxHeight()
+                            .verticalScroll(rememberScrollState())
                             .padding(bottom = navBarBottom + bottomClearance),
                     ) {
                         TrackArtwork(

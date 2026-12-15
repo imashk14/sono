@@ -40,6 +40,13 @@ class SafPathUtilsTest {
     fun `recognizes supported audio and folder art files`() {
         assertTrue(SafPathUtils.isSupportedAudioFile("Song.FLAC", "application/octet-stream"))
         assertTrue(SafPathUtils.isSupportedAudioFile("Song.mp3", "audio/mpeg"))
+        assertTrue(SafPathUtils.isSupportedAudioFile("Song.m4a", "audio/mp4"))
+        assertTrue(SafPathUtils.isSupportedAudioFile("Song.aac", "audio/aac"))
+        assertTrue(SafPathUtils.isSupportedAudioFile("Song.ogg", "audio/ogg"))
+        assertTrue(SafPathUtils.isSupportedAudioFile("Song.opus", "audio/opus"))
+        assertTrue(SafPathUtils.isSupportedAudioFile("Song.wav", "audio/wav"))
+        assertTrue(SafPathUtils.isSupportedAudioFile("Song.aiff", "audio/aiff"))
+        assertTrue(SafPathUtils.isSupportedAudioFile("Song.wv", "audio/x-wavpack"))
         assertFalse(SafPathUtils.isSupportedAudioFile("Notes.txt", "text/plain"))
 
         assertTrue(SafPathUtils.isFolderCoverArt("Cover.JPG"))
@@ -76,6 +83,22 @@ class SafPathUtilsTest {
         assertEquals(
             "Łódź.lrc",
             SafPathUtils.sidecarLrcFileName(nfdPath),
+        )
+    }
+
+    @Test
+    fun `basePathWithoutExtension strips only filename extension and preserves dotted folders`() {
+        assertEquals(
+            "artist/vol. 1/track",
+            SafPathUtils.basePathWithoutExtension("Artist/Vol. 1/Track.flac"),
+        )
+        assertEquals(
+            "artist/vol. 1/track",
+            SafPathUtils.basePathWithoutExtension("Artist/Vol. 1/Track"),
+        )
+        assertEquals(
+            "artist/vol. 1/01. track.name",
+            SafPathUtils.basePathWithoutExtension("Artist/Vol. 1/01. Track.Name.opus"),
         )
     }
 }

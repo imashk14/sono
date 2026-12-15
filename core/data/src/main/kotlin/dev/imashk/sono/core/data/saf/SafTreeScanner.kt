@@ -4,10 +4,20 @@ import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import java.io.IOException
 import java.text.Normalizer
 import java.util.ArrayDeque
+import java.util.Locale
 import javax.inject.Inject
 import javax.inject.Singleton
+
+class SafAccessException(
+    message: String,
+    val isPermissionRevoked: Boolean,
+    cause: Throwable? = null,
+) : IOException(message, cause)
 
 data class ScannedAudioFile(
     val relativePath: String,
@@ -45,7 +55,30 @@ data class SafScanResult(
 class SafTreeScanner @Inject constructor(
     @param:ApplicationContext private val context: Context,
 ) {
-    fun scanRootPlaylists(treeUri: Uri): RootPlaylistScanResult {
+    private fun ensureTreePermission(treeUri: Uri) {
+        val hasPersistedPermission = try {
+            context.contentResolver.persistedUriPermissions.any { perm ->
+                perm.uri == treeUri && perm.isReadPermission
+            }
+        } catch (e: SecurityException) {
+            throw SafAccessException(
+                message = "Music folder permission was revoked. Please re-select your Music folder.",
+                isPermissionRevoked = true,
+                cause = e,
+            )
+        }
+        if (!hasPersistedPermission) {
+            throw SafAccessException(
+                message = "Music folder permission was revoked. Please re-select your Music folder.",
+                isPermissionRevoked = true,
+            )
+        }
+    }
+
+    suspend fun scanRootPlaylists(treeUri: Uri): RootPlaylistScanResult {
+        ensureTreePermission(treeUri)
+        currentCoroutineContext().ensureActive()
+
         val rootDocId = DocumentsContract.getTreeDocumentId(treeUri)
         val rootPlaylists = ArrayList<ScannedPlaylistFile>()
         val conflictFiles = ArrayList<String>()
@@ -60,19 +93,33 @@ class SafTreeScanner @Inject constructor(
         )
 
         val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, rootDocId)
-        context.contentResolver.query(childrenUri, projection, null, null, null)?.use { cursor ->
-            val idIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
-            val nameIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
-            val mimeIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE)
-            val modifiedIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_LAST_MODIFIED)
-            val sizeIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_SIZE)
+        val cursor = try {
+            context.contentResolver.query(childrenUri, projection, null, null, null)
+        } catch (e: SecurityException) {
+            throw SafAccessException(
+                message = "Music folder permission was revoked. Please re-select your Music folder.",
+                isPermissionRevoked = true,
+                cause = e,
+            )
+        } ?: throw SafAccessException(
+            message = "Unable to query Music folder.",
+            isPermissionRevoked = false,
+        )
+
+        cursor.use { c ->
+            val idIdx = c.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+            val nameIdx = c.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+            val mimeIdx = c.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE)
+            val modifiedIdx = c.getColumnIndex(DocumentsContract.Document.COLUMN_LAST_MODIFIED)
+            val sizeIdx = c.getColumnIndex(DocumentsContract.Document.COLUMN_SIZE)
 
             if (idIdx < 0 || nameIdx < 0 || mimeIdx < 0) return@use
 
-            while (cursor.moveToNext()) {
-                val docId = cursor.getString(idIdx) ?: continue
-                val rawName = cursor.getString(nameIdx) ?: continue
-                val mimeType = cursor.getString(mimeIdx) ?: ""
+            while (c.moveToNext()) {
+                currentCoroutineContext().ensureActive()
+                val docId = c.getString(idIdx) ?: continue
+                val rawName = c.getString(nameIdx) ?: continue
+                val mimeType = c.getString(mimeIdx) ?: ""
 
                 if (mimeType == DocumentsContract.Document.MIME_TYPE_DIR ||
                     SafPathUtils.isIgnoredSyncthingOrHidden(rawName)
@@ -81,13 +128,13 @@ class SafTreeScanner @Inject constructor(
                 }
 
                 val normalizedName = SafPathUtils.normalizeNfc(rawName)
-                val lastModified = if (modifiedIdx >= 0 && !cursor.isNull(modifiedIdx)) {
-                    cursor.getLong(modifiedIdx)
+                val lastModified = if (modifiedIdx >= 0 && !c.isNull(modifiedIdx)) {
+                    c.getLong(modifiedIdx)
                 } else {
                     0L
                 }
-                val fileSize = if (sizeIdx >= 0 && !cursor.isNull(sizeIdx)) {
-                    cursor.getLong(sizeIdx)
+                val fileSize = if (sizeIdx >= 0 && !c.isNull(sizeIdx)) {
+                    c.getLong(sizeIdx)
                 } else {
                     0L
                 }
@@ -129,7 +176,10 @@ class SafTreeScanner @Inject constructor(
         )
     }
 
-    fun scan(treeUri: Uri): SafScanResult {
+    suspend fun scan(treeUri: Uri): SafScanResult {
+        ensureTreePermission(treeUri)
+        currentCoroutineContext().ensureActive()
+
         val rootDocId = DocumentsContract.getTreeDocumentId(treeUri)
         val audioFiles = ArrayList<ScannedAudioFile>(512)
         val rootPlaylists = ArrayList<ScannedPlaylistFile>()
@@ -138,6 +188,9 @@ class SafTreeScanner @Inject constructor(
         val lyricsUris = HashMap<String, String>()
         val folderDocIds = HashMap<String, String>()
         folderDocIds[""] = rootDocId
+
+        val visitedDocIds = HashSet<String>()
+        visitedDocIds.add(rootDocId)
 
         val queue = ArrayDeque<Pair<String, String>>()
         queue.add(rootDocId to "")
@@ -153,22 +206,41 @@ class SafTreeScanner @Inject constructor(
         val resolver = context.contentResolver
 
         while (queue.isNotEmpty()) {
+            currentCoroutineContext().ensureActive()
             val (parentDocId, parentRelPath) = queue.removeFirst()
             val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentDocId)
 
-            resolver.query(childrenUri, projection, null, null, null)?.use { cursor ->
-                val idIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
-                val nameIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
-                val mimeIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE)
-                val modifiedIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_LAST_MODIFIED)
-                val sizeIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_SIZE)
+            val cursor = try {
+                resolver.query(childrenUri, projection, null, null, null)
+            } catch (e: SecurityException) {
+                throw SafAccessException(
+                    message = "Music folder permission was revoked. Please re-select your Music folder.",
+                    isPermissionRevoked = true,
+                    cause = e,
+                )
+            } ?: throw SafAccessException(
+                message = if (parentRelPath.isEmpty()) {
+                    "Unable to query Music folder."
+                } else {
+                    "Unable to query subfolder: $parentRelPath"
+                },
+                isPermissionRevoked = false,
+            )
+
+            cursor.use { c ->
+                val idIdx = c.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+                val nameIdx = c.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+                val mimeIdx = c.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE)
+                val modifiedIdx = c.getColumnIndex(DocumentsContract.Document.COLUMN_LAST_MODIFIED)
+                val sizeIdx = c.getColumnIndex(DocumentsContract.Document.COLUMN_SIZE)
 
                 if (idIdx < 0 || nameIdx < 0 || mimeIdx < 0) return@use
 
-                while (cursor.moveToNext()) {
-                    val docId = cursor.getString(idIdx) ?: continue
-                    val rawName = cursor.getString(nameIdx) ?: continue
-                    val mimeType = cursor.getString(mimeIdx) ?: ""
+                while (c.moveToNext()) {
+                    currentCoroutineContext().ensureActive()
+                    val docId = c.getString(idIdx) ?: continue
+                    val rawName = c.getString(nameIdx) ?: continue
+                    val mimeType = c.getString(mimeIdx) ?: ""
 
                     if (SafPathUtils.isIgnoredSyncthingOrHidden(rawName)) {
                         continue
@@ -182,25 +254,27 @@ class SafTreeScanner @Inject constructor(
                     }
 
                     if (mimeType == DocumentsContract.Document.MIME_TYPE_DIR) {
-                        folderDocIds[relativePath] = docId
-                        queue.add(docId to relativePath)
+                        if (visitedDocIds.add(docId)) {
+                            folderDocIds[relativePath] = docId
+                            queue.add(docId to relativePath)
+                        }
                         continue
                     }
 
-                    val lastModified = if (modifiedIdx >= 0 && !cursor.isNull(modifiedIdx)) {
-                        cursor.getLong(modifiedIdx)
+                    val lastModified = if (modifiedIdx >= 0 && !c.isNull(modifiedIdx)) {
+                        c.getLong(modifiedIdx)
                     } else {
                         0L
                     }
-                    val fileSize = if (sizeIdx >= 0 && !cursor.isNull(sizeIdx)) {
-                        cursor.getLong(sizeIdx)
+                    val fileSize = if (sizeIdx >= 0 && !c.isNull(sizeIdx)) {
+                        c.getLong(sizeIdx)
                     } else {
                         0L
                     }
                     val documentUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId).toString()
 
                     when {
-                        SafPathUtils.isSyncConflictPlaylist(normalizedName) -> {
+                        parentRelPath.isEmpty() && SafPathUtils.isSyncConflictPlaylist(normalizedName) -> {
                             conflictFiles.add(relativePath)
                         }
 
@@ -257,7 +331,17 @@ class SafTreeScanner @Inject constructor(
 
 internal object SafPathUtils {
 
-    private val audioExtensions = setOf("flac", "mp3")
+    private val audioExtensions = setOf(
+        "flac",
+        "mp3",
+        "m4a",
+        "aac",
+        "ogg",
+        "opus",
+        "wav",
+        "aiff",
+        "wv",
+    )
     private val playlistExtensions = setOf("m3u", "m3u8")
     private val folderArtNames = setOf(
         "cover.jpg",
@@ -283,14 +367,14 @@ internal object SafPathUtils {
         }
 
     fun isIgnoredSyncthingOrHidden(name: String): Boolean {
-        val lower = name.lowercase()
+        val lower = name.lowercase(Locale.ROOT)
         return name.startsWith(".") ||
             lower.startsWith("~syncthing~") ||
             lower.endsWith(".tmp")
     }
 
     fun isSyncConflictPlaylist(name: String): Boolean {
-        val lower = name.lowercase()
+        val lower = name.lowercase(Locale.ROOT)
         return lower.contains(".sync-conflict-") &&
             (lower.endsWith(".m3u") || lower.endsWith(".m3u8"))
     }
@@ -304,24 +388,40 @@ internal object SafPathUtils {
     }
 
     fun isPlaylistFile(name: String): Boolean {
-        val ext = name.substringAfterLast('.', "").lowercase()
+        val ext = name.substringAfterLast('.', "").lowercase(Locale.ROOT)
         return ext in playlistExtensions
     }
 
     fun isSupportedAudioFile(name: String, mimeType: String): Boolean {
-        val ext = name.substringAfterLast('.', "").lowercase()
+        val ext = name.substringAfterLast('.', "").lowercase(Locale.ROOT)
         if (ext in audioExtensions) return true
-        val lowerMime = mimeType.lowercase()
+        val lowerMime = mimeType.lowercase(Locale.ROOT)
         return lowerMime == "audio/flac" ||
             lowerMime == "audio/x-flac" ||
-            lowerMime == "audio/mpeg"
+            lowerMime == "audio/mpeg" ||
+            lowerMime == "audio/mp4" ||
+            lowerMime == "audio/aac" ||
+            lowerMime == "audio/ogg" ||
+            lowerMime == "audio/opus" ||
+            lowerMime == "audio/wav" ||
+            lowerMime == "audio/x-wav" ||
+            lowerMime == "audio/aiff" ||
+            lowerMime == "audio/x-aiff" ||
+            lowerMime == "audio/x-wavpack"
     }
 
     fun isLyricsFile(name: String): Boolean =
         name.substringAfterLast('.', "").equals("lrc", ignoreCase = true)
 
-    fun basePathWithoutExtension(relativePath: String): String =
-        normalizeNfc(relativePath.substringBeforeLast('.', relativePath)).lowercase()
+    fun basePathWithoutExtension(relativePath: String): String {
+        val nfc = normalizeNfc(relativePath)
+        val lastSlash = nfc.lastIndexOf('/')
+        val dir = if (lastSlash >= 0) nfc.substring(0, lastSlash + 1) else ""
+        val fileName = if (lastSlash >= 0) nfc.substring(lastSlash + 1) else nfc
+        val dotIdx = fileName.lastIndexOf('.')
+        val baseFileName = if (dotIdx > 0) fileName.substring(0, dotIdx) else fileName
+        return (dir + baseFileName).lowercase(Locale.ROOT)
+    }
 
     fun sidecarLrcFileName(relativePath: String): String {
         val fileName = normalizeNfc(relativePath.substringAfterLast('/'))
@@ -329,5 +429,5 @@ internal object SafPathUtils {
         return "$baseName.lrc"
     }
 
-    fun isFolderCoverArt(name: String): Boolean = name.lowercase() in folderArtNames
+    fun isFolderCoverArt(name: String): Boolean = name.lowercase(Locale.ROOT) in folderArtNames
 }

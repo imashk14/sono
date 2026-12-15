@@ -35,8 +35,10 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
@@ -53,6 +55,7 @@ import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.MusicOff
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -67,11 +70,15 @@ import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -82,6 +89,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -105,6 +113,7 @@ import dev.imashk.sono.core.ui.components.SonoPinnedSearchHeader
 import dev.imashk.sono.core.ui.components.SonoSearchBar
 import dev.imashk.sono.core.ui.components.SonoTopLevelTab
 import dev.imashk.sono.core.ui.components.TrackListRow
+import kotlinx.coroutines.launch
 import dev.imashk.sono.core.ui.components.resolvePlaylistArtworkTiles
 import dev.imashk.sono.core.ui.components.segmentedListItemShape
 import dev.imashk.sono.core.ui.model.AutoTimePlaylist
@@ -149,8 +158,9 @@ fun PlaylistsScreen(
     var showCreateDialog by remember { mutableStateOf(false) }
     var showConflictSheet by remember { mutableStateOf(false) }
 
-    val filteredAutoPlaylists = remember(uiState.autoTimePlaylists, uiState.searchQuery) {
-        val query = uiState.searchQuery.trim()
+    val playlistsQuery = uiState.searchQueryFor(SonoTopLevelTab.Playlists)
+    val filteredAutoPlaylists = remember(uiState.autoTimePlaylists, playlistsQuery) {
+        val query = playlistsQuery.trim()
         if (query.isEmpty()) {
             uiState.autoTimePlaylists
         } else {
@@ -161,8 +171,8 @@ fun PlaylistsScreen(
         }
     }
 
-    val filteredPlaylists = remember(uiState.playlists, uiState.searchQuery) {
-        val query = uiState.searchQuery.trim()
+    val filteredPlaylists = remember(uiState.playlists, playlistsQuery) {
+        val query = playlistsQuery.trim()
         if (query.isEmpty()) {
             uiState.playlists
         } else {
@@ -196,7 +206,7 @@ fun PlaylistsScreen(
             horizontalPadding = horizontalMargin,
         ) {
             SonoSearchBar(
-                query = uiState.searchQuery,
+                query = playlistsQuery,
                 onQueryChange = onSearchQueryChange,
                 placeholder = "Search playlists",
                 isElevated = isScrolled,
@@ -255,6 +265,7 @@ fun PlaylistsScreen(
                     ) {
                         FilledTonalIconButton(
                             onClick = onRefreshPlaylists,
+                            enabled = !uiState.isRefreshingPlaylists,
                             shapes = IconButtonDefaults.shapes(
                                 shape = CircleShape,
                                 pressedShape = RoundedCornerShape(12.dp),
@@ -263,13 +274,17 @@ fun PlaylistsScreen(
                                 containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
                                 contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                             ),
-                            modifier = Modifier.size(44.dp),
+                            modifier = Modifier.size(48.dp),
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Refresh,
-                                contentDescription = "Sync playlists",
-                                modifier = Modifier.size(20.dp),
-                            )
+                            if (uiState.isRefreshingPlaylists) {
+                                LoadingIndicator(modifier = Modifier.size(20.dp))
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Rounded.Refresh,
+                                    contentDescription = "Sync playlists",
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
                         }
 
                         Button(
@@ -355,7 +370,7 @@ fun PlaylistsScreen(
                     }
                 }
 
-                if (filteredPlaylists.isNotEmpty() || uiState.searchQuery.isBlank()) {
+                if (filteredPlaylists.isNotEmpty() || playlistsQuery.isBlank()) {
                     item(
                         key = "user_playlists_heading",
                         span = { GridItemSpan(maxLineSpan) },
@@ -373,7 +388,7 @@ fun PlaylistsScreen(
             }
 
             if (filteredPlaylists.isEmpty()) {
-                if (uiState.searchQuery.isNotBlank()) {
+                if (playlistsQuery.isNotBlank()) {
                     if (filteredAutoPlaylists.isEmpty()) {
                         item(
                             key = "empty_playlists",
@@ -519,6 +534,7 @@ fun PlaylistsScreen(
     if (showConflictSheet && uiState.scanState.conflictFiles.isNotEmpty()) {
         SyncConflictResolutionSheet(
             conflictFiles = uiState.scanState.conflictFiles,
+            playlists = uiState.playlists,
             onDismissSheet = { showConflictSheet = false },
             onKeepCurrent = onDismissConflict,
             onUseConflict = onKeepConflict,
@@ -530,10 +546,13 @@ fun PlaylistsScreen(
 @Composable
 private fun SyncConflictResolutionSheet(
     conflictFiles: List<String>,
+    playlists: List<UiPlaylist>,
     onDismissSheet: () -> Unit,
     onKeepCurrent: (String) -> Unit,
     onUseConflict: (String) -> Unit,
 ) {
+    var pendingResolution by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
+
     ModalBottomSheet(onDismissRequest = onDismissSheet) {
         Column(
             modifier = Modifier
@@ -555,43 +574,110 @@ private fun SyncConflictResolutionSheet(
             )
             Spacer(modifier = Modifier.height(SonoSpacing.lg))
 
-            conflictFiles.forEach { fileName ->
-                Surface(
-                    shape = MaterialTheme.shapes.largeIncreased,
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Column(modifier = Modifier.padding(SonoSpacing.lg)) {
-                        Text(
-                            text = fileName,
-                            style = MaterialTheme.typography.titleSmallEmphasized,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                        Spacer(modifier = Modifier.height(SonoSpacing.md))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(SonoSpacing.sm),
-                        ) {
-                            OutlinedButton(
-                                onClick = { onKeepCurrent(fileName) },
-                                shapes = ButtonDefaults.shapes(),
-                                modifier = Modifier.weight(1f),
-                            ) {
-                                Text("Keep current")
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 360.dp),
+                verticalArrangement = Arrangement.spacedBy(SonoSpacing.md),
+            ) {
+                items(
+                    items = conflictFiles,
+                    key = { it },
+                ) { fileName ->
+                    val matchingPlaylist = remember(playlists, fileName) {
+                        playlists.find { fileName.startsWith(it.name, ignoreCase = true) }
+                    }
+                    Surface(
+                        shape = MaterialTheme.shapes.largeIncreased,
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(modifier = Modifier.padding(SonoSpacing.lg)) {
+                            Text(
+                                text = fileName,
+                                style = MaterialTheme.typography.titleSmallEmphasized,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            if (matchingPlaylist != null) {
+                                Spacer(modifier = Modifier.height(2.dp))
+                                val count = matchingPlaylist.trackIds.size
+                                Text(
+                                    text = "Current \"${matchingPlaylist.name}\": $count ${if (count == 1) "song" else "songs"}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
                             }
-                            Button(
-                                onClick = { onUseConflict(fileName) },
-                                shapes = ButtonDefaults.shapes(),
-                                modifier = Modifier.weight(1f),
+                            Spacer(modifier = Modifier.height(SonoSpacing.md))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(SonoSpacing.sm),
                             ) {
-                                Text("Use conflict")
+                                OutlinedButton(
+                                    onClick = { pendingResolution = fileName to false },
+                                    shapes = ButtonDefaults.shapes(),
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    Text("Keep current")
+                                }
+                                Button(
+                                    onClick = { pendingResolution = fileName to true },
+                                    shapes = ButtonDefaults.shapes(),
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    Text("Use conflict")
+                                }
                             }
                         }
                     }
                 }
-                Spacer(modifier = Modifier.height(SonoSpacing.md))
             }
         }
+    }
+
+    val resolution = pendingResolution
+    if (resolution != null) {
+        val (fileName, useConflict) = resolution
+        val matchingPlaylist = playlists.find { fileName.startsWith(it.name, ignoreCase = true) }
+        val previewNote = if (matchingPlaylist != null) {
+            "Current playlist \"${matchingPlaylist.name}\" has ${matchingPlaylist.trackIds.size} songs."
+        } else {
+            null
+        }
+        AlertDialog(
+            onDismissRequest = { pendingResolution = null },
+            title = {
+                Text(if (useConflict) "Restore conflict copy?" else "Delete conflict copy?")
+            },
+            text = {
+                Text(
+                    buildString {
+                        if (useConflict) {
+                            append("This will replace the current playlist with \"$fileName\".")
+                        } else {
+                            append("This will permanently delete \"$fileName\" and keep your current playlist.")
+                        }
+                        if (previewNote != null) {
+                            append("\n\n$previewNote")
+                        }
+                    },
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pendingResolution = null
+                        if (useConflict) onUseConflict(fileName) else onKeepCurrent(fileName)
+                    },
+                ) {
+                    Text(if (useConflict) "Restore" else "Delete conflict")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingResolution = null }) {
+                    Text("Cancel")
+                }
+            },
+        )
     }
 }
 
@@ -755,8 +841,8 @@ private fun AutoTimePlaylistCard(
                         ),
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
-                            .padding(10.dp)
-                            .size(38.dp),
+                            .padding(8.dp)
+                            .size(48.dp),
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.PlayArrow,
@@ -951,6 +1037,9 @@ fun PlaylistDetailScreen(
     onTrackClick: (Long) -> Unit,
     modifier: Modifier = Modifier,
     isPlaying: Boolean = false,
+    snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
+    onShuffleClick: () -> Unit = {},
+    onTrackLongClick: (Long) -> Unit = {},
     onAddTrack: (Long) -> Unit = {},
     onRemoveEntry: (Long, Int) -> Unit = { _, _ -> },
     onMoveEntry: (Int, Int) -> Unit = { _, _ -> },
@@ -960,6 +1049,7 @@ fun PlaylistDetailScreen(
     onSelectIconCover: (String, String) -> Unit = { _, _ -> },
     onResetCover: () -> Unit = {},
 ) {
+    val coroutineScope = rememberCoroutineScope()
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val bottomClearance = LocalSonoBottomPadding.current
@@ -972,8 +1062,26 @@ fun PlaylistDetailScreen(
     var showMenu by remember { mutableStateOf(false) }
     var showRenameDialog by remember { mutableStateOf(false) }
     var showDeleteDialog by remember { mutableStateOf(false) }
+    var showResetCoverDialog by remember { mutableStateOf(false) }
     var showAddTracksSheet by remember { mutableStateOf(false) }
     var showCoverSheet by remember { mutableStateOf(false) }
+
+    val handleRemoveWithUndo: (UiPlaylistEntry, Int) -> Unit = { entry, index ->
+        onRemoveEntry(entry.entryId, index)
+        val removedTrackId = entry.track?.id
+        if (removedTrackId != null) {
+            coroutineScope.launch {
+                val result = snackbarHostState.showSnackbar(
+                    message = "Removed \"${entry.title}\"",
+                    actionLabel = "Undo",
+                    duration = SnackbarDuration.Short,
+                )
+                if (result == SnackbarResult.ActionPerformed) {
+                    onAddTrack(removedTrackId)
+                }
+            }
+        }
+    }
 
     val entryKeys = remember(playlist.entries) {
         val counts = HashMap<Long, Int>(playlist.entries.size)
@@ -1040,6 +1148,8 @@ fun PlaylistDetailScreen(
                     Column(
                         modifier = Modifier
                             .width(280.dp)
+                            .fillMaxHeight()
+                            .verticalScroll(rememberScrollState())
                             .padding(bottom = navBarBottom + bottomClearance),
                     ) {
                         PlaylistHeroCover(
@@ -1065,27 +1175,47 @@ fun PlaylistDetailScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         Spacer(modifier = Modifier.height(SonoSpacing.lg))
-                        Button(
-                            onClick = onPlayAllClick,
-                            enabled = resolvedTrackCount > 0,
-                            shapes = ButtonDefaults.shapes(),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = MaterialTheme.colorScheme.primary,
-                                contentColor = MaterialTheme.colorScheme.onPrimary,
-                            ),
-                            contentPadding = PaddingValues(horizontal = 24.dp),
-                            modifier = Modifier.heightIn(min = ButtonDefaults.MediumContainerHeight),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.PlayArrow,
-                                contentDescription = null,
-                                modifier = Modifier.size(20.dp),
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = "Play",
-                                style = MaterialTheme.typography.labelLargeEmphasized,
-                            )
+                        Row(horizontalArrangement = Arrangement.spacedBy(SonoSpacing.sm)) {
+                            Button(
+                                onClick = onPlayAllClick,
+                                enabled = resolvedTrackCount > 0,
+                                shapes = ButtonDefaults.shapes(),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = MaterialTheme.colorScheme.primary,
+                                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                                ),
+                                contentPadding = PaddingValues(horizontal = 20.dp),
+                                modifier = Modifier.heightIn(min = ButtonDefaults.MediumContainerHeight),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.PlayArrow,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "Play",
+                                    style = MaterialTheme.typography.labelLargeEmphasized,
+                                )
+                            }
+                            FilledTonalButton(
+                                onClick = onShuffleClick,
+                                enabled = resolvedTrackCount > 0,
+                                shapes = ButtonDefaults.shapes(),
+                                contentPadding = PaddingValues(horizontal = 18.dp),
+                                modifier = Modifier.heightIn(min = ButtonDefaults.MediumContainerHeight),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Shuffle,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "Shuffle",
+                                    style = MaterialTheme.typography.labelLargeEmphasized,
+                                )
+                            }
                         }
                     }
 
@@ -1117,9 +1247,10 @@ fun PlaylistDetailScreen(
                                     isCurrentTrack = entry.track?.id != null && entry.track.id == currentTrackId,
                                     isPlaying = isPlaying,
                                     onPlayTrack = { entry.track?.let { onTrackClick(it.id) } },
+                                    onLongClickTrack = entry.track?.let { track -> { onTrackLongClick(track.id) } },
                                     onMoveUp = { onMoveEntry(index, index - 1) },
                                     onMoveDown = { onMoveEntry(index, index + 1) },
-                                    onRemove = { onRemoveEntry(entry.entryId, index) },
+                                    onRemove = { handleRemoveWithUndo(entry, index) },
                                     modifier = Modifier
                                         .animateItem(placementSpec = SonoMotion.spatialFast())
                                         .padding(bottom = if (index < playlist.entries.lastIndex) 2.dp else 0.dp),
@@ -1194,27 +1325,47 @@ fun PlaylistDetailScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                             Spacer(modifier = Modifier.height(SonoSpacing.md))
-                            Button(
-                                onClick = onPlayAllClick,
-                                enabled = resolvedTrackCount > 0,
-                                shapes = ButtonDefaults.shapes(),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = MaterialTheme.colorScheme.primary,
-                                    contentColor = MaterialTheme.colorScheme.onPrimary,
-                                ),
-                                contentPadding = PaddingValues(horizontal = 24.dp),
-                                modifier = Modifier.heightIn(min = ButtonDefaults.MediumContainerHeight),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.PlayArrow,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(20.dp),
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = "Play",
-                                    style = MaterialTheme.typography.labelLargeEmphasized,
-                                )
+                            Row(horizontalArrangement = Arrangement.spacedBy(SonoSpacing.sm)) {
+                                Button(
+                                    onClick = onPlayAllClick,
+                                    enabled = resolvedTrackCount > 0,
+                                    shapes = ButtonDefaults.shapes(),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = MaterialTheme.colorScheme.primary,
+                                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                                    ),
+                                    contentPadding = PaddingValues(horizontal = 20.dp),
+                                    modifier = Modifier.heightIn(min = ButtonDefaults.MediumContainerHeight),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.PlayArrow,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = "Play",
+                                        style = MaterialTheme.typography.labelLargeEmphasized,
+                                    )
+                                }
+                                FilledTonalButton(
+                                    onClick = onShuffleClick,
+                                    enabled = resolvedTrackCount > 0,
+                                    shapes = ButtonDefaults.shapes(),
+                                    contentPadding = PaddingValues(horizontal = 18.dp),
+                                    modifier = Modifier.heightIn(min = ButtonDefaults.MediumContainerHeight),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Shuffle,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = "Shuffle",
+                                        style = MaterialTheme.typography.labelLargeEmphasized,
+                                    )
+                                }
                             }
                         }
                     }
@@ -1243,9 +1394,10 @@ fun PlaylistDetailScreen(
                             isCurrentTrack = entry.track?.id != null && entry.track.id == currentTrackId,
                             isPlaying = isPlaying,
                             onPlayTrack = { entry.track?.let { onTrackClick(it.id) } },
+                            onLongClickTrack = entry.track?.let { track -> { onTrackLongClick(track.id) } },
                             onMoveUp = { onMoveEntry(index, index - 1) },
                             onMoveDown = { onMoveEntry(index, index + 1) },
-                            onRemove = { onRemoveEntry(entry.entryId, index) },
+                            onRemove = { handleRemoveWithUndo(entry, index) },
                             modifier = Modifier
                                 .animateItem(placementSpec = SonoMotion.spatialFast())
                                 .padding(bottom = if (index < playlist.entries.lastIndex) 2.dp else 0.dp),
@@ -1315,7 +1467,30 @@ fun PlaylistDetailScreen(
             onDismiss = { showCoverSheet = false },
             onPickImageClick = onPickImageCover,
             onApplyIconCover = onSelectIconCover,
-            onResetCover = onResetCover,
+            onResetCover = { showResetCoverDialog = true },
+        )
+    }
+
+    if (showResetCoverDialog) {
+        AlertDialog(
+            onDismissRequest = { showResetCoverDialog = false },
+            title = { Text("Reset playlist cover?") },
+            text = { Text("This will remove your custom cover and revert to the default artwork.") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showResetCoverDialog = false
+                        onResetCover()
+                    },
+                ) {
+                    Text("Reset")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showResetCoverDialog = false }) {
+                    Text("Cancel")
+                }
+            },
         )
     }
 }
@@ -1477,6 +1652,7 @@ private fun PlaylistEntryRow(
     isCurrentTrack: Boolean,
     isPlaying: Boolean,
     onPlayTrack: () -> Unit,
+    onLongClickTrack: (() -> Unit)? = null,
     onMoveUp: () -> Unit,
     onMoveDown: () -> Unit,
     onRemove: () -> Unit,
@@ -1494,6 +1670,8 @@ private fun PlaylistEntryRow(
                     isCurrentTrack = isCurrentTrack,
                     isPlaying = isPlaying,
                     onClick = onPlayTrack,
+                    onLongClick = onLongClickTrack,
+                    showMoreButton = !isEditMode && onLongClickTrack != null,
                     containerShape = rowShape,
                     containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
                 )
@@ -1550,6 +1728,7 @@ private fun PlaylistEntryRow(
                 onClick = onMoveUp,
                 enabled = index > 0,
                 colors = reorderButtonColors,
+                modifier = Modifier.size(48.dp),
             ) {
                 Icon(
                     imageVector = Icons.Rounded.KeyboardArrowUp,
@@ -1560,6 +1739,7 @@ private fun PlaylistEntryRow(
                 onClick = onMoveDown,
                 enabled = index < totalCount - 1,
                 colors = reorderButtonColors,
+                modifier = Modifier.size(48.dp),
             ) {
                 Icon(
                     imageVector = Icons.Rounded.KeyboardArrowDown,
@@ -1571,6 +1751,7 @@ private fun PlaylistEntryRow(
                 colors = IconButtonDefaults.iconButtonColors(
                     contentColor = MaterialTheme.colorScheme.error,
                 ),
+                modifier = Modifier.size(48.dp),
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Close,
@@ -1619,45 +1800,61 @@ private fun AddTracksToPlaylistSheetContent(
             placeholder = "Filter songs",
         )
         Spacer(modifier = Modifier.height(SonoSpacing.md))
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(max = 360.dp),
-        ) {
-            items(
-                items = filtered,
-                key = { it.id },
-            ) { track ->
-                val alreadyAdded = track.id in existingTrackIds
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(modifier = Modifier.weight(1f)) {
-                        TrackListRow(
-                            track = track,
-                            isCurrentTrack = false,
-                            onClick = {
-                                if (!alreadyAdded) {
-                                    onTrackSelected(track.id)
-                                }
-                            },
-                        )
-                    }
-                    if (alreadyAdded) {
-                        Icon(
-                            imageVector = Icons.Rounded.Done,
-                            contentDescription = "Already in playlist",
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(end = SonoSpacing.sm),
-                        )
-                    } else {
-                        IconButton(onClick = { onTrackSelected(track.id) }) {
-                            Icon(
-                                imageVector = Icons.Rounded.Add,
-                                contentDescription = "Add to playlist",
-                                tint = MaterialTheme.colorScheme.primary,
+        if (filtered.isEmpty()) {
+            Text(
+                text = if (tracks.isEmpty()) {
+                    "No songs in your library yet."
+                } else {
+                    "No songs match \"$query\"."
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(vertical = SonoSpacing.xl),
+            )
+        } else {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 360.dp),
+            ) {
+                items(
+                    items = filtered,
+                    key = { it.id },
+                ) { track ->
+                    val alreadyAdded = track.id in existingTrackIds
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(modifier = Modifier.weight(1f)) {
+                            TrackListRow(
+                                track = track,
+                                isCurrentTrack = false,
+                                onClick = {
+                                    if (!alreadyAdded) {
+                                        onTrackSelected(track.id)
+                                    }
+                                },
                             )
+                        }
+                        if (alreadyAdded) {
+                            Icon(
+                                imageVector = Icons.Rounded.Done,
+                                contentDescription = "Already in playlist",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(end = SonoSpacing.sm),
+                            )
+                        } else {
+                            IconButton(
+                                onClick = { onTrackSelected(track.id) },
+                                modifier = Modifier.size(48.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Add,
+                                    contentDescription = "Add to playlist",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                )
+                            }
                         }
                     }
                 }

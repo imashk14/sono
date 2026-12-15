@@ -1,7 +1,9 @@
 package dev.imashk.sono.core.data.repository
 
 import android.content.Context
+import android.database.sqlite.SQLiteConstraintException
 import android.net.Uri
+import android.provider.DocumentsContract
 import androidx.core.net.toUri
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
@@ -17,6 +19,7 @@ import dev.imashk.sono.core.data.playlist.M3uSyncEngine
 import dev.imashk.sono.core.data.playlist.PlaylistCover
 import dev.imashk.sono.core.data.playlist.PlaylistCoverStore
 import dev.imashk.sono.core.data.preferences.UserPreferencesRepository
+import dev.imashk.sono.core.data.saf.SafAccessException
 import dev.imashk.sono.core.data.saf.SafLyricsWriter
 import dev.imashk.sono.core.data.saf.SafPathUtils
 import dev.imashk.sono.core.data.saf.SafTreeScanner
@@ -32,6 +35,7 @@ import dev.imashk.sono.core.model.PlaylistEntry
 import dev.imashk.sono.core.model.Track
 import dev.imashk.sono.core.model.TrackFileDetails
 import dev.imashk.sono.core.model.TrackMetadataEdit
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -55,6 +59,7 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -86,6 +91,8 @@ class LibraryRepository @Inject constructor(
     private val observerRegistered = AtomicBoolean(false)
     private val autoSyncScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var foregroundSyncJob: Job? = null
+    @Volatile
+    private var lastSyncedTreeUri: String? = null
 
     private val _scanState = MutableStateFlow(LibraryScanState())
     val scanState: StateFlow<LibraryScanState> = _scanState.asStateFlow()
@@ -132,6 +139,23 @@ class LibraryRepository @Inject constructor(
         rows.map { it.toDomainTrack() }
     }
 
+    suspend fun getTrackById(trackId: Long): Track? = withContext(Dispatchers.IO) {
+        libraryDao.getTrackById(trackId)?.toDomainTrack()
+    }
+
+    suspend fun clearListeningHistory() {
+        withContext(Dispatchers.IO) {
+            libraryDao.clearListeningEvents()
+        }
+    }
+
+    fun clearTransientCaches() {
+        _folderArtUris.value = emptyMap()
+        _lyricsUris.value = emptyMap()
+        _folderDocIds.value = emptyMap()
+        notFoundLyricsTrackIds.clear()
+    }
+
     val playlistCovers: Flow<Map<String, PlaylistCover>> = playlistCoverStore.coversByKey
 
     val listeningEvents: Flow<List<ListeningEvent>> = libraryDao.observeAllListeningEvents().map { rows ->
@@ -175,21 +199,29 @@ class LibraryRepository @Inject constructor(
             .joinToString("\n")
         val cleanPlaylistName = playlistName?.trim()?.takeIf { it.isNotEmpty() }
         withContext(Dispatchers.IO) {
-            libraryDao.insertListeningEvent(
-                ListeningEventEntity(
-                    trackId = track.id,
-                    trackTitle = track.title,
-                    artistName = primaryArtist,
-                    albumKey = track.albumKey,
-                    albumTitle = track.albumTitle,
-                    playedAtMs = playedAtMs,
-                    durationListenedMs = durationListenedMs,
-                    completed = completed,
-                    genreNames = serializedGenres,
-                    playlistId = playlistId,
-                    playlistName = cleanPlaylistName,
-                ),
+            val event = ListeningEventEntity(
+                trackId = track.id,
+                trackTitle = track.title,
+                artistName = primaryArtist,
+                albumKey = track.albumKey,
+                albumTitle = track.albumTitle,
+                playedAtMs = playedAtMs,
+                durationListenedMs = durationListenedMs,
+                completed = completed,
+                genreNames = serializedGenres,
+                playlistId = playlistId,
+                playlistName = cleanPlaylistName,
             )
+            try {
+                libraryDao.insertListeningEvent(event)
+            } catch (_: SQLiteConstraintException) {
+                libraryDao.insertListeningEvent(
+                    event.copy(
+                        trackId = null,
+                        playlistId = null,
+                    ),
+                )
+            }
         }
         listeningBackupManager.scheduleAutoBackup()
     }
@@ -232,7 +264,17 @@ class LibraryRepository @Inject constructor(
     }
 
     suspend fun syncPlaylistsNow() {
-        val conflicts = runCatching { m3uSyncEngine.syncPlaylistsFromRoot() }.getOrNull() ?: return
+        val conflicts = try {
+            m3uSyncEngine.syncPlaylistsFromRoot()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            return
+        }
+        val validPaths = withContext(Dispatchers.IO) {
+            libraryDao.getAllPlaylistCacheKeys().mapTo(HashSet()) { it.relativePath }
+        }
+        runCatching { playlistCoverStore.pruneOrphanedCovers(validPaths) }
         _scanState.update { it.copy(conflictFiles = conflicts) }
     }
 
@@ -479,14 +521,47 @@ class LibraryRepository @Inject constructor(
     suspend fun updateTrackMetadata(
         track: Track,
         edit: TrackMetadataEdit,
-    ): Result<Track> = withContext(Dispatchers.IO) {
-        tagLibMetadataReader.writeTrackMetadata(track = track, edit = edit).map { payload ->
-            libraryDao.applyTrackSync(
-                upserts = listOf(payload),
-                uriUpdates = emptyMap(),
-                deleteIds = emptyList(),
-            )
-            payload.toDomainTrack()
+    ): Result<Track> = syncMutex.withLock {
+        withContext(Dispatchers.IO) {
+            val diskModifiedAndSize = queryDocumentModifiedAndSize(track.documentUri.toUri())
+            if (diskModifiedAndSize != null) {
+                val (diskModified, diskSize) = diskModifiedAndSize
+                val modifiedChanged = track.lastModified > 0L && diskModified > 0L && diskModified != track.lastModified
+                val sizeChanged = track.fileSize > 0L && diskSize >= 0L && diskSize != track.fileSize
+                if (modifiedChanged || sizeChanged) {
+                    return@withContext Result.failure(
+                        IOException("Audio file changed externally. Rescan the library before editing."),
+                    )
+                }
+            }
+            tagLibMetadataReader.writeTrackMetadata(track = track, edit = edit).map { payload ->
+                libraryDao.applyTrackSync(
+                    upserts = listOf(payload),
+                    uriUpdates = emptyMap(),
+                    deleteIds = emptyList(),
+                )
+                notFoundLyricsTrackIds.remove(track.id)
+                payload.toDomainTrack()
+            }
+        }
+    }
+
+    private fun queryDocumentModifiedAndSize(uri: Uri): Pair<Long, Long>? {
+        val projection = arrayOf(
+            DocumentsContract.Document.COLUMN_LAST_MODIFIED,
+            DocumentsContract.Document.COLUMN_SIZE,
+        )
+        return try {
+            context.contentResolver.query(uri, projection, null, null, null)?.use { cursor ->
+                if (!cursor.moveToFirst()) return@use null
+                val modIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_LAST_MODIFIED)
+                val sizeIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_SIZE)
+                val mod = if (modIdx >= 0 && !cursor.isNull(modIdx)) cursor.getLong(modIdx) else 0L
+                val size = if (sizeIdx >= 0 && !cursor.isNull(sizeIdx)) cursor.getLong(sizeIdx) else -1L
+                mod to size
+            }
+        } catch (_: Exception) {
+            null
         }
     }
 
@@ -497,9 +572,22 @@ class LibraryRepository @Inject constructor(
         syncMutex.withLock {
             val treeUriString = userPreferencesRepository.musicTreeUri.first()
             if (treeUriString.isNullOrBlank()) {
+                lastSyncedTreeUri = null
+                clearTransientCaches()
+                withContext(Dispatchers.IO) {
+                    libraryDao.clearLibraryTables()
+                }
                 _scanState.value = LibraryScanState()
                 return@withLock
             }
+
+            if (lastSyncedTreeUri != null && lastSyncedTreeUri != treeUriString) {
+                clearTransientCaches()
+                withContext(Dispatchers.IO) {
+                    libraryDao.clearLibraryTables()
+                }
+            }
+            lastSyncedTreeUri = treeUriString
 
             _scanState.update {
                 it.copy(
@@ -508,6 +596,7 @@ class LibraryRepository @Inject constructor(
                     scannedCount = 0,
                     totalCount = 0,
                     errorMessage = null,
+                    requiresPermissionRegrant = false,
                 )
             }
 
@@ -520,20 +609,24 @@ class LibraryRepository @Inject constructor(
                 _lyricsUris.value = scanResult.lyricsUris
                 _folderDocIds.value = scanResult.folderDocIds
 
+                val deduplicatedAudioFiles = scanResult.audioFiles
+                    .distinctBy { SafPathUtils.normalizeNfc(it.relativePath) }
+
                 val existingKeys = withContext(Dispatchers.IO) {
-                    libraryDao.getAllTrackCacheKeys().associateBy { it.relativePath }
+                    libraryDao.getAllTrackCacheKeys().associateBy { SafPathUtils.normalizeNfc(it.relativePath) }
                 }
 
-                val scannedByPath = scanResult.audioFiles.associateBy { it.relativePath }
+                val scannedByPath = deduplicatedAudioFiles.associateBy { SafPathUtils.normalizeNfc(it.relativePath) }
                 val deleteIds = existingKeys.values
-                    .filter { it.relativePath !in scannedByPath }
+                    .filter { SafPathUtils.normalizeNfc(it.relativePath) !in scannedByPath }
                     .map { it.id }
 
                 val filesToParse = ArrayList<Pair<ScannedAudioFile, Long>>()
                 val uriUpdates = HashMap<Long, String>()
 
-                for (scanned in scanResult.audioFiles) {
-                    val cached = existingKeys[scanned.relativePath]
+                for (scanned in deduplicatedAudioFiles) {
+                    val normalizedPath = SafPathUtils.normalizeNfc(scanned.relativePath)
+                    val cached = existingKeys[normalizedPath]
                     val isUnchanged = !forceFullRescan &&
                         cached != null &&
                         cached.lastModified == scanned.lastModified &&
@@ -602,6 +695,9 @@ class LibraryRepository @Inject constructor(
                     forceReparse = forceFullRescan,
                 )
 
+                val validPlaylistPaths = scanResult.rootPlaylists.mapTo(HashSet()) { it.relativePath }
+                runCatching { playlistCoverStore.pruneOrphanedCovers(validPlaylistPaths) }
+
                 runCatching { listeningBackupManager.syncWithMusicFolder() }
 
                 val completedAt = System.currentTimeMillis()
@@ -616,6 +712,24 @@ class LibraryRepository @Inject constructor(
                         lastScanTimestampMs = completedAt,
                         conflictFiles = syncedConflicts,
                         errorMessage = null,
+                        requiresPermissionRegrant = false,
+                    )
+                }
+            } catch (e: CancellationException) {
+                _scanState.update {
+                    it.copy(
+                        isScanning = false,
+                        isAutomatic = false,
+                    )
+                }
+                throw e
+            } catch (e: SafAccessException) {
+                _scanState.update {
+                    it.copy(
+                        isScanning = false,
+                        isAutomatic = false,
+                        errorMessage = e.message ?: "Unable to access Music folder",
+                        requiresPermissionRegrant = e.isPermissionRevoked,
                     )
                 }
             } catch (e: Exception) {
@@ -624,6 +738,7 @@ class LibraryRepository @Inject constructor(
                         isScanning = false,
                         isAutomatic = false,
                         errorMessage = e.message ?: "Failed to scan music library",
+                        requiresPermissionRegrant = false,
                     )
                 }
             }

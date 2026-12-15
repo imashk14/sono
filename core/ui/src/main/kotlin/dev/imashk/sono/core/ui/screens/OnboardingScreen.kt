@@ -105,8 +105,8 @@ fun OnboardingScreen(
     val toggleItems = listOf(
         OnboardingToggleItem(
             icon = Icons.Rounded.Lyrics,
-            title = "Auto-fetch lyrics",
-            subtitle = "Download synced lyrics from LRCLIB and save as .lrc sidecars",
+            title = "Auto-fetch lyrics (opt-in)",
+            subtitle = "Optional: look up synced lyrics on LRCLIB and save as .lrc sidecars",
             checked = lyricsPreferences.autoFetchLyrics,
             onCheckedChange = onAutoFetchLyricsChange,
         ),
@@ -172,7 +172,9 @@ fun OnboardingScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier
+                            .weight(1f)
+                            .verticalScroll(rememberScrollState()),
                         horizontalAlignment = Alignment.Start,
                     ) {
                         OnboardingHeroSection(centered = false)
@@ -302,7 +304,7 @@ private fun OnboardingHeroSection(
         Spacer(modifier = Modifier.height(SonoSpacing.sm))
 
         Text(
-            text = "Your local FLAC & MP3 player with synced playlists, lyrics, and personal listening mixes.",
+            text = "Your local music player (.flac, .mp3, .m4a, .aac, .ogg, .opus, .wav, .aiff, .wv) with synced playlists, lyrics, and personal listening mixes.",
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = textAlign,
@@ -317,7 +319,7 @@ private fun OnboardingHeroSection(
             ),
             verticalArrangement = Arrangement.spacedBy(SonoSpacing.xs),
         ) {
-            listOf("FLAC & MP3", "Live .m3u sync", "100% local").forEach { label ->
+            listOf("Lossless & Hi-Res", "Live .m3u sync", "100% local").forEach { label ->
                 Surface(
                     shape = CircleShape,
                     color = MaterialTheme.colorScheme.surfaceContainerHigh,

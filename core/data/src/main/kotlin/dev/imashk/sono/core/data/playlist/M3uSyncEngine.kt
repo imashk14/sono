@@ -9,6 +9,7 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dev.imashk.sono.core.data.preferences.UserPreferencesRepository
+import dev.imashk.sono.core.data.saf.SafFileWriter
 import dev.imashk.sono.core.data.saf.SafPathUtils
 import dev.imashk.sono.core.data.saf.SafTreeScanner
 import dev.imashk.sono.core.data.saf.ScannedPlaylistFile
@@ -18,6 +19,7 @@ import dev.imashk.sono.core.database.dao.PlaylistUpsertPayload
 import dev.imashk.sono.core.database.entity.PlaylistEntity
 import dev.imashk.sono.core.database.entity.PlaylistEntryEntity
 import dev.imashk.sono.core.model.Track
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -33,6 +35,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.IOException
+import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -64,7 +67,12 @@ class M3uSyncEngine @Inject constructor(
             foregroundSyncJob?.cancel()
             foregroundSyncJob = scope.launch {
                 while (isActive) {
-                    runCatching { syncPlaylistsFromRoot() }
+                    try {
+                        syncPlaylistsFromRoot()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                    }
                     delay(10.seconds)
                 }
             }
@@ -104,24 +112,34 @@ class M3uSyncEngine @Inject constructor(
 
         _conflictFiles.value = conflicts
 
+        val dedupedPlaylists = playlistsOnDisk.distinctBy { SafPathUtils.normalizeNfc(it.relativePath) }
+
         val (existingKeys, trackLookups) = withContext(Dispatchers.IO) {
-            libraryDao.getAllPlaylistCacheKeys().associateBy { it.relativePath } to
+            libraryDao.getAllPlaylistCacheKeys().associateBy { SafPathUtils.normalizeNfc(it.relativePath) } to
                 libraryDao.getAllTrackPathLookups()
         }
         val trackIndex = TrackPathIndex(trackLookups)
 
-        val scannedByPath = playlistsOnDisk.associateBy { it.relativePath }
+        val scannedByPath = dedupedPlaylists.associateBy { SafPathUtils.normalizeNfc(it.relativePath) }
         val deleteIds = existingKeys.values
-            .filter { it.relativePath !in scannedByPath }
+            .filter { SafPathUtils.normalizeNfc(it.relativePath) !in scannedByPath }
             .map { it.id }
 
         val upserts = ArrayList<PlaylistUpsertPayload>()
         val metadataUpdates = ArrayList<PlaylistMetadataUpdate>()
+        val seenDisplayNames = HashSet<String>(dedupedPlaylists.size)
         val nowMs = System.currentTimeMillis()
 
-        for (scanned in playlistsOnDisk) {
-            val cached = existingKeys[scanned.relativePath]
-            val playlistName = M3uCodec.playlistNameFromFileName(scanned.displayName)
+        for (scanned in dedupedPlaylists) {
+            val normalizedRelPath = SafPathUtils.normalizeNfc(scanned.relativePath)
+            val cached = existingKeys[normalizedRelPath]
+            val basePlaylistName = M3uCodec.playlistNameFromFileName(scanned.displayName)
+            val playlistName = if (seenDisplayNames.add(basePlaylistName.lowercase(Locale.ROOT))) {
+                basePlaylistName
+            } else {
+                val ext = scanned.displayName.substringAfterLast('.', "").lowercase(Locale.ROOT)
+                if (ext.isNotEmpty()) "$basePlaylistName ($ext)" else basePlaylistName
+            }
             val isUnchanged = !forceReparse &&
                 cached != null &&
                 cached.lastModified == scanned.lastModified &&
@@ -168,7 +186,7 @@ class M3uSyncEngine @Inject constructor(
 
             val playlistEntity = PlaylistEntity(
                 id = cached?.id ?: 0L,
-                relativePath = scanned.relativePath,
+                relativePath = normalizedRelPath,
                 documentUri = scanned.documentUri,
                 name = playlistName,
                 lastModified = scanned.lastModified,
@@ -227,7 +245,7 @@ class M3uSyncEngine @Inject constructor(
         name: String,
         initialTracks: List<Track> = emptyList(),
     ): Result<Long> = syncMutex.withLock {
-        runCatching {
+        runCatchingCancellable {
             val treeUriString = userPreferencesRepository.musicTreeUri.first()
                 ?.takeIf { it.isNotBlank() }
                 ?: error("No music folder selected")
@@ -237,8 +255,13 @@ class M3uSyncEngine @Inject constructor(
             val existing = withContext(Dispatchers.IO) {
                 safTreeScanner.scanRootPlaylists(treeUri).rootPlaylists
             }
-            if (existing.any { it.relativePath.equals(fileName, ignoreCase = true) }) {
-                error("Playlist \"$fileName\" already exists")
+            val targetDisplayName = M3uCodec.playlistNameFromFileName(fileName)
+            if (existing.any {
+                    it.relativePath.equals(fileName, ignoreCase = true) ||
+                        M3uCodec.playlistNameFromFileName(it.relativePath).equals(targetDisplayName, ignoreCase = true)
+                }
+            ) {
+                error("Playlist \"$targetDisplayName\" already exists")
             }
 
             val rootDocId = DocumentsContract.getTreeDocumentId(treeUri)
@@ -299,7 +322,7 @@ class M3uSyncEngine @Inject constructor(
     suspend fun addTracksToPlaylist(
         playlistId: Long,
         tracks: List<Track>,
-    ): Result<Unit> = mutatePlaylist(playlistId) { currentEntries, trackIndex ->
+    ): Result<Unit> = mutatePlaylist(playlistId) { currentEntries, _, trackIndex ->
         if (tracks.isEmpty()) return@mutatePlaylist currentEntries
         val existingTrackIds = currentEntries.mapNotNull { it.trackId }.toHashSet()
         val existingPaths = currentEntries.map { it.normalizedPath }.toHashSet()
@@ -330,14 +353,29 @@ class M3uSyncEngine @Inject constructor(
         playlistId: Long,
         entryId: Long,
         position: Int = -1,
-    ): Result<Unit> = mutatePlaylist(playlistId) { currentEntries, _ ->
+    ): Result<Unit> = mutatePlaylist(playlistId) { currentEntries, cachedEntries, _ ->
         val filteredById = currentEntries.filterNot { it.id == entryId }
         if (filteredById.size != currentEntries.size) {
             filteredById
-        } else if (position in currentEntries.indices) {
-            currentEntries.toMutableList().apply { removeAt(position) }
         } else {
-            currentEntries
+            val targetNormalizedPath = cachedEntries.find { it.id == entryId }?.normalizedPath
+                ?: cachedEntries.getOrNull(position)?.normalizedPath
+            if (targetNormalizedPath != null) {
+                if (position in currentEntries.indices &&
+                    currentEntries[position].normalizedPath == targetNormalizedPath
+                ) {
+                    currentEntries.toMutableList().apply { removeAt(position) }
+                } else {
+                    val matchIndex = currentEntries.indexOfFirst { it.normalizedPath == targetNormalizedPath }
+                    if (matchIndex >= 0) {
+                        currentEntries.toMutableList().apply { removeAt(matchIndex) }
+                    } else {
+                        currentEntries
+                    }
+                }
+            } else {
+                currentEntries
+            }
         }
     }
 
@@ -345,7 +383,7 @@ class M3uSyncEngine @Inject constructor(
         playlistId: Long,
         fromPosition: Int,
         toPosition: Int,
-    ): Result<Unit> = mutatePlaylist(playlistId) { currentEntries, _ ->
+    ): Result<Unit> = mutatePlaylist(playlistId) { currentEntries, _, _ ->
         if (fromPosition !in currentEntries.indices ||
             toPosition !in currentEntries.indices ||
             fromPosition == toPosition
@@ -363,13 +401,13 @@ class M3uSyncEngine @Inject constructor(
         playlistId: Long,
         newName: String,
     ): Result<Unit> = syncMutex.withLock {
-        runCatching {
+        runCatchingCancellable {
             val existing = withContext(Dispatchers.IO) {
                 libraryDao.getPlaylistById(playlistId)
             } ?: error("Playlist not found")
 
             val targetFileName = M3uCodec.sanitizePlaylistFileName(newName)
-            if (targetFileName == existing.relativePath) return@runCatching
+            if (targetFileName == existing.relativePath) return@runCatchingCancellable
 
             val treeUriString = userPreferencesRepository.musicTreeUri.first()
             if (!treeUriString.isNullOrBlank()) {
@@ -378,7 +416,9 @@ class M3uSyncEngine @Inject constructor(
                 }
                 val conflict = rootPlaylists.any {
                     it.documentUri != existing.documentUri &&
-                        it.relativePath.equals(targetFileName, ignoreCase = true)
+                        (it.relativePath.equals(targetFileName, ignoreCase = true) ||
+                            M3uCodec.playlistNameFromFileName(it.relativePath)
+                                .equals(M3uCodec.playlistNameFromFileName(targetFileName), ignoreCase = true))
                 }
                 if (conflict) {
                     error("Playlist \"$targetFileName\" already exists")
@@ -411,17 +451,18 @@ class M3uSyncEngine @Inject constructor(
     }
 
     suspend fun deletePlaylist(playlistId: Long): Result<Unit> = syncMutex.withLock {
-        runCatching {
+        runCatchingCancellable {
             val existing = withContext(Dispatchers.IO) {
                 libraryDao.getPlaylistById(playlistId)
-            } ?: return@runCatching
+            } ?: return@runCatchingCancellable
 
             withContext(Dispatchers.IO) {
-                runCatching {
-                    DocumentsContract.deleteDocument(
-                        context.contentResolver,
-                        existing.documentUri.toUri(),
-                    )
+                val deleted = DocumentsContract.deleteDocument(
+                    context.contentResolver,
+                    existing.documentUri.toUri(),
+                )
+                if (!deleted) {
+                    error("Unable to delete playlist file")
                 }
                 libraryDao.deletePlaylistById(playlistId)
             }
@@ -430,7 +471,7 @@ class M3uSyncEngine @Inject constructor(
 
     suspend fun dismissConflictFile(conflictFileName: String): Result<Unit> {
         val result = syncMutex.withLock {
-            runCatching {
+            runCatchingCancellable {
                 val treeUriString = userPreferencesRepository.musicTreeUri.first()
                     ?.takeIf { it.isNotBlank() }
                     ?: error("No music folder selected")
@@ -441,11 +482,14 @@ class M3uSyncEngine @Inject constructor(
                     it.relativePath == conflictFileName || it.displayName == conflictFileName
                 } ?: error("Conflict file \"$conflictFileName\" not found")
 
-                withContext(Dispatchers.IO) {
+                val deleted = withContext(Dispatchers.IO) {
                     DocumentsContract.deleteDocument(
                         context.contentResolver,
                         conflictDoc.documentUri.toUri(),
                     )
+                }
+                if (!deleted) {
+                    error("Unable to delete conflict file \"$conflictFileName\"")
                 }
                 Unit
             }
@@ -458,7 +502,7 @@ class M3uSyncEngine @Inject constructor(
 
     suspend fun keepConflictPlaylist(conflictFileName: String): Result<Unit> {
         val result = syncMutex.withLock {
-            runCatching {
+            runCatchingCancellable {
                 val treeUriString = userPreferencesRepository.musicTreeUri.first()
                     ?.takeIf { it.isNotBlank() }
                     ?: error("No music folder selected")
@@ -497,10 +541,13 @@ class M3uSyncEngine @Inject constructor(
 
                 withContext(Dispatchers.IO) {
                     writeDocumentBytes(targetUri, conflictBytes)
-                    DocumentsContract.deleteDocument(
+                    val deleted = DocumentsContract.deleteDocument(
                         context.contentResolver,
                         conflictDoc.documentUri.toUri(),
                     )
+                    if (!deleted) {
+                        error("Unable to delete conflict file \"$conflictFileName\"")
+                    }
                 }
                 Unit
             }
@@ -513,9 +560,9 @@ class M3uSyncEngine @Inject constructor(
 
     private suspend fun mutatePlaylist(
         playlistId: Long,
-        transform: (List<PlaylistEntryEntity>, TrackPathIndex) -> List<PlaylistEntryEntity>,
+        transform: (List<PlaylistEntryEntity>, List<PlaylistEntryEntity>, TrackPathIndex) -> List<PlaylistEntryEntity>,
     ): Result<Unit> = syncMutex.withLock {
-        runCatching {
+        runCatchingCancellable {
             val existing = withContext(Dispatchers.IO) {
                 libraryDao.getPlaylistById(playlistId)
             } ?: error("Playlist not found")
@@ -533,7 +580,7 @@ class M3uSyncEngine @Inject constructor(
             // Optimistic concurrency check: if file changed externally on disk, parse disk state first
             val baseEntries = if (
                 diskMeta != null &&
-                (diskMeta.lastModified > existing.lastModified || diskMeta.fileSize != existing.fileSize)
+                (diskMeta.lastModified != existing.lastModified || diskMeta.fileSize != existing.fileSize)
             ) {
                 val diskBytes = withContext(Dispatchers.IO) { readDocumentBytes(docUri) }
                 if (diskBytes != null) {
@@ -560,7 +607,7 @@ class M3uSyncEngine @Inject constructor(
                 cachedEntries
             }
 
-            val updatedEntries = transform(baseEntries, trackIndex)
+            val updatedEntries = transform(baseEntries, cachedEntries, trackIndex)
                 .mapIndexed { index, entry -> entry.copy(position = index) }
 
             val writeEntries = updatedEntries.map { entry ->
@@ -602,17 +649,15 @@ class M3uSyncEngine @Inject constructor(
     }
 
     private fun writeDocumentBytes(uri: Uri, bytes: ByteArray) {
-        val resolver = context.contentResolver
-        val stream = try {
-            resolver.openOutputStream(uri, "wt")
-        } catch (_: Exception) {
-            resolver.openOutputStream(uri, "w")
-        } ?: throw IOException("Unable to open playlist output stream: $uri")
+        SafFileWriter.writeBytesTruncating(context.contentResolver, uri, bytes)
+    }
 
-        stream.use { output ->
-            output.write(bytes)
-            output.flush()
-        }
+    private inline fun <T> runCatchingCancellable(block: () -> T): Result<T> = try {
+        Result.success(block())
+    } catch (e: CancellationException) {
+        throw e
+    } catch (t: Throwable) {
+        Result.failure(t)
     }
 
     private fun queryDocumentMeta(uri: Uri): DocumentMeta? {

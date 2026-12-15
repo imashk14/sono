@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.util.Log
 import androidx.annotation.OptIn
 import androidx.media3.common.util.BitmapLoader
 import androidx.media3.common.util.UnstableApi
@@ -44,18 +45,27 @@ class SonoBitmapLoader @Inject constructor(
             val trackId = uri.lastPathSegment?.toLongOrNull()
             return scope.future {
                 val track = trackId?.let { id ->
-                    libraryRepository.tracks.first().find { it.id == id }
-                } ?: error("Track not found for artwork URI: $uri")
+                    libraryRepository.getTrackById(id)
+                } ?: run {
+                    Log.w(TAG, "Track not found for artwork URI: $uri")
+                    error("Track not found for artwork URI: $uri")
+                }
 
                 val folderArtUri = libraryRepository.folderArtUris.value[track.folderPath]
                 val art = coverArtLoader.loadCoverArt(
                     documentUri = track.documentUri,
                     hasEmbeddedArt = track.hasEmbeddedArt,
                     folderArtUri = folderArtUri,
-                ) ?: error("No artwork available for track ${track.id}")
+                ) ?: run {
+                    Log.w(TAG, "No artwork available for track ${track.id} (rev=${uri.getQueryParameter("rev")})")
+                    error("No artwork available for track ${track.id}")
+                }
 
                 decodeDownsampledBitmap(art.bytes, maxDimensionPx = 512)
-                    ?: error("Failed to decode artwork for track ${track.id}")
+                    ?: run {
+                        Log.w(TAG, "Failed to decode artwork for track ${track.id} (${art.bytes.size} bytes)")
+                        error("Failed to decode artwork for track ${track.id}")
+                    }
             }
         }
         return delegate.loadBitmap(uri)
@@ -65,10 +75,18 @@ class SonoBitmapLoader @Inject constructor(
         bytes: ByteArray,
         maxDimensionPx: Int,
     ): Bitmap? {
+        if (bytes.isEmpty()) {
+            Log.w(TAG, "Cannot decode empty artwork byte array")
+            return null
+        }
         val bounds = BitmapFactory.Options().apply {
             inJustDecodeBounds = true
         }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+            Log.w(TAG, "Invalid artwork dimensions: ${bounds.outWidth}x${bounds.outHeight}")
+            return null
+        }
 
         var sampleSize = 1
         while (
@@ -81,6 +99,14 @@ class SonoBitmapLoader @Inject constructor(
         val decodeOptions = BitmapFactory.Options().apply {
             inSampleSize = sampleSize
         }
-        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, decodeOptions)
+        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, decodeOptions).also { decoded ->
+            if (decoded == null) {
+                Log.w(TAG, "BitmapFactory returned null for ${bounds.outWidth}x${bounds.outHeight} with inSampleSize=$sampleSize")
+            }
+        }
+    }
+
+    private companion object {
+        const val TAG = "SonoBitmapLoader"
     }
 }

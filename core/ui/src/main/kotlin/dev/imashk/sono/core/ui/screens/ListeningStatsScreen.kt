@@ -3,6 +3,7 @@ package dev.imashk.sono.core.ui.screens
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -35,6 +36,7 @@ import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.LocalFireDepartment
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -43,6 +45,7 @@ import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialShapes
@@ -103,6 +106,7 @@ fun ListeningStatsScreen(
     onAlbumClick: (String) -> Unit,
     onArtistClick: (String) -> Unit,
     modifier: Modifier = Modifier,
+    onTrackLongClick: (Long) -> Unit = {},
     onPlaylistClick: (Long) -> Unit = {},
     onAutoPlaylistClick: (String) -> Unit = {},
     onPlayAutoPlaylist: (String) -> Unit = {},
@@ -175,7 +179,7 @@ fun ListeningStatsScreen(
                             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
                             contentColor = MaterialTheme.colorScheme.onSurface,
                         ),
-                        modifier = Modifier.size(44.dp),
+                        modifier = Modifier.size(48.dp),
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
@@ -430,6 +434,9 @@ fun ListeningStatsScreen(
                             shape = segmentedListItemShape(index, snapshot.topTracks.size),
                             onClick = {
                                 trackStat.track?.id?.let(onTrackClick)
+                            },
+                            onLongClick = trackStat.track?.id?.let { id ->
+                                { onTrackLongClick(id) }
                             },
                         )
                         if (index < snapshot.topTracks.lastIndex) {
@@ -911,6 +918,7 @@ private fun RankedTrackRow(
     fraction: Float,
     shape: androidx.compose.ui.graphics.Shape,
     onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
 ) {
     Surface(
         shape = shape,
@@ -918,7 +926,11 @@ private fun RankedTrackRow(
         modifier = Modifier
             .fillMaxWidth()
             .clip(shape)
-            .clickable(enabled = stat.track != null, onClick = onClick),
+            .combinedClickable(
+                enabled = stat.track != null,
+                onClick = onClick,
+                onLongClick = onLongClick,
+            ),
     ) {
         Row(
             modifier = Modifier
@@ -973,6 +985,19 @@ private fun RankedTrackRow(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+            }
+            if (onLongClick != null && stat.track != null) {
+                IconButton(
+                    onClick = onLongClick,
+                    modifier = Modifier.size(48.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.MoreVert,
+                        contentDescription = "Track options",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
             }
         }
     }
@@ -1281,8 +1306,8 @@ private fun StatsAutoMixCard(
                     ),
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
-                        .padding(8.dp)
-                        .size(36.dp),
+                        .padding(6.dp)
+                        .size(48.dp),
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.PlayArrow,

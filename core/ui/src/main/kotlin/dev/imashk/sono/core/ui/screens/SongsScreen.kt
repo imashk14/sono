@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
@@ -48,10 +49,15 @@ import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.rounded.Done
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
@@ -119,6 +125,7 @@ fun SongsScreen(
     onAlbumClick: (String) -> Unit = {},
     onArtistClick: (String) -> Unit = {},
     onSortOrderChange: (SongSortOrder) -> Unit = {},
+    onPlayFolder: (List<Long>, Boolean) -> Unit = { _, _ -> },
     onFolderTrackClick: (List<Long>, Long) -> Unit = { _, trackId -> onTrackClick(trackId) },
 ) {
     val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -184,7 +191,8 @@ fun SongsScreen(
         currentFolderPath = currentFolderPath.substringBeforeLast('/', "")
     }
 
-    val query = uiState.searchQuery.trim()
+    val songsQuery = uiState.searchQueryFor(SonoTopLevelTab.Songs)
+    val query = songsQuery.trim()
     val filteredTracks = remember(uiState.tracks, query) {
         if (query.isEmpty()) {
             uiState.tracks
@@ -257,7 +265,7 @@ fun SongsScreen(
             horizontalPadding = horizontalMargin,
         ) {
             SonoSearchBar(
-                query = uiState.searchQuery,
+                query = songsQuery,
                 onQueryChange = onSearchQueryChange,
                 placeholder = "Search music",
                 focusRequester = searchFocusRequester,
@@ -346,7 +354,7 @@ fun SongsScreen(
                                     MaterialTheme.colorScheme.onSurfaceVariant
                                 },
                             ),
-                            modifier = Modifier.size(40.dp),
+                            modifier = Modifier.size(48.dp),
                         ) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Rounded.Sort,
@@ -627,6 +635,44 @@ fun SongsScreen(
                                         }
                                     }
                                     Spacer(modifier = Modifier.height(SonoSpacing.md))
+                                }
+                            }
+
+                            if (filteredFolderTracks.isNotEmpty()) {
+                                item(key = "folder_actions") {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(bottom = SonoSpacing.md),
+                                        horizontalArrangement = Arrangement.spacedBy(SonoSpacing.sm),
+                                    ) {
+                                        Button(
+                                            onClick = { onPlayFolder(folderQueueIds, false) },
+                                            shapes = ButtonDefaults.shapes(),
+                                            modifier = Modifier.heightIn(min = 48.dp),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.PlayArrow,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(18.dp),
+                                            )
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text("Play all")
+                                        }
+                                        FilledTonalButton(
+                                            onClick = { onPlayFolder(folderQueueIds, true) },
+                                            shapes = ButtonDefaults.shapes(),
+                                            modifier = Modifier.heightIn(min = 48.dp),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Shuffle,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(18.dp),
+                                            )
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text("Shuffle")
+                                        }
+                                    }
                                 }
                             }
 

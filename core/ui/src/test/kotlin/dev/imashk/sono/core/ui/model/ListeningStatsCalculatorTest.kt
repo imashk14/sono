@@ -663,5 +663,59 @@ class ListeningStatsCalculatorTest {
         assertEquals("2h", formatListeningDuration(120 * 60_000L))
         assertEquals("2h 15m", formatListeningDuration(135 * 60_000L))
     }
+
+    @Test
+    fun `computeSnapshot totalPlays includes both completed and partial events`() {
+        val events = listOf(
+            ListeningEvent(
+                id = 1,
+                trackId = 1L,
+                trackTitle = "Midnight Signal",
+                artistName = "Nova Lines",
+                albumKey = "orbital::nova lines",
+                albumTitle = "Orbital",
+                playedAtMs = dayMillis(0, 12),
+                durationListenedMs = 220_000L,
+                completed = true,
+            ),
+            ListeningEvent(
+                id = 2,
+                trackId = 1L,
+                trackTitle = "Midnight Signal",
+                artistName = "Nova Lines",
+                albumKey = "orbital::nova lines",
+                albumTitle = "Orbital",
+                playedAtMs = dayMillis(0, 13),
+                durationListenedMs = 95_000L,
+                completed = false,
+            ),
+            ListeningEvent(
+                id = 3,
+                trackId = 2L,
+                trackTitle = "Soft Static",
+                artistName = "Nova Lines",
+                albumKey = "orbital::nova lines",
+                albumTitle = "Orbital",
+                playedAtMs = dayMillis(0, 14),
+                durationListenedMs = 60_000L,
+                completed = false,
+            ),
+        )
+
+        val snapshot = ListeningStatsCalculator.computeSnapshot(
+            events = events,
+            range = StatsTimeRange.ALL_TIME,
+            tracksById = emptyMap(),
+            albumsByKey = emptyMap(),
+            artistsByName = emptyMap(),
+            playlistsById = emptyMap(),
+            nowMs = nowMs,
+            zoneId = utc,
+        )
+
+        assertEquals(3, snapshot.totalPlays)
+        assertEquals(2, snapshot.topTracks.first { it.trackId == 1L }.playCount)
+        assertEquals(3, snapshot.topArtists.first().playCount)
+    }
 }
 

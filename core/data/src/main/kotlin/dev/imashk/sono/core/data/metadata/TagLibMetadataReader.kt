@@ -17,6 +17,7 @@ import dev.imashk.sono.core.model.TrackFileDetails
 import dev.imashk.sono.core.model.TrackMetadataEdit
 import java.io.IOException
 import java.text.Normalizer
+import java.util.Locale
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -30,21 +31,27 @@ class TagLibMetadataReader @Inject constructor(
     ): TrackUpsertPayload? {
         return try {
             val uri = file.documentUri.toUri()
-            context.contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
-                val audioProps: AudioProperties? = pfd.dup().use { duped ->
-                    TagLib.getAudioProperties(duped.detachFd(), AudioPropertiesReadStyle.Average)
-                }
-                val metadata: Metadata? = pfd.dup().use { duped ->
-                    TagLib.getMetadata(duped.detachFd(), readPictures = true)
-                }
-
-                TagMetadataMapper.toTrackUpsertPayload(
-                    file = file,
-                    existingTrackId = existingTrackId,
-                    audioProperties = audioProps,
-                    metadata = metadata,
-                )
+            val resolver = context.contentResolver
+            val audioProps: AudioProperties? = resolver.openFileDescriptor(uri, "r")?.use { pfd ->
+                TagLib.getAudioProperties(pfd.detachFd(), AudioPropertiesReadStyle.Average)
             }
+            val metadata: Metadata? = resolver.openFileDescriptor(uri, "r")?.use { pfd ->
+                TagLib.getMetadata(pfd.detachFd(), readPictures = false)
+            }
+            if (audioProps == null && metadata == null) {
+                return null
+            }
+            val hasEmbeddedArt = resolver.openFileDescriptor(uri, "r")?.use { pfd ->
+                TagLib.getFrontCover(pfd.detachFd())?.data?.isNotEmpty() == true
+            } ?: false
+
+            TagMetadataMapper.toTrackUpsertPayload(
+                file = file,
+                existingTrackId = existingTrackId,
+                audioProperties = audioProps,
+                metadata = metadata,
+                hasEmbeddedArtOverride = hasEmbeddedArt,
+            )
         } catch (_: Exception) {
             // Skip unreadable or in-progress Syncthing files; they will be retried on the next scan.
             null
@@ -74,22 +81,17 @@ class TagLibMetadataReader @Inject constructor(
     fun readTrackFileDetails(track: Track): TrackFileDetails {
         return try {
             val uri = track.documentUri.toUri()
-            context.contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
-                val audioProps: AudioProperties? = pfd.dup().use { duped ->
-                    TagLib.getAudioProperties(duped.detachFd(), AudioPropertiesReadStyle.Average)
-                }
-                val metadata: Metadata? = pfd.dup().use { duped ->
-                    TagLib.getMetadata(duped.detachFd(), readPictures = false)
-                }
-                TagMetadataMapper.toTrackFileDetails(
-                    track = track,
-                    audioProperties = audioProps,
-                    metadata = metadata,
-                )
-            } ?: TagMetadataMapper.toTrackFileDetails(
+            val resolver = context.contentResolver
+            val audioProps: AudioProperties? = resolver.openFileDescriptor(uri, "r")?.use { pfd ->
+                TagLib.getAudioProperties(pfd.detachFd(), AudioPropertiesReadStyle.Average)
+            }
+            val metadata: Metadata? = resolver.openFileDescriptor(uri, "r")?.use { pfd ->
+                TagLib.getMetadata(pfd.detachFd(), readPictures = false)
+            }
+            TagMetadataMapper.toTrackFileDetails(
                 track = track,
-                audioProperties = null,
-                metadata = null,
+                audioProperties = audioProps,
+                metadata = metadata,
             )
         } catch (_: Exception) {
             TagMetadataMapper.toTrackFileDetails(
@@ -109,7 +111,8 @@ class TagLibMetadataReader @Inject constructor(
 
         val existingPropertyMap = resolver.openFileDescriptor(uri, "r")?.use { pfd ->
             TagLib.getMetadata(pfd.detachFd(), readPictures = false)?.propertyMap
-        }
+        } ?: throw IOException("Unable to read existing metadata from audio file")
+
         val updatedMap = TagMetadataMapper.applyMetadataEdit(
             existing = existingPropertyMap,
             edit = edit,
@@ -181,6 +184,7 @@ internal object TagMetadataMapper {
         existingTrackId: Long,
         audioProperties: AudioProperties?,
         metadata: Metadata?,
+        hasEmbeddedArtOverride: Boolean? = null,
     ): TrackUpsertPayload {
         val props = normalizePropertyKeys(metadata?.propertyMap)
         val fallbackTitle = file.displayName.substringBeforeLast('.', file.displayName)
@@ -195,8 +199,8 @@ internal object TagMetadataMapper {
         val primaryAlbumArtist = rawAlbumArtists.firstOrNull()
         val artistsDisplay = artists.joinToString(", ")
 
-        val albumGroupingArtist = (primaryAlbumArtist ?: artists.first()).lowercase()
-        val albumKey = "${albumTitle.lowercase()}::$albumGroupingArtist"
+        val albumGroupingArtist = (primaryAlbumArtist ?: artists.first()).lowercase(Locale.ROOT)
+        val albumKey = "${albumTitle.lowercase(Locale.ROOT)}::$albumGroupingArtist"
 
         val trackNumber = parseLeadingInt(firstValue(props, "TRACKNUMBER", "TRACK")) ?: 0
         val discNumber = parseLeadingInt(firstValue(props, "DISCNUMBER", "DISC")) ?: 1
@@ -204,7 +208,7 @@ internal object TagMetadataMapper {
         val durationMs = (audioProperties?.length ?: 0).coerceAtLeast(0).toLong()
         val bitrateKbps = (audioProperties?.bitrate ?: 0).coerceAtLeast(0)
         val sampleRateHz = (audioProperties?.sampleRate ?: 0).coerceAtLeast(0)
-        val hasEmbeddedArt = metadata?.pictures?.isNotEmpty() == true
+        val hasEmbeddedArt = hasEmbeddedArtOverride ?: (metadata?.pictures?.isNotEmpty() == true)
 
         val entity = TrackEntity(
             id = existingTrackId,
@@ -246,7 +250,7 @@ internal object TagMetadataMapper {
             relativePath = track.relativePath,
             fileSizeBytes = track.fileSize,
             durationMs = (audioProperties?.length ?: 0).takeIf { it > 0 }?.toLong() ?: track.durationMs,
-            formatLabel = track.fileExtension.takeIf { it.isNotEmpty() }?.uppercase() ?: "AUDIO",
+            formatLabel = track.fileExtension.takeIf { it.isNotEmpty() }?.uppercase(Locale.ROOT) ?: "AUDIO",
             isLossless = track.isLossless,
             bitrateKbps = (audioProperties?.bitrate ?: 0).takeIf { it > 0 } ?: track.bitrateKbps,
             sampleRateHz = (audioProperties?.sampleRate ?: 0).takeIf { it > 0 } ?: track.sampleRateHz,
@@ -280,8 +284,8 @@ internal object TagMetadataMapper {
         }
 
         fun removeKeysIgnoreCase(vararg keys: String) {
-            val upperTargets = keys.mapTo(HashSet()) { it.uppercase() }
-            val toRemove = result.keys.filter { it.uppercase() in upperTargets }
+            val upperTargets = keys.mapTo(HashSet()) { it.uppercase(Locale.ROOT) }
+            val toRemove = result.keys.filter { it.uppercase(Locale.ROOT) in upperTargets }
             for (key in toRemove) {
                 result.remove(key)
             }
@@ -301,12 +305,13 @@ internal object TagMetadataMapper {
 
         fun setMultiTag(
             canonicalKey: String,
-            rawCommaSeparated: String,
+            rawSeparated: String,
+            delimiters: CharArray,
             vararg aliasKeys: String,
         ) {
             removeKeysIgnoreCase(canonicalKey, *aliasKeys)
-            val items = rawCommaSeparated
-                .split(',')
+            val items = rawSeparated
+                .split(*delimiters)
                 .map { it.trim() }
                 .filter { it.isNotEmpty() }
                 .distinct()
@@ -316,14 +321,14 @@ internal object TagMetadataMapper {
         }
 
         setSingleTag("TITLE", edit.title)
-        setMultiTag("ARTIST", edit.artists)
+        setMultiTag("ARTIST", edit.artists, charArrayOf(';', '\n'))
         setSingleTag("ALBUM", edit.album)
         setSingleTag("ALBUMARTIST", edit.albumArtist, "ALBUM ARTIST")
-        setMultiTag("GENRE", edit.genres)
-        setSingleTag("DATE", edit.year, "YEAR")
+        setMultiTag("GENRE", edit.genres, charArrayOf(',', ';', '\n'))
+        setSingleTag("DATE", edit.year, "YEAR", "ORIGINALDATE")
         setSingleTag("TRACKNUMBER", edit.trackNumber, "TRACK")
         setSingleTag("DISCNUMBER", edit.discNumber, "DISC")
-        setSingleTag("COMMENT", edit.comment)
+        setSingleTag("COMMENT", edit.comment, "DESCRIPTION")
 
         return result
     }
@@ -332,7 +337,7 @@ internal object TagMetadataMapper {
         if (propertyMap == null || propertyMap.isEmpty()) return emptyMap()
         val normalized = HashMap<String, MutableList<String>>(propertyMap.size)
         for ((key, values) in propertyMap) {
-            val upperKey = key.uppercase()
+            val upperKey = key.uppercase(Locale.ROOT)
             val bucket = normalized.getOrPut(upperKey) { mutableListOf() }
             for (raw in values) {
                 val cleaned = raw.trim()

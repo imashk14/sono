@@ -59,6 +59,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Info
@@ -70,6 +71,7 @@ import androidx.compose.material.icons.rounded.RepeatOne
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material.icons.rounded.Usb
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ButtonGroup
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -83,11 +85,15 @@ import androidx.compose.material3.HorizontalFloatingToolbar
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TooltipAnchorPosition
 import androidx.compose.material3.TooltipBox
 import androidx.compose.material3.TooltipDefaults
@@ -96,6 +102,8 @@ import androidx.compose.material3.adaptive.separatingHorizontalHingeBounds
 import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
@@ -131,6 +139,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
@@ -145,6 +154,11 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import androidx.window.core.layout.WindowSizeClass
+import dev.imashk.sono.core.media.BitPerfectAudioStatus
+import dev.imashk.sono.core.media.SleepTimerState
+import dev.imashk.sono.core.model.PlaybackQueueSource
+import dev.imashk.sono.core.model.PlaybackQueueSourceType
+import dev.imashk.sono.core.ui.R
 import dev.imashk.sono.core.ui.components.MediaSquigglySlider
 import dev.imashk.sono.core.ui.components.TrackArtwork
 import dev.imashk.sono.core.ui.components.prefetchExtractedArtworkColors
@@ -164,6 +178,7 @@ import dev.imashk.sono.core.ui.theme.SonoMotion
 import dev.imashk.sono.core.ui.theme.SonoSpacing
 import dev.imashk.sono.core.ui.theme.SonoTheme
 import dev.imashk.sono.core.ui.theme.rememberAlbumColorScheme
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -245,8 +260,6 @@ fun NowPlayingScreen(
     onSkipPrevious: () -> Unit,
     onSkipNext: () -> Unit,
     modifier: Modifier = Modifier,
-    isFavorite: Boolean = false,
-    onToggleFavorite: () -> Unit = {},
     onOpenTrackInfo: () -> Unit = {},
     onSwipePrevious: () -> Unit = onSkipPrevious,
     lyrics: LyricsUiState = LyricsUiState(),
@@ -256,6 +269,9 @@ fun NowPlayingScreen(
     onCycleRepeat: () -> Unit = {},
     onOpenQueue: () -> Unit = {},
     onAddToPlaylist: () -> Unit = {},
+    onSetSleepTimer: (Long) -> Unit = {},
+    onSetSleepTimerEndOfTrack: () -> Unit = {},
+    onCancelSleepTimer: () -> Unit = {},
 ) {
     val track = playback.currentTrack
     val palette = track?.artworkPalette ?: SonoArtworkPalettes.MidnightSignal
@@ -296,18 +312,20 @@ fun NowPlayingScreen(
     var lastObservedQueueIndex by remember { mutableIntStateOf(playback.currentQueueIndex) }
 
     val currentTrackId = track?.id
-    if (currentTrackId != lastObservedTrackId) {
-        transitionDirection = resolveTrackTransitionDirection(
-            pendingDirection = pendingDirection,
-            previousIndex = lastObservedQueueIndex,
-            currentIndex = playback.currentQueueIndex,
-            queueSize = playback.queueTrackIds.size,
-        )
-        pendingDirection = null
-        lastObservedTrackId = currentTrackId
-        lastObservedQueueIndex = playback.currentQueueIndex
-    } else if (playback.currentQueueIndex != lastObservedQueueIndex) {
-        lastObservedQueueIndex = playback.currentQueueIndex
+    LaunchedEffect(currentTrackId, playback.currentQueueIndex) {
+        if (currentTrackId != lastObservedTrackId) {
+            transitionDirection = resolveTrackTransitionDirection(
+                pendingDirection = pendingDirection,
+                previousIndex = lastObservedQueueIndex,
+                currentIndex = playback.currentQueueIndex,
+                queueSize = playback.queueTrackIds.size,
+            )
+            pendingDirection = null
+            lastObservedTrackId = currentTrackId
+            lastObservedQueueIndex = playback.currentQueueIndex
+        } else if (playback.currentQueueIndex != lastObservedQueueIndex) {
+            lastObservedQueueIndex = playback.currentQueueIndex
+        }
     }
 
     LaunchedEffect(pendingDirection) {
@@ -336,6 +354,7 @@ fun NowPlayingScreen(
         (playback.previousTrack != null || playback.queueTrackIds.size > 1)
 
     var showLyrics by rememberSaveable { mutableStateOf(false) }
+    var showSleepTimerSheet by rememberSaveable { mutableStateOf(false) }
 
     BackHandler(enabled = showLyrics) {
         showLyrics = false
@@ -356,7 +375,7 @@ fun NowPlayingScreen(
     var scrubProgress by remember(track?.id) { mutableFloatStateOf(playback.progress) }
     val activeProgress = if (isScrubbing) scrubProgress else playback.progress
     val durationMs = track?.durationMs ?: 0L
-    val displayedPositionMs = rememberSmoothPositionMs(
+    val smoothPositionState = rememberSmoothPositionState(
         positionMs = playback.positionMs,
         durationMs = durationMs,
         isPlaying = playback.isPlaying,
@@ -365,6 +384,9 @@ fun NowPlayingScreen(
         trackId = track?.id,
         animateFrames = hasTrackLyrics && lyrics.isSynced,
     )
+    val positionMsProvider = remember(smoothPositionState) {
+        { smoothPositionState.value }
+    }
 
     val adaptiveInfo = currentWindowAdaptiveInfoV2()
     val isTabletop = adaptiveInfo.windowPosture.isTabletop
@@ -422,6 +444,7 @@ fun NowPlayingScreen(
                 NowPlayingTopBar(
                     showLyrics = showLyrics,
                     hasTrack = track != null,
+                    queueSource = playback.queueSource,
                     onBackClick = onBackClick,
                     onOpenTrackInfo = onOpenTrackInfo,
                 )
@@ -440,7 +463,7 @@ fun NowPlayingScreen(
                             hasTrackLyrics = hasTrackLyrics,
                             isPlaying = playback.isPlaying,
                             lyrics = lyrics,
-                            displayedPositionMs = displayedPositionMs,
+                            positionMsProvider = positionMsProvider,
                             durationMs = durationMs,
                             track = track,
                             previousTrack = playback.previousTrack,
@@ -473,7 +496,7 @@ fun NowPlayingScreen(
                                 showLyrics = showLyrics,
                                 isScrubbing = isScrubbing,
                                 activeProgress = activeProgress,
-                                displayedPositionMs = displayedPositionMs,
+                                positionMsProvider = positionMsProvider,
                                 durationMs = durationMs,
                                 compactVertical = compactVertical,
                                 onScrubChange = { value ->
@@ -491,6 +514,7 @@ fun NowPlayingScreen(
                                 onToggleLyrics = { showLyrics = !showLyrics },
                                 onAddToPlaylist = onAddToPlaylist,
                                 onOpenQueue = onOpenQueue,
+                                onOpenSleepTimer = { showSleepTimerSheet = true },
                                 onCycleRepeat = onCycleRepeat,
                             )
                         }
@@ -507,7 +531,7 @@ fun NowPlayingScreen(
                             hasTrackLyrics = hasTrackLyrics,
                             isPlaying = playback.isPlaying,
                             lyrics = lyrics,
-                            displayedPositionMs = displayedPositionMs,
+                            positionMsProvider = positionMsProvider,
                             durationMs = durationMs,
                             track = track,
                             previousTrack = playback.previousTrack,
@@ -534,7 +558,7 @@ fun NowPlayingScreen(
                             showLyrics = showLyrics,
                             isScrubbing = isScrubbing,
                             activeProgress = activeProgress,
-                            displayedPositionMs = displayedPositionMs,
+                            positionMsProvider = positionMsProvider,
                             durationMs = durationMs,
                             compactVertical = compactVertical,
                             onScrubChange = { value ->
@@ -552,6 +576,7 @@ fun NowPlayingScreen(
                             onToggleLyrics = { showLyrics = !showLyrics },
                             onAddToPlaylist = onAddToPlaylist,
                             onOpenQueue = onOpenQueue,
+                            onOpenSleepTimer = { showSleepTimerSheet = true },
                             onCycleRepeat = onCycleRepeat,
                         )
                         Spacer(modifier = Modifier.height(SonoSpacing.lg))
@@ -564,7 +589,7 @@ fun NowPlayingScreen(
                         hasTrackLyrics = hasTrackLyrics,
                         isPlaying = playback.isPlaying,
                         lyrics = lyrics,
-                        displayedPositionMs = displayedPositionMs,
+                        positionMsProvider = positionMsProvider,
                         durationMs = durationMs,
                         track = track,
                         previousTrack = playback.previousTrack,
@@ -592,7 +617,7 @@ fun NowPlayingScreen(
                         showLyrics = showLyrics,
                         isScrubbing = isScrubbing,
                         activeProgress = activeProgress,
-                        displayedPositionMs = displayedPositionMs,
+                        positionMsProvider = positionMsProvider,
                         durationMs = durationMs,
                         compactVertical = compactVertical,
                         onScrubChange = { value ->
@@ -610,12 +635,32 @@ fun NowPlayingScreen(
                         onToggleLyrics = { showLyrics = !showLyrics },
                         onAddToPlaylist = onAddToPlaylist,
                         onOpenQueue = onOpenQueue,
+                        onOpenSleepTimer = { showSleepTimerSheet = true },
                         onCycleRepeat = onCycleRepeat,
                     )
 
                     Spacer(modifier = Modifier.height(SonoSpacing.md))
                 }
             }
+        }
+
+        if (showSleepTimerSheet) {
+            SleepTimerBottomSheet(
+                sleepTimer = playback.sleepTimer,
+                onSelectDuration = { duration ->
+                    onSetSleepTimer(duration)
+                    showSleepTimerSheet = false
+                },
+                onSelectEndOfTrack = {
+                    onSetSleepTimerEndOfTrack()
+                    showSleepTimerSheet = false
+                },
+                onCancelTimer = {
+                    onCancelSleepTimer()
+                    showSleepTimerSheet = false
+                },
+                onDismiss = { showSleepTimerSheet = false },
+            )
         }
     }
 }
@@ -703,7 +748,7 @@ private fun NowPlayingArtworkBackdrop(
                     )
                     .background(
                         brush = Brush.verticalGradient(
-                            0.00f to surfaceColor.copy(alpha = if (isDark) 0.24f else 0.42f),
+                            0.00f to surfaceColor.copy(alpha = if (isDark) 0.48f else 0.42f),
                             0.22f to Color.Transparent,
                             0.78f to Color.Transparent,
                             1.00f to surfaceColor.copy(alpha = 0.84f),
@@ -713,8 +758,8 @@ private fun NowPlayingArtworkBackdrop(
         } else {
             val verticalScrim = if (isDark) {
                 Brush.verticalGradient(
-                    0.00f to surfaceColor.copy(alpha = 0.20f),
-                    0.25f to surfaceColor.copy(alpha = 0.08f),
+                    0.00f to surfaceColor.copy(alpha = 0.52f),
+                    0.22f to surfaceColor.copy(alpha = 0.16f),
                     0.46f to surfaceColor.copy(alpha = 0.28f),
                     0.60f to surfaceColor.copy(alpha = 0.68f),
                     0.76f to surfaceColor.copy(alpha = 0.92f),
@@ -742,7 +787,7 @@ private fun NowPlayingArtworkBackdrop(
 }
 
 @Composable
-private fun rememberSmoothPositionMs(
+private fun rememberSmoothPositionState(
     positionMs: Long,
     durationMs: Long,
     isPlaying: Boolean,
@@ -750,24 +795,26 @@ private fun rememberSmoothPositionMs(
     scrubProgress: Float,
     trackId: Long?,
     animateFrames: Boolean,
-): Long {
+): State<Long> {
+    val state = remember(trackId) { mutableLongStateOf(positionMs) }
     if (isScrubbing) {
-        return (scrubProgress * durationMs).toLong().coerceIn(0L, durationMs.coerceAtLeast(0L))
+        state.longValue = (scrubProgress * durationMs).toLong().coerceIn(0L, durationMs.coerceAtLeast(0L))
+        return state
     }
     if (!isPlaying || !animateFrames) {
-        return positionMs
+        state.longValue = positionMs
+        return state
     }
 
-    var smoothPositionMs by remember(trackId) { mutableLongStateOf(positionMs) }
     var anchorPositionMs by remember(trackId) { mutableLongStateOf(positionMs) }
     var anchorFrameTimeMs by remember(trackId) { mutableLongStateOf(-1L) }
 
     LaunchedEffect(trackId, positionMs) {
-        val drift = positionMs - smoothPositionMs
+        val drift = positionMs - state.longValue
         if (abs(drift) >= 150L || drift >= 0L) {
             anchorPositionMs = positionMs
             anchorFrameTimeMs = -1L
-            smoothPositionMs = positionMs
+            state.longValue = positionMs
         }
     }
 
@@ -779,18 +826,48 @@ private fun rememberSmoothPositionMs(
                 }
                 val elapsed = (frameTimeMs - anchorFrameTimeMs).coerceAtLeast(0L)
                 val maxPos = if (durationMs > 0L) durationMs else Long.MAX_VALUE
-                smoothPositionMs = (anchorPositionMs + elapsed).coerceIn(0L, maxPos)
+                state.longValue = (anchorPositionMs + elapsed).coerceIn(0L, maxPos)
             }
         }
     }
 
-    return smoothPositionMs
+    return state
+}
+
+internal fun queueSourceHeaderSubtitle(
+    source: PlaybackQueueSource?,
+    typeLabel: String,
+): String? {
+    val cleanName = source?.name?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    return "$typeLabel · $cleanName"
+}
+
+internal fun defaultQueueSourceTypeLabel(type: PlaybackQueueSourceType): String = when (type) {
+    PlaybackQueueSourceType.LIBRARY -> "Library"
+    PlaybackQueueSourceType.PLAYLIST -> "Playlist"
+    PlaybackQueueSourceType.ALBUM -> "Album"
+    PlaybackQueueSourceType.ARTIST -> "Artist"
+    PlaybackQueueSourceType.MIX -> "Mix"
+    PlaybackQueueSourceType.FOLDER -> "Folder"
+    PlaybackQueueSourceType.EXTERNAL -> "External"
+}
+
+@Composable
+private fun PlaybackQueueSourceType.localizedLabel(): String = when (this) {
+    PlaybackQueueSourceType.LIBRARY -> stringResource(R.string.queue_source_library)
+    PlaybackQueueSourceType.PLAYLIST -> stringResource(R.string.queue_source_playlist)
+    PlaybackQueueSourceType.ALBUM -> stringResource(R.string.queue_source_album)
+    PlaybackQueueSourceType.ARTIST -> stringResource(R.string.queue_source_artist)
+    PlaybackQueueSourceType.MIX -> stringResource(R.string.queue_source_mix)
+    PlaybackQueueSourceType.FOLDER -> stringResource(R.string.queue_source_folder)
+    PlaybackQueueSourceType.EXTERNAL -> stringResource(R.string.queue_source_external)
 }
 
 @Composable
 private fun NowPlayingTopBar(
     showLyrics: Boolean,
     hasTrack: Boolean,
+    queueSource: PlaybackQueueSource?,
     onBackClick: () -> Unit,
     onOpenTrackInfo: () -> Unit,
 ) {
@@ -820,11 +897,48 @@ private fun NowPlayingTopBar(
             }
         }
 
-        Text(
-            text = if (showLyrics) "Lyrics" else "Now playing",
-            style = MaterialTheme.typography.titleMediumEmphasized,
-            color = MaterialTheme.colorScheme.onSurface,
-        )
+        val sourceName = queueSource?.name?.trim()?.takeIf { it.isNotEmpty() }
+        if (queueSource != null && sourceName != null) {
+            val topLine = if (showLyrics) {
+                stringResource(R.string.now_playing_lyrics_title)
+            } else {
+                stringResource(R.string.now_playing_from_format, queueSource.type.localizedLabel())
+            }
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(horizontal = SonoSpacing.sm),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(
+                    text = topLine,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = sourceName,
+                    style = MaterialTheme.typography.titleSmallEmphasized,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        } else {
+            Text(
+                text = if (showLyrics) {
+                    stringResource(R.string.now_playing_lyrics_title)
+                } else {
+                    stringResource(R.string.now_playing_title)
+                },
+                style = MaterialTheme.typography.titleMediumEmphasized,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = SonoSpacing.sm),
+            )
+        }
 
         ActionIconTooltip(label = "Track info") {
             FilledTonalIconButton(
@@ -857,7 +971,7 @@ private fun NowPlayingVisualStage(
     hasTrackLyrics: Boolean,
     isPlaying: Boolean,
     lyrics: LyricsUiState,
-    displayedPositionMs: Long,
+    positionMsProvider: () -> Long,
     durationMs: Long,
     track: UiTrack?,
     previousTrack: UiTrack?,
@@ -909,7 +1023,7 @@ private fun NowPlayingVisualStage(
         if (lyricsVisible) {
             LyricsPanel(
                 lyrics = lyrics,
-                positionMs = displayedPositionMs,
+                positionMsProvider = positionMsProvider,
                 trackDurationMs = durationMs,
                 onSeekTo = onSeekTo,
                 onFetchLyrics = onFetchLyrics,
@@ -945,7 +1059,7 @@ private fun NowPlayingVisualStage(
                     Spacer(modifier = Modifier.height(SonoSpacing.lg))
                     ThreeLineLyricsPreview(
                         lyrics = lyrics,
-                        positionMs = displayedPositionMs,
+                        positionMsProvider = positionMsProvider,
                         trackDurationMs = durationMs,
                         onClick = onExpandLyrics,
                         modifier = Modifier.fillMaxWidth(),
@@ -975,6 +1089,7 @@ private fun SwipeableTrackArtwork(
     var stageWidthPx by remember { mutableFloatStateOf(0f) }
     var activeCommit by remember { mutableStateOf<ActiveSwipeCommit?>(null) }
     var suppressNextAnimatedTrackId by remember { mutableStateOf<Long?>(null) }
+    var commitJob by remember { mutableStateOf<Job?>(null) }
 
     val coroutineScope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
@@ -1035,6 +1150,8 @@ private fun SwipeableTrackArtwork(
                         if (activeCommit != null || currentTrackState.value == null) return@detectHorizontalDragGestures
                         velocityTracker = VelocityTracker()
                         crossedThreshold = false
+                        commitJob?.cancel()
+                        commitJob = null
                         coroutineScope.launch { dragOffsetX.stop() }
                     },
                     onHorizontalDrag = { change, dragAmount ->
@@ -1128,15 +1245,21 @@ private fun SwipeableTrackArtwork(
                             onSwipePreviousState.value()
                         }
 
-                        coroutineScope.launch {
+                        commitJob = coroutineScope.launch {
                             try {
                                 dragOffsetX.animateTo(
                                     targetValue = targetOffset,
                                     initialVelocity = velocityX,
-                                    animationSpec = fastSpatialSpringState.value,
+                                    animationSpec = tween(
+                                        durationMillis = 160,
+                                        easing = SonoMotion.EmphasizedDecelerateEasing,
+                                    ),
                                 )
-                                if (incoming != null) {
-                                    val switchedToIncoming = withTimeoutOrNull(250.milliseconds) {
+                                if (incoming == null || currentTrackState.value?.id == incoming.id) {
+                                    dragOffsetX.snapTo(0f)
+                                    activeCommit = null
+                                } else {
+                                    val switchedToIncoming = withTimeoutOrNull(180.milliseconds) {
                                         snapshotFlow { currentTrackState.value?.id }
                                             .first { it == incoming.id }
                                     } != null
@@ -1151,14 +1274,13 @@ private fun SwipeableTrackArtwork(
                                             animationSpec = spatialSpringState.value,
                                         )
                                     }
-                                } else {
-                                    dragOffsetX.snapTo(0f)
-                                    activeCommit = null
                                 }
                             } catch (e: kotlinx.coroutines.CancellationException) {
                                 dragOffsetX.snapTo(0f)
                                 activeCommit = null
                                 throw e
+                            } finally {
+                                commitJob = null
                             }
                         }
                     },
@@ -1245,11 +1367,12 @@ private fun SwipeableTrackArtwork(
 @Composable
 private fun ThreeLineLyricsPreview(
     lyrics: LyricsUiState,
-    positionMs: Long,
+    positionMsProvider: () -> Long,
     trackDurationMs: Long,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val positionMs = positionMsProvider()
     val activeIndex = remember(lyrics.lines, lyrics.isSynced, positionMs) {
         LyricsWordSync.activeLineIndex(
             lines = lyrics.lines,
@@ -1458,7 +1581,7 @@ private fun NowPlayingTrackAndControls(
     showLyrics: Boolean,
     isScrubbing: Boolean,
     activeProgress: Float,
-    displayedPositionMs: Long,
+    positionMsProvider: () -> Long,
     durationMs: Long,
     compactVertical: Boolean,
     onScrubChange: (Float) -> Unit,
@@ -1470,6 +1593,7 @@ private fun NowPlayingTrackAndControls(
     onToggleLyrics: () -> Unit,
     onAddToPlaylist: () -> Unit,
     onOpenQueue: () -> Unit,
+    onOpenSleepTimer: () -> Unit,
     onCycleRepeat: () -> Unit,
 ) {
     val prevInteractionSource = remember { MutableInteractionSource() }
@@ -1534,17 +1658,28 @@ private fun NowPlayingTrackAndControls(
         }
 
         val audioQuality = playback.audioQuality?.takeIf { it.hasDetails }
+        val bitPerfectStatus = playback.bitPerfectStatus
         AnimatedContent(
-            targetState = audioQuality,
+            targetState = audioQuality to bitPerfectStatus,
             transitionSpec = {
                 fadeIn(metadataEffectsSpec) togetherWith fadeOut(metadataFastEffectsSpec)
             },
             label = "nowPlayingAudioQuality",
-        ) { quality ->
-            if (quality != null) {
-                Column {
-                    Spacer(modifier = Modifier.height(if (compactVertical) SonoSpacing.xs else SonoSpacing.sm))
-                    SoundQualityBadge(audioQuality = quality)
+        ) { (quality, usbStatus) ->
+            if (quality != null || usbStatus !is BitPerfectAudioStatus.Inactive) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = if (compactVertical) SonoSpacing.xs else SonoSpacing.sm),
+                    horizontalArrangement = Arrangement.spacedBy(SonoSpacing.xs),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (quality != null) {
+                        SoundQualityBadge(audioQuality = quality)
+                    }
+                    if (usbStatus !is BitPerfectAudioStatus.Inactive) {
+                        BitPerfectBadge(status = usbStatus)
+                    }
                 }
             }
         }
@@ -1552,42 +1687,16 @@ private fun NowPlayingTrackAndControls(
 
     Spacer(modifier = Modifier.height(if (compactVertical) SonoSpacing.xs else SonoSpacing.sm))
 
-    val sliderStateDescription = if (durationMs > 0L) {
-        "${formatDuration(displayedPositionMs)} of ${formatDuration(durationMs)}"
-    } else {
-        "No track loaded"
-    }
-    MediaSquigglySlider(
-        value = activeProgress,
-        enabled = track != null && durationMs > 0L,
+    PlaybackTimerAndSliderSection(
+        hasTrack = track != null,
         isPlaying = playback.isPlaying,
         isScrubbing = isScrubbing,
-        onValueChange = onScrubChange,
-        onValueChangeFinished = onScrubFinished,
-        stateDescriptionText = sliderStateDescription,
-        modifier = Modifier.fillMaxWidth(),
+        activeProgress = activeProgress,
+        positionMsProvider = positionMsProvider,
+        durationMs = durationMs,
+        onScrubChange = onScrubChange,
+        onScrubFinished = onScrubFinished,
     )
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = SonoSpacing.xs),
-        horizontalArrangement = Arrangement.SpaceBetween,
-    ) {
-        val timerStyle = MaterialTheme.typography.labelMedium.copy(
-            fontFeatureSettings = "tnum",
-        )
-        Text(
-            text = formatDuration(displayedPositionMs),
-            style = timerStyle,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Text(
-            text = formatDuration(durationMs),
-            style = timerStyle,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
 
     Spacer(modifier = Modifier.height(if (compactVertical) SonoSpacing.sm else SonoSpacing.md))
 
@@ -1814,6 +1923,35 @@ private fun NowPlayingTrackAndControls(
                     }
                 }
 
+                ActionIconTooltip(
+                    label = when {
+                        playback.sleepTimer.stopAtEndOfTrack -> "Sleep timer: end of track"
+                        playback.sleepTimer.isActive -> "Sleep timer: ${formatDuration(playback.sleepTimer.remainingMs)}"
+                        else -> "Sleep timer"
+                    },
+                ) {
+                    FilledTonalIconToggleButton(
+                        checked = playback.sleepTimer.isActive,
+                        onCheckedChange = { onOpenSleepTimer() },
+                        shapes = utilityToggleShapes,
+                        colors = utilityToggleColors,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .semantics {
+                                stateDescription = if (playback.sleepTimer.isActive) {
+                                    "Sleep timer active"
+                                } else {
+                                    "Sleep timer off"
+                                }
+                            },
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Bedtime,
+                            contentDescription = "Sleep timer",
+                        )
+                    }
+                }
+
                 ActionIconTooltip(label = repeatLabel) {
                     val repeatActive = playback.repeatMode != 0
                     FilledTonalIconToggleButton(
@@ -1865,12 +2003,13 @@ private fun ActionIconTooltip(
 @Composable
 private fun LyricsPanel(
     lyrics: LyricsUiState,
-    positionMs: Long,
+    positionMsProvider: () -> Long,
     trackDurationMs: Long,
     onSeekTo: (Long) -> Unit,
     onFetchLyrics: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
+    val positionMs = positionMsProvider()
     val listState = rememberLazyListState()
     val activeIndex = remember(lyrics.lines, lyrics.isSynced, positionMs) {
         LyricsWordSync.activeLineIndex(
@@ -2041,16 +2180,204 @@ private fun LyricsPanel(
     }
 }
 
+@Composable
+private fun PlaybackTimerAndSliderSection(
+    hasTrack: Boolean,
+    isPlaying: Boolean,
+    isScrubbing: Boolean,
+    activeProgress: Float,
+    positionMsProvider: () -> Long,
+    durationMs: Long,
+    onScrubChange: (Float) -> Unit,
+    onScrubFinished: () -> Unit,
+) {
+    val displayedPositionMs = positionMsProvider()
+    val sliderStateDescription = if (durationMs > 0L) {
+        "${formatDuration(displayedPositionMs)} of ${formatDuration(durationMs)}"
+    } else {
+        "No track loaded"
+    }
+    MediaSquigglySlider(
+        value = activeProgress,
+        enabled = hasTrack && durationMs > 0L,
+        isPlaying = isPlaying,
+        isScrubbing = isScrubbing,
+        onValueChange = onScrubChange,
+        onValueChangeFinished = onScrubFinished,
+        stateDescriptionText = sliderStateDescription,
+        modifier = Modifier.fillMaxWidth(),
+    )
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = SonoSpacing.xs),
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        val timerStyle = MaterialTheme.typography.labelMedium.copy(
+            fontFeatureSettings = "tnum",
+        )
+        Text(
+            text = formatDuration(displayedPositionMs),
+            style = timerStyle,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+            text = formatDuration(durationMs),
+            style = timerStyle,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun BitPerfectBadge(
+    status: BitPerfectAudioStatus,
+    modifier: Modifier = Modifier,
+) {
+    val (label, containerColor, contentColor) = when (status) {
+        BitPerfectAudioStatus.Inactive -> return
+        is BitPerfectAudioStatus.Active -> {
+            val khz = if (status.sampleRateHz % 1000 == 0) {
+                "${status.sampleRateHz / 1000} kHz"
+            } else {
+                "${status.sampleRateHz / 1000.0} kHz"
+            }
+            Triple(
+                "Bit-Perfect · $khz/${status.bitDepth}-bit",
+                MaterialTheme.colorScheme.primaryContainer,
+                MaterialTheme.colorScheme.onPrimaryContainer,
+            )
+        }
+        is BitPerfectAudioStatus.Fallback -> Triple(
+            "USB Fallback · ${status.reason}",
+            MaterialTheme.colorScheme.surfaceContainerHigh,
+            MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        BitPerfectAudioStatus.UnsupportedAndroidVersion -> Triple(
+            "USB Bit-Perfect requires Android 14+",
+            MaterialTheme.colorScheme.surfaceContainerHigh,
+            MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+
+    Surface(
+        shape = MaterialTheme.shapes.small,
+        color = containerColor,
+        contentColor = contentColor,
+        modifier = modifier,
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Usb,
+                contentDescription = null,
+                modifier = Modifier.size(14.dp),
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun SleepTimerBottomSheet(
+    sleepTimer: SleepTimerState,
+    onSelectDuration: (Long) -> Unit,
+    onSelectEndOfTrack: () -> Unit,
+    onCancelTimer: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val presets = listOf(
+        15 to 15 * 60_000L,
+        30 to 30 * 60_000L,
+        45 to 45 * 60_000L,
+        60 to 60 * 60_000L,
+    )
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = SonoSpacing.lg)
+                .padding(bottom = SonoSpacing.xl),
+            verticalArrangement = Arrangement.spacedBy(SonoSpacing.xs),
+        ) {
+            Text(
+                text = "Sleep timer",
+                style = MaterialTheme.typography.titleMediumEmphasized,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.padding(horizontal = SonoSpacing.sm),
+            )
+            if (sleepTimer.isActive) {
+                Text(
+                    text = if (sleepTimer.stopAtEndOfTrack) {
+                        "Stopping at end of current track"
+                    } else {
+                        "${formatDuration(sleepTimer.remainingMs)} remaining"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(horizontal = SonoSpacing.sm),
+                )
+            }
+            Spacer(modifier = Modifier.height(SonoSpacing.xs))
+            presets.forEach { (minutes, durationMs) ->
+                Surface(
+                    shape = MaterialTheme.shapes.medium,
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(MaterialTheme.shapes.medium)
+                        .clickable { onSelectDuration(durationMs) },
+                ) {
+                    ListItem(
+                        headlineContent = { Text("$minutes minutes") },
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                    )
+                }
+            }
+            Surface(
+                shape = MaterialTheme.shapes.medium,
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(MaterialTheme.shapes.medium)
+                    .clickable(onClick = onSelectEndOfTrack),
+            ) {
+                ListItem(
+                    headlineContent = { Text("End of current track") },
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                )
+            }
+            if (sleepTimer.isActive) {
+                Spacer(modifier = Modifier.height(SonoSpacing.xs))
+                TextButton(
+                    onClick = onCancelTimer,
+                    modifier = Modifier.align(Alignment.End),
+                ) {
+                    Text("Cancel timer")
+                }
+            }
+        }
+    }
+}
+
 @Preview(showBackground = true, widthDp = 390, heightDp = 844)
 @Composable
 private fun NowPlayingScreenPreview() {
     SonoTheme {
         NowPlayingScreen(
             playback = SonoSampleData.initialState.playback.copy(isPlaying = true),
-            isFavorite = false,
             lyrics = SonoSampleData.sampleSyncedLyrics,
             onBackClick = {},
-            onToggleFavorite = {},
             onSeekTo = {},
             onTogglePlayPause = {},
             onSkipPrevious = {},
@@ -2069,10 +2396,8 @@ private fun NowPlayingScreenDarkPreview() {
                 shuffleEnabled = true,
                 repeatMode = 2,
             ),
-            isFavorite = true,
             lyrics = SonoSampleData.sampleSyncedLyrics,
             onBackClick = {},
-            onToggleFavorite = {},
             onSeekTo = {},
             onTogglePlayPause = {},
             onSkipPrevious = {},
@@ -2096,10 +2421,8 @@ private fun NowPlayingScreenNoLyricsPreview() {
                     formatLabel = "MP3",
                 ),
             ),
-            isFavorite = true,
             lyrics = LyricsUiState(trackId = 2L, lines = emptyList()),
             onBackClick = {},
-            onToggleFavorite = {},
             onSeekTo = {},
             onTogglePlayPause = {},
             onSkipPrevious = {},
@@ -2114,10 +2437,8 @@ private fun NowPlayingScreenLandscapePreview() {
     SonoTheme {
         NowPlayingScreen(
             playback = SonoSampleData.initialState.playback.copy(isPlaying = true),
-            isFavorite = false,
             lyrics = SonoSampleData.sampleSyncedLyrics,
             onBackClick = {},
-            onToggleFavorite = {},
             onSeekTo = {},
             onTogglePlayPause = {},
             onSkipPrevious = {},

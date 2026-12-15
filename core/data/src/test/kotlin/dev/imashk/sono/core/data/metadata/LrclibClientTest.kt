@@ -128,6 +128,25 @@ class LrclibClientTest {
     }
 
     @Test
+    fun `selectBestMatch returns null when all candidates exceed duration tolerance`() {
+        val records = listOf(
+            LrclibRecord(
+                id = 1,
+                albumName = "Night Tape",
+                duration = 260.0,
+                syncedLyrics = "[00:01.00] Mismatched duration",
+            ),
+        )
+
+        val best = LrclibClient.selectBestMatch(
+            records = records,
+            targetDurationSec = 214,
+            targetAlbum = "Night Tape",
+        )
+        assertNull(best)
+    }
+
+    @Test
     fun `extracts primary artist for lookup from track metadata`() {
         val track = Track(
             id = 1L,

@@ -87,7 +87,7 @@ object SonoBackupCodec {
             throw IllegalArgumentException("Backup file is empty")
         }
         val parsed = json.decodeFromString<SonoBackupPayload>(raw)
-        if (parsed.schemaVersion <= 0) {
+        if (parsed.schemaVersion <= 0 || parsed.schemaVersion > CURRENT_SCHEMA_VERSION) {
             throw IllegalArgumentException("Unsupported backup schema version: ${parsed.schemaVersion}")
         }
         return parsed

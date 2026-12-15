@@ -6,9 +6,10 @@
 
 **An offline-first, open-source Android music player built for Syncthing-synced `Music/` libraries**
 
-*Gapless `.flac` & `.mp3` playback · Two-way UTF-8 `.m3u` playlist sync · Material 3 Expressive UI*
+*Gapless lossless & lossy playback (`.flac`, `.mp3`, `.m4a`, `.aac`, `.ogg`, `.opus`, `.wav`, `.aiff`, `.wv`) · Two-way UTF-8 `.m3u` playlist sync · Material 3 Expressive UI*
 
 [![GitHub Release](https://img.shields.io/github/v/release/imashk14/sono?style=for-the-badge&color=FBBC04&labelColor=2B1A45)](https://github.com/imashk14/sono/releases)
+[![License: MIT](https://img.shields.io/badge/License-MIT-3DDC84?style=for-the-badge&labelColor=2B1A45)](LICENSE)
 ![Android 12+](https://img.shields.io/badge/Android-12%2B%20(API%2031%2B)-3DDC84?style=for-the-badge&logo=android&logoColor=white&labelColor=2B1A45)
 ![Kotlin 2.4.0](https://img.shields.io/badge/Kotlin-2.4.0-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white&labelColor=2B1A45)
 ![Material 3 Expressive](https://img.shields.io/badge/Material%203-Expressive-FBBC04?style=for-the-badge&logo=materialdesign&logoColor=white&labelColor=2B1A45)
@@ -36,16 +37,17 @@
 
 ### 📂 Syncthing-Ready Library & Metadata
 - **Folder-Scoped Access:** Pick your `Music/` folder once—no broad storage permissions required. Fast incremental scans keep large libraries snappy.
-- **Rich Tags & In-App Tag Editor:** Full support for `.flac` and `.mp3` tags—including multi-value artists and genres, album artists, disc/track numbers, release year, bitrate/sample rate/channel info, and embedded or folder cover art—with an in-app **Track Info & Tag Editor** that writes tag changes directly back to the audio file while preserving lyrics and ReplayGain tags.
-- **Private & Offline-First:** No accounts, no analytics, and no background telemetry. Network access is only used if you opt into automatic lyrics lookup.
+- **Rich Tags & In-App Tag Editor:** Full support for `.flac`, `.mp3`, `.m4a`, `.aac`, `.ogg`, `.opus`, `.wav`, `.aiff`, and `.wv` tags—including multi-value artists and genres, album artists, disc/track numbers, release year, bitrate/sample rate/channel info, and embedded or folder cover art—with an in-app **Track Info & Tag Editor** that writes tag changes directly back to the audio file while preserving lyrics and ReplayGain tags.
+- **Private & Offline-First:** No accounts, no analytics, and no background telemetry. Network access is strictly opt-in (off by default) and used only if you enable automatic lyrics lookup. See [PRIVACY.md](PRIVACY.md).
 
 ### 🔄 Live Two-Way `.m3u` Playlist Sync
 - **Automatic Sync:** Detects and imports `.m3u` / `.m3u8` playlists in your `Music/` root automatically, even when Syncthing delivers playlists before the audio files finish transferring.
 - **Two-Way Editing:** Create, rename, delete, reorder, and edit playlists directly back to `.m3u` files on disk.
 - **Conflict Resolution:** Automatically spots Syncthing `.sync-conflict-*.m3u` files and lets you resolve them cleanly in-app.
 
-### 🎧 Gapless Playback, USB DAC & Android Auto
-- **Gapless Audio:** Smooth `.flac` and `.mp3` playback with persistent queue/position restore and lockscreen controls.
+### 🎧 Gapless Playback, Sleep Timer, USB DAC & Android Auto
+- **Gapless Audio & External Files:** Smooth gapless playback across `.flac`, `.mp3`, `.m4a`, `.aac`, `.ogg`, `.opus`, `.wav`, `.aiff`, and `.wv` with persistent queue/position restore, lockscreen controls, and `ACTION_VIEW` support to play audio files opened from external file managers.
+- **Sleep Timer:** Built-in Sleep Timer with preset durations or end-of-track stop.
 - **Bit-Perfect USB DAC & Offload:** Optional Audio Offload and Bit-Perfect USB DAC output on Android 14+.
 - **Android Auto:** Full browse tree (`Songs`, `Albums`, `Artists`, `Playlists`) plus voice and text search.
 
@@ -57,7 +59,7 @@
 
 ### 🎤 Synced Lyrics & LRCLIB Auto-Fetch
 - **Synced & Embedded Lyrics:** Displays `.lrc` sidecars and embedded lyrics on the Now Playing screen with tap-to-seek.
-- **LRCLIB Auto-Fetch:** Optionally downloads synced lyrics from LRCLIB and saves `.lrc` sidecars directly into `Music/` so Syncthing syncs them across your devices.
+- **LRCLIB Auto-Fetch (Opt-In, Off by Default):** Optionally downloads synced lyrics from LRCLIB when enabled in Onboarding or Settings and saves `.lrc` sidecars directly into `Music/` so Syncthing syncs them across your devices.
 
 ### 📊 Listening Stats, Auto Mixes & Synced Backup
 - **Listening Stats:** Track your top 5 songs, artists, albums, playlists, and genres, plus a Monday–Sunday daily listening bar chart and day-part habits across selectable time ranges (`7 days`, `30 days`, `All time`).
@@ -96,3 +98,10 @@ Requires **Android Studio** / **JDK 17+**, AGP `9.5.3`, Kotlin `2.4.0`, and Andr
 ./gradlew testDebugUnitTest
 ./gradlew :app:assembleRelease
 ```
+
+---
+
+## 📄 License & Privacy
+
+- Licensed under the [MIT License](LICENSE).
+- See [PRIVACY.md](PRIVACY.md) and [CHANGELOG.md](CHANGELOG.md) for privacy details and release history.

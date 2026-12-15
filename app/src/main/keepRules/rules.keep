@@ -1,13 +1,33 @@
-# Add project specific R8 rules here.
-# AGP will combine all keep rule files in src/main/keepRules to pass to R8
-#
-# For more details, see
-#   https://d.android.com/r/tools/r8/keep-rules
+# Project-specific R8 rules.
+# AGP combines all keep rule files in src/main/keepRules to pass to R8.
 
-# Keep TagLib JNI classes and native-instantiated models
+# TagLib JNI classes and native-instantiated models
 -keep class com.kyant.taglib.** { *; }
 
-# Keep Glance ActionCallback zero-argument constructors instantiated via reflection
+# Glance ActionCallback zero-argument constructors instantiated via reflection
 -keep class * implements androidx.glance.appwidget.action.ActionCallback {
     public <init>();
 }
+
+# kotlinx.serialization
+-keepattributes *Annotation*, InnerClasses
+-keep,includedescriptorclasses class dev.imashk.sono.**$$serializer { *; }
+-keepclassmembers class dev.imashk.sono.** {
+    *** Companion;
+}
+-keepclasseswithmembers class * {
+    @kotlinx.serialization.Serializable <methods>;
+}
+
+# Hilt / Dagger
+-keep class dagger.hilt.** { *; }
+-keep class javax.inject.** { *; }
+
+# Room
+-keep class * extends androidx.room.RoomDatabase { *; }
+-keep @androidx.room.Entity class * { *; }
+-dontwarn androidx.room.paging.**
+
+# Media3
+-keep class androidx.media3.** { *; }
+-dontwarn androidx.media3.**

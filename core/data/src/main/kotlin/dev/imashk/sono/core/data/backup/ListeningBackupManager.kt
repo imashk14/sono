@@ -13,9 +13,11 @@ import dev.imashk.sono.core.data.playlist.StoredPlaylistCover
 import dev.imashk.sono.core.data.preferences.AppThemeMode
 import dev.imashk.sono.core.data.preferences.SongSortOrder
 import dev.imashk.sono.core.data.preferences.UserPreferencesRepository
+import dev.imashk.sono.core.data.saf.SafFileWriter
 import dev.imashk.sono.core.data.saf.SafPathUtils
 import dev.imashk.sono.core.database.dao.LibraryDao
 import dev.imashk.sono.core.database.dao.TrackBackupLookup
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -26,7 +28,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -72,11 +76,20 @@ class ListeningBackupManager @Inject constructor(
 
     private val lifecycleObserver = object : DefaultLifecycleObserver {
         override fun onStop(owner: LifecycleOwner) {
-            if (pendingAutoBackup.get()) {
+            if (pendingAutoBackup.compareAndSet(true, false)) {
                 debounceJob?.cancel()
                 debounceJob = null
                 ioScope.launch {
-                    runCatching { syncWithMusicFolder(forceWriteIfLocalHasData = true) }
+                    val result = try {
+                        syncWithMusicFolder(forceWriteIfLocalHasData = true)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (t: Throwable) {
+                        Result.failure(t)
+                    }
+                    if (result.isFailure) {
+                        pendingAutoBackup.set(true)
+                    }
                 }
             }
         }
@@ -94,14 +107,19 @@ class ListeningBackupManager @Inject constructor(
         debounceJob?.cancel()
         debounceJob = ioScope.launch {
             delay(AUTO_BACKUP_DEBOUNCE)
-            runCatching { syncWithMusicFolder(forceWriteIfLocalHasData = true) }
+            try {
+                syncWithMusicFolder(forceWriteIfLocalHasData = true)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+            }
         }
     }
 
     suspend fun syncWithMusicFolder(
         forceWriteIfLocalHasData: Boolean = false,
     ): Result<BackupSummary?> = backupMutex.withLock {
-        runCatching {
+        runCatchingCancellable {
             withContext(Dispatchers.IO) {
                 val backupPrefs = userPreferencesRepository.backupPreferences.first()
                 if (!backupPrefs.autoBackupEnabled) {
@@ -116,18 +134,23 @@ class ListeningBackupManager @Inject constructor(
 
                 val rootScan = scanRootBackupDocs(treeUri)
                 val primaryDoc = rootScan.primaryDoc ?: rootScan.fallbackDoc
-                val extraDocs = buildList {
-                    if (rootScan.primaryDoc != null && rootScan.fallbackDoc != null) {
-                        add(rootScan.fallbackDoc)
-                    }
-                    addAll(rootScan.conflictDocs)
-                }
 
                 val primaryPayload = primaryDoc?.let { doc ->
                     readBackupPayload(doc.uri)
+                        ?: throw IOException("Unable to read or parse existing backup file ${doc.displayName}")
                 }
-                val extraPayloads = extraDocs.mapNotNull { doc ->
-                    readBackupPayload(doc.uri)
+
+                val extraPayloads = ArrayList<SonoBackupPayload>()
+                val mergedConflictDocs = ArrayList<RootBackupDoc>()
+                if (rootScan.primaryDoc != null && rootScan.fallbackDoc != null) {
+                    readBackupPayload(rootScan.fallbackDoc.uri)?.let { extraPayloads.add(it) }
+                }
+                for (conflictDoc in rootScan.conflictDocs) {
+                    val parsed = readBackupPayload(conflictDoc.uri)
+                    if (parsed != null) {
+                        extraPayloads.add(parsed)
+                        mergedConflictDocs.add(conflictDoc)
+                    }
                 }
 
                 var localEvents = libraryDao.getAllListeningEvents()
@@ -196,7 +219,7 @@ class ListeningBackupManager @Inject constructor(
                 val needsWrite = primaryDoc == null ||
                     forceWriteIfLocalHasData ||
                     pendingAutoBackup.get() ||
-                    extraPayloads.isNotEmpty() ||
+                    mergedConflictDocs.isNotEmpty() ||
                     mergedEvents.size > diskCount
 
                 if (needsWrite) {
@@ -212,7 +235,7 @@ class ListeningBackupManager @Inject constructor(
                     writeDocumentBytes(targetUri, encoded)
                     val postModified = queryLastModified(targetUri) ?: nowMs
 
-                    for (conflict in rootScan.conflictDocs) {
+                    for (conflict in mergedConflictDocs) {
                         runCatching {
                             DocumentsContract.deleteDocument(context.contentResolver, conflict.uri)
                         }
@@ -248,7 +271,7 @@ class ListeningBackupManager @Inject constructor(
     }
 
     suspend fun exportBackupToUri(destinationUri: Uri): Result<BackupSummary> = backupMutex.withLock {
-        runCatching {
+        runCatchingCancellable {
             withContext(Dispatchers.IO) {
                 val localEvents = libraryDao.getAllListeningEvents()
                 val tracksById = libraryDao.getAllTrackBackupLookups().associateBy { it.id }
@@ -282,7 +305,7 @@ class ListeningBackupManager @Inject constructor(
         restorePreferences: Boolean = true,
     ): Result<RestoreSummary> {
         val importResult = backupMutex.withLock {
-            runCatching {
+            runCatchingCancellable {
                 withContext(Dispatchers.IO) {
                     val bytes = readDocumentBytes(sourceUri)
                         ?: throw IOException("Unable to read selected backup file")
@@ -428,20 +451,18 @@ class ListeningBackupManager @Inject constructor(
     }
 
     private suspend fun applyUserPreferences(prefs: BackupUserPreferences) {
-        prefs.themeMode
-            ?.let { raw -> AppThemeMode.entries.find { it.name == raw } }
-            ?.let { userPreferencesRepository.setThemeMode(it) }
-        prefs.dynamicColor?.let { userPreferencesRepository.setDynamicColor(it) }
-        prefs.albumDynamicColor?.let { userPreferencesRepository.setAlbumDynamicColor(it) }
-        prefs.amoledBlack?.let { userPreferencesRepository.setAmoledBlack(it) }
-        prefs.bitPerfectUsbAudio?.let { userPreferencesRepository.setBitPerfectUsbAudio(it) }
-        prefs.audioOffloadEnabled?.let { userPreferencesRepository.setAudioOffloadEnabled(it) }
-        prefs.autoFetchLyrics?.let { userPreferencesRepository.setAutoFetchLyrics(it) }
-        prefs.trackListeningStats?.let { userPreferencesRepository.setTrackListeningStats(it) }
-        prefs.autoMixesEnabled?.let { userPreferencesRepository.setAutoMixesEnabled(it) }
-        prefs.songSortOrder
-            ?.let { raw -> SongSortOrder.entries.find { it.name == raw } }
-            ?.let { userPreferencesRepository.setSongSortOrder(it) }
+        userPreferencesRepository.applyBackupPreferences(
+            themeMode = prefs.themeMode?.let { raw -> AppThemeMode.entries.find { it.name == raw } },
+            dynamicColor = prefs.dynamicColor,
+            albumDynamicColor = prefs.albumDynamicColor,
+            amoledBlack = prefs.amoledBlack,
+            bitPerfectUsbAudio = prefs.bitPerfectUsbAudio,
+            audioOffloadEnabled = prefs.audioOffloadEnabled,
+            autoFetchLyrics = prefs.autoFetchLyrics,
+            trackListeningStats = prefs.trackListeningStats,
+            autoMixesEnabled = prefs.autoMixesEnabled,
+            songSortOrder = prefs.songSortOrder?.let { raw -> SongSortOrder.entries.find { it.name == raw } },
+        )
     }
 
     private fun scanRootBackupDocs(treeUri: Uri): RootBackupScan {
@@ -471,7 +492,7 @@ class ListeningBackupManager @Inject constructor(
                 val docId = cursor.getString(idIdx) ?: continue
                 val rawName = cursor.getString(nameIdx) ?: continue
                 val normalized = SafPathUtils.normalizeNfc(rawName)
-                val lower = normalized.lowercase()
+                val lower = normalized.lowercase(Locale.ROOT)
                 val lastModified = if (modifiedIdx >= 0 && !cursor.isNull(modifiedIdx)) {
                     cursor.getLong(modifiedIdx)
                 } else {
@@ -527,7 +548,19 @@ class ListeningBackupManager @Inject constructor(
 
     private fun readDocumentBytes(uri: Uri): ByteArray? = try {
         context.contentResolver.openInputStream(uri)?.use { stream ->
-            stream.readBytes()
+            val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+            val out = ByteArrayOutputStream()
+            var total = 0
+            while (true) {
+                val read = stream.read(buffer)
+                if (read < 0) break
+                total += read
+                if (total > MAX_BACKUP_BYTES) {
+                    throw IOException("Backup file exceeds maximum allowed size")
+                }
+                out.write(buffer, 0, read)
+            }
+            out.toByteArray()
         }
     } catch (_: IOException) {
         null
@@ -536,17 +569,15 @@ class ListeningBackupManager @Inject constructor(
     }
 
     private fun writeDocumentBytes(uri: Uri, bytes: ByteArray) {
-        val resolver = context.contentResolver
-        val stream = try {
-            resolver.openOutputStream(uri, "wt")
-        } catch (_: Exception) {
-            resolver.openOutputStream(uri, "w")
-        } ?: throw IOException("Unable to open backup output stream: $uri")
+        SafFileWriter.writeBytesTruncating(context.contentResolver, uri, bytes)
+    }
 
-        stream.use { output ->
-            output.write(bytes)
-            output.flush()
-        }
+    private inline fun <T> runCatchingCancellable(block: () -> T): Result<T> = try {
+        Result.success(block())
+    } catch (e: CancellationException) {
+        throw e
+    } catch (t: Throwable) {
+        Result.failure(t)
     }
 
     private fun queryLastModified(uri: Uri): Long? {
@@ -565,6 +596,7 @@ class ListeningBackupManager @Inject constructor(
     private companion object {
         const val BACKUP_FILE_NAME = ".sono-backup.json"
         const val FALLBACK_BACKUP_FILE_NAME = "sono-backup.json"
+        const val MAX_BACKUP_BYTES = 20 * 1024 * 1024
         val AUTO_BACKUP_DEBOUNCE = 8.seconds
     }
 }

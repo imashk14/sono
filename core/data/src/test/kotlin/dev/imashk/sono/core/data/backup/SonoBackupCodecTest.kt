@@ -298,4 +298,16 @@ class SonoBackupCodecTest {
         val decoded = SonoBackupCodec.decode(legacyJson)
         assertEquals(emptyMap<String, BackupPlaylistIconCover>(), decoded.playlistIconCovers)
     }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun `decode rejects future schemaVersion above CURRENT_SCHEMA_VERSION`() {
+        val futureJson = """
+            {
+              "schemaVersion": ${SonoBackupCodec.CURRENT_SCHEMA_VERSION + 1},
+              "exportedAtMs": 1700000000000,
+              "listeningEvents": []
+            }
+        """.trimIndent().toByteArray(Charsets.UTF_8)
+        SonoBackupCodec.decode(futureJson)
+    }
 }

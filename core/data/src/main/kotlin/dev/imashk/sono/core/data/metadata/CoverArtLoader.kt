@@ -6,6 +6,7 @@ import com.kyant.taglib.TagLib
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -49,9 +50,7 @@ class CoverArtLoader @Inject constructor(
         return try {
             val uri = documentUri.toUri()
             context.contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
-                val picture = pfd.dup().use { duped ->
-                    TagLib.getFrontCover(duped.detachFd())
-                }
+                val picture = TagLib.getFrontCover(pfd.detachFd())
                 if (picture != null && picture.data.isNotEmpty()) {
                     ExtractedCoverArt(
                         bytes = picture.data,
@@ -70,7 +69,21 @@ class CoverArtLoader @Inject constructor(
         return try {
             val uri = uriString.toUri()
             val mimeType = context.contentResolver.getType(uri)
-            val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+            val bytes = context.contentResolver.openInputStream(uri)?.use { stream ->
+                val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                val out = ByteArrayOutputStream()
+                var total = 0
+                while (true) {
+                    val read = stream.read(buffer)
+                    if (read < 0) break
+                    total += read
+                    if (total > MAX_FOLDER_COVER_BYTES) {
+                        return@use null
+                    }
+                    out.write(buffer, 0, read)
+                }
+                out.toByteArray()
+            }
             if (bytes != null && bytes.isNotEmpty()) {
                 ExtractedCoverArt(bytes = bytes, mimeType = mimeType)
             } else {
@@ -79,5 +92,9 @@ class CoverArtLoader @Inject constructor(
         } catch (_: Exception) {
             null
         }
+    }
+
+    private companion object {
+        const val MAX_FOLDER_COVER_BYTES = 10 * 1024 * 1024
     }
 }

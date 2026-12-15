@@ -1,14 +1,22 @@
 package dev.imashk.sono.core.data.metadata
 
+import dev.imashk.sono.core.model.AppBuildInfo
 import dev.imashk.sono.core.model.Track
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.math.abs
@@ -37,7 +45,12 @@ internal data class LrclibRecord(
 )
 
 @Singleton
-class LrclibClient @Inject constructor() {
+class LrclibClient @Inject constructor(
+    private val appBuildInfo: AppBuildInfo,
+) {
+    constructor() : this(AppBuildInfo("0.1.0"))
+    private val trackMutexes = ConcurrentHashMap<Long, Mutex>()
+    private val recentResults = ConcurrentHashMap<Long, Pair<Long, LrclibFetchResult>>()
 
     suspend fun fetchLyrics(track: Track): LrclibFetchResult = withContext(Dispatchers.IO) {
         val title = track.title.trim()
@@ -46,6 +59,28 @@ class LrclibClient @Inject constructor() {
             return@withContext LrclibFetchResult.NotFound
         }
 
+        val mutex = trackMutexes.getOrPut(track.id) { Mutex() }
+        mutex.withLock {
+            currentCoroutineContext().ensureActive()
+            val now = System.currentTimeMillis()
+            val cached = recentResults[track.id]
+            if (cached != null && now - cached.first <= DEBOUNCE_WINDOW_MS) {
+                return@withLock cached.second
+            }
+
+            val result = performFetch(track = track, title = title, artist = artist)
+            if (result !is LrclibFetchResult.Error) {
+                recentResults[track.id] = System.currentTimeMillis() to result
+            }
+            result
+        }
+    }
+
+    private suspend fun performFetch(
+        track: Track,
+        title: String,
+        artist: String,
+    ): LrclibFetchResult {
         val album = track.albumTitle.trim().takeUnless {
             it.isEmpty() || it.equals("Unknown Album", ignoreCase = true)
         }
@@ -68,10 +103,10 @@ class LrclibClient @Inject constructor() {
                 if (record != null) {
                     val extracted = extractLyrics(record)
                     if (extracted != null) {
-                        return@withContext extracted
+                        return extracted
                     }
                     if (record.instrumental) {
-                        return@withContext LrclibFetchResult.NotFound
+                        return LrclibFetchResult.NotFound
                     }
                 }
             }
@@ -81,7 +116,7 @@ class LrclibClient @Inject constructor() {
             }
 
             is HttpResponse.Failure -> {
-                return@withContext LrclibFetchResult.Error(exactResponse.message)
+                return LrclibFetchResult.Error(exactResponse.message)
             }
         }
 
@@ -90,7 +125,7 @@ class LrclibClient @Inject constructor() {
             trackName = title,
             artistName = artist,
         )
-        when (val searchResponse = executeGet(searchUrl)) {
+        return when (val searchResponse = executeGet(searchUrl)) {
             is HttpResponse.Success -> {
                 val records = parseSearchRecords(searchResponse.body)
                 val best = selectBestMatch(
@@ -110,32 +145,55 @@ class LrclibClient @Inject constructor() {
         }
     }
 
-    private fun executeGet(urlString: String): HttpResponse {
+    private suspend fun executeGet(urlString: String): HttpResponse {
+        currentCoroutineContext().ensureActive()
         var connection: HttpURLConnection? = null
         return try {
+            val userAgent = "Sono/${appBuildInfo.versionName} (https://github.com/imashk14/sono)"
             connection = (URL(urlString).openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
                 connectTimeout = CONNECT_TIMEOUT_MS
                 readTimeout = READ_TIMEOUT_MS
-                setRequestProperty("User-Agent", USER_AGENT)
+                setRequestProperty("User-Agent", userAgent)
                 setRequestProperty("Accept", "application/json")
             }
             val code = connection.responseCode
+            currentCoroutineContext().ensureActive()
             when {
                 code in 200..299 -> {
-                    val body = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                    val body = readCappedText(connection)
                     HttpResponse.Success(body)
                 }
 
                 code == HttpURLConnection.HTTP_NOT_FOUND -> HttpResponse.NotFound
                 else -> HttpResponse.Failure("LRCLIB returned HTTP $code")
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: IOException) {
             HttpResponse.Failure(e.message ?: "Network error while fetching lyrics")
         } catch (e: Exception) {
             HttpResponse.Failure(e.message ?: "Unexpected error while fetching lyrics")
         } finally {
             connection?.disconnect()
+        }
+    }
+
+    private fun readCappedText(connection: HttpURLConnection): String {
+        connection.inputStream.use { stream ->
+            val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+            val out = ByteArrayOutputStream()
+            var total = 0
+            while (true) {
+                val read = stream.read(buffer)
+                if (read < 0) break
+                total += read
+                if (total > MAX_RESPONSE_BYTES) {
+                    throw IOException("LRCLIB response exceeded 1 MB limit")
+                }
+                out.write(buffer, 0, read)
+            }
+            return out.toByteArray().toString(Charsets.UTF_8)
         }
     }
 
@@ -147,14 +205,16 @@ class LrclibClient @Inject constructor() {
 
     companion object {
         private const val BASE_URL = "https://lrclib.net/api"
-        private const val USER_AGENT = "Sono/1.0 (https://github.com/imashk14/sono)"
         private const val CONNECT_TIMEOUT_MS = 8_000
         private const val READ_TIMEOUT_MS = 8_000
         private const val MAX_DURATION_DELTA_SEC = 5.0
+        private const val MAX_RESPONSE_BYTES = 1024 * 1024
+        private const val DEBOUNCE_WINDOW_MS = 5_000L
 
         private val json = Json {
             ignoreUnknownKeys = true
             isLenient = true
+            coerceInputValues = true
         }
 
         internal fun primaryArtistForLookup(track: Track): String {
@@ -225,11 +285,10 @@ class LrclibClient @Inject constructor() {
             if (candidates.isEmpty()) return null
 
             val durationFiltered = if (targetDurationSec != null && targetDurationSec > 0) {
-                val closeMatches = candidates.filter { record ->
+                candidates.filter { record ->
                     val dur = record.duration
                     dur != null && abs(dur - targetDurationSec) <= MAX_DURATION_DELTA_SEC
                 }
-                closeMatches.ifEmpty { candidates }
             } else {
                 candidates
             }

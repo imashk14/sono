@@ -50,6 +50,7 @@ import androidx.compose.material.icons.outlined.PauseCircle
 import androidx.compose.material.icons.outlined.PlayCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.Search
@@ -391,6 +392,7 @@ fun TrackListRow(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     onLongClick: (() -> Unit)? = null,
+    showMoreButton: Boolean = onLongClick != null,
     isPlaying: Boolean = false,
     containerShape: Shape = MaterialTheme.shapes.medium,
     containerColor: Color = Color.Transparent,
@@ -477,6 +479,19 @@ fun TrackListRow(
             style = MaterialTheme.typography.bodySmall,
             color = secondaryColor,
         )
+        if (showMoreButton && onLongClick != null) {
+            IconButton(
+                onClick = onLongClick,
+                modifier = Modifier.size(48.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.MoreVert,
+                    contentDescription = "Track options",
+                    tint = secondaryColor,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        }
     }
 }
 

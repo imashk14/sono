@@ -45,6 +45,7 @@ import coil3.request.allowHardware
 import coil3.size.Precision
 import coil3.toBitmap
 import dev.imashk.sono.core.ui.model.OrbitalArtworkPalette
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.PI
@@ -80,14 +81,20 @@ private fun fallbackExtractedColors(palette: OrbitalArtworkPalette): ExtractedAr
         seedColor = palette.planet,
     )
 
+private fun paletteCacheKey(model: Any): Any = when (model) {
+    is java.io.File -> "${model.absolutePath}:${model.lastModified()}"
+    else -> model
+}
+
 private suspend fun extractArtworkColors(
     context: Context,
     artworkModel: Any,
     fallback: OrbitalArtworkPalette,
 ): ExtractedArtworkColors? {
-    ArtworkColorCache.get(artworkModel)?.let { return it }
+    val cacheKey = paletteCacheKey(artworkModel)
+    ArtworkColorCache.get(cacheKey)?.let { return it }
     return withContext(Dispatchers.Default) {
-        runCatching {
+        try {
             val loader = SingletonImageLoader.get(context)
             val request = ImageRequest.Builder(context)
                 .data(artworkModel)
@@ -95,7 +102,7 @@ private suspend fun extractArtworkColors(
                 .memoryCachePolicy(CachePolicy.DISABLED)
                 .size(128)
                 .build()
-            val result = loader.execute(request) as? SuccessResult ?: return@runCatching null
+            val result = loader.execute(request) as? SuccessResult ?: return@withContext null
             val bitmap = result.image.toBitmap()
             val palette = Palette.from(bitmap).generate()
             val ambientInt = palette.getMutedColor(
@@ -120,9 +127,13 @@ private suspend fun extractArtworkColors(
                     ambientGlow = if (ambientInt != 0) Color(ambientInt) else fallback.ambientGlow,
                     radialAccent = if (accentInt != 0) Color(accentInt) else fallback.planet,
                     seedColor = if (seedInt != 0) Color(seedInt) else fallback.planet,
-                ).also { ArtworkColorCache.put(artworkModel, it) }
+                ).also { ArtworkColorCache.put(cacheKey, it) }
             }
-        }.getOrNull()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            null
+        }
     }
 }
 
@@ -147,7 +158,7 @@ suspend fun prefetchExtractedArtworkColors(
     fallback: OrbitalArtworkPalette,
 ) {
     if (artworkModel == null) return
-    if (ArtworkColorCache.get(artworkModel) != null) return
+    if (ArtworkColorCache.get(paletteCacheKey(artworkModel)) != null) return
     extractArtworkColors(
         context = context,
         artworkModel = artworkModel,
@@ -163,7 +174,7 @@ fun rememberExtractedArtworkColors(
     val context = LocalContext.current
     val isInspection = LocalInspectionMode.current
     val cachedColors = remember(artworkModel) {
-        if (artworkModel != null && !isInspection) ArtworkColorCache.get(artworkModel) else null
+        if (artworkModel != null && !isInspection) ArtworkColorCache.get(paletteCacheKey(artworkModel)) else null
     }
     var extracted by remember {
         mutableStateOf(cachedColors ?: fallbackExtractedColors(fallback))

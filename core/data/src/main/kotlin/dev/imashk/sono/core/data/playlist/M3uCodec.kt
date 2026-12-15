@@ -90,13 +90,13 @@ object M3uCodec {
                             val durationToken = payload.substring(0, commaIndex)
                                 .trim()
                                 .substringBefore(' ')
-                            pendingDurationSec = durationToken.toIntOrNull() ?: -1
+                            pendingDurationSec = parseExtinfDurationSec(durationToken)
                             pendingTitle = payload.substring(commaIndex + 1)
                                 .trim()
                                 .takeIf { it.isNotEmpty() }
                         } else {
                             val durationToken = payload.trim().substringBefore(' ')
-                            pendingDurationSec = durationToken.toIntOrNull() ?: -1
+                            pendingDurationSec = parseExtinfDurationSec(durationToken)
                             pendingTitle = null
                         }
                     }
@@ -193,14 +193,17 @@ object M3uCodec {
         val builder = StringBuilder(entries.size * 96 + 16)
         builder.append("#EXTM3U\n")
         for (entry in entries) {
-            if (!entry.extinfTitle.isNullOrBlank() || entry.extinfDurationSec >= 0) {
+            val cleanPath = entry.rawRelativePath.replace("\r", "").replace("\n", "")
+            if (cleanPath.isBlank()) continue
+            val cleanTitle = entry.extinfTitle?.replace("\r", " ")?.replace("\n", " ")
+            if (!cleanTitle.isNullOrBlank() || entry.extinfDurationSec >= 0) {
                 builder.append("#EXTINF:")
                     .append(entry.extinfDurationSec)
                     .append(',')
-                    .append(entry.extinfTitle.orEmpty())
+                    .append(cleanTitle.orEmpty())
                     .append('\n')
             }
-            builder.append(entry.rawRelativePath).append('\n')
+            builder.append(cleanPath).append('\n')
         }
         return builder.toString().toByteArray(Charsets.UTF_8)
     }
@@ -241,18 +244,44 @@ object M3uCodec {
     }
 
     fun sanitizePlaylistFileName(name: String): String {
-        val base = SafPathUtils.normalizeNfc(name)
+        val cleaned = SafPathUtils.normalizeNfc(name)
+            .filterNot { it.isISOControl() }
             .replace(invalidFileNameCharsRegex, "_")
             .replace(multiWhitespaceRegex, " ")
             .trim()
             .trimStart('.')
-            .ifEmpty { "Playlist" }
+            .trimEnd('.', ' ')
 
-        val lower = base.lowercase(Locale.ROOT)
-        return if (lower.endsWith(".m3u") || lower.endsWith(".m3u8")) {
-            base
-        } else {
-            "$base.m3u"
+        val lowerCleaned = cleaned.lowercase(Locale.ROOT)
+        val (stemRaw, ext) = when {
+            lowerCleaned.endsWith(".m3u8") -> cleaned.dropLast(5) to ".m3u8"
+            lowerCleaned.endsWith(".m3u") -> cleaned.dropLast(4) to ".m3u"
+            else -> cleaned to ".m3u"
         }
+
+        var stem = stemRaw.trimEnd('.', ' ').ifEmpty { "Playlist" }
+        if (stem.uppercase(Locale.ROOT) in WINDOWS_RESERVED_NAMES) {
+            stem = "_$stem"
+        }
+        val maxStemLength = MAX_PLAYLIST_FILENAME_LENGTH - ext.length
+        if (stem.length > maxStemLength) {
+            stem = stem.take(maxStemLength).trimEnd('.', ' ').ifEmpty { "Playlist" }
+        }
+        return "$stem$ext"
     }
+
+    private fun parseExtinfDurationSec(token: String): Int {
+        token.toIntOrNull()?.let { return it }
+        val asDouble = token.toDoubleOrNull() ?: return -1
+        if (!asDouble.isFinite()) return -1
+        return asDouble.toInt()
+    }
+
+    private const val MAX_PLAYLIST_FILENAME_LENGTH = 128
+
+    private val WINDOWS_RESERVED_NAMES = setOf(
+        "CON", "PRN", "AUX", "NUL",
+        "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+        "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+    )
 }

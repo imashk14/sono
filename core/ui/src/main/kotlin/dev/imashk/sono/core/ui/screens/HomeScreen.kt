@@ -149,7 +149,6 @@ fun HomeScreen(
     onSkipPrevious: () -> Unit = {},
     onSkipNext: () -> Unit = {},
     onShuffleAll: () -> Unit = {},
-    onPlayFavorites: () -> Unit = {},
     onSeeAllAlbums: () -> Unit = {},
     onOpenPlaylists: () -> Unit = {},
     onOpenListeningStats: () -> Unit = {},
@@ -217,7 +216,7 @@ fun HomeScreen(
             horizontalPadding = horizontalMargin,
         ) {
             SonoSearchBarButton(
-                query = uiState.searchQuery,
+                query = uiState.searchQueryFor(SonoTopLevelTab.Home),
                 onClick = onSearchClick,
                 onClearClick = onClearSearch,
                 placeholder = "Search music",
@@ -286,7 +285,7 @@ fun HomeScreen(
                                 containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
                                 contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                             ),
-                            modifier = Modifier.size(44.dp),
+                            modifier = Modifier.size(48.dp),
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Settings,
@@ -305,6 +304,19 @@ fun HomeScreen(
                         ScanStatusBanner(scanState = uiState.scanState)
                         Spacer(modifier = Modifier.height(SonoSpacing.lg))
                     }
+                } else if (
+                    uiState.tracks.isNotEmpty() &&
+                    (uiState.scanState.requiresPermissionRegrant || uiState.scanState.errorMessage != null)
+                ) {
+                    item(key = "scan_error_banner") {
+                        ScanErrorBanner(
+                            errorMessage = uiState.scanState.errorMessage,
+                            requiresPermissionRegrant = uiState.scanState.requiresPermissionRegrant,
+                            onRescanClick = onRescanClick,
+                            onChangeFolderClick = onChangeFolderClick,
+                        )
+                        Spacer(modifier = Modifier.height(SonoSpacing.lg))
+                    }
                 }
 
                 val currentTrack = uiState.playback.currentTrack
@@ -320,10 +332,11 @@ fun HomeScreen(
                         )
                         Spacer(modifier = Modifier.height(SonoSpacing.md))
                     }
-                } else if (!uiState.scanState.isScanning) {
+                } else if (!uiState.scanState.isScanning && uiState.tracks.isEmpty()) {
                     item(key = "empty_library_card") {
                         EmptyLibraryCard(
                             errorMessage = uiState.scanState.errorMessage,
+                            requiresPermissionRegrant = uiState.scanState.requiresPermissionRegrant,
                             onRescanClick = onRescanClick,
                             onChangeFolderClick = onChangeFolderClick,
                         )
@@ -335,10 +348,8 @@ fun HomeScreen(
                     val showListeningStatsCard = uiState.listeningPreferences.trackListeningStats
                     item(key = "quick_actions") {
                         HomeQuickActionsRow(
-                            favoriteCount = uiState.favoriteTrackIds.size,
                             playlistCount = uiState.playlists.size,
                             onShuffleAll = onShuffleAll,
-                            onPlayFavorites = onPlayFavorites,
                             onOpenPlaylists = onOpenPlaylists,
                         )
                         Spacer(modifier = Modifier.height(if (showListeningStatsCard) SonoSpacing.md else SonoSpacing.xl))
@@ -685,7 +696,7 @@ private fun HomeRoutineMixCard(
                     containerColor = MaterialTheme.colorScheme.primary,
                     contentColor = MaterialTheme.colorScheme.onPrimary,
                 ),
-                modifier = Modifier.size(42.dp),
+                modifier = Modifier.size(48.dp),
             ) {
                 Icon(
                     imageVector = Icons.Rounded.PlayArrow,
@@ -700,10 +711,8 @@ private fun HomeRoutineMixCard(
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun HomeQuickActionsRow(
-    favoriteCount: Int,
     playlistCount: Int,
     onShuffleAll: () -> Unit,
-    onPlayFavorites: () -> Unit,
     onOpenPlaylists: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -737,42 +746,15 @@ private fun HomeQuickActionsRow(
             )
         }
 
-        if (favoriteCount > 0) {
-            FilledTonalButton(
-                onClick = onPlayFavorites,
-                shapes = ButtonDefaults.shapes(),
-                colors = ButtonDefaults.filledTonalButtonColors(
-                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                ),
-                contentPadding = PaddingValues(horizontal = SonoSpacing.md, vertical = 12.dp),
-                modifier = Modifier
-                    .weight(1f)
-                    .heightIn(min = 52.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Favorite,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = "Favorites ($favoriteCount)",
-                    style = MaterialTheme.typography.labelLargeEmphasized,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        } else {
-            FilledTonalButton(
-                onClick = onOpenPlaylists,
-                shapes = ButtonDefaults.shapes(),
-                colors = ButtonDefaults.filledTonalButtonColors(
-                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                ),
-                contentPadding = PaddingValues(horizontal = SonoSpacing.md, vertical = 12.dp),
-                modifier = Modifier
+        FilledTonalButton(
+            onClick = onOpenPlaylists,
+            shapes = ButtonDefaults.shapes(),
+            colors = ButtonDefaults.filledTonalButtonColors(
+                containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+            ),
+            contentPadding = PaddingValues(horizontal = SonoSpacing.md, vertical = 12.dp),
+            modifier = Modifier
                     .weight(1f)
                     .heightIn(min = 52.dp),
             ) {
@@ -789,7 +771,6 @@ private fun HomeQuickActionsRow(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-        }
     }
 }
 
@@ -901,8 +882,74 @@ private fun ScanStatusBanner(
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
+private fun ScanErrorBanner(
+    errorMessage: String?,
+    requiresPermissionRegrant: Boolean,
+    onRescanClick: () -> Unit,
+    onChangeFolderClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.extraLarge,
+        color = MaterialTheme.colorScheme.errorContainer,
+        contentColor = MaterialTheme.colorScheme.onErrorContainer,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(SonoSpacing.lg),
+        ) {
+            Text(
+                text = if (requiresPermissionRegrant) {
+                    "Music folder access expired"
+                } else {
+                    "Library scan issue"
+                },
+                style = MaterialTheme.typography.titleMediumEmphasized,
+            )
+            Spacer(modifier = Modifier.height(SonoSpacing.xs))
+            Text(
+                text = errorMessage ?: if (requiresPermissionRegrant) {
+                    "Re-grant access to your Music folder to keep scanning tracks and playlists."
+                } else {
+                    "Could not scan your Music folder."
+                },
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Spacer(modifier = Modifier.height(SonoSpacing.md))
+            Row(horizontalArrangement = Arrangement.spacedBy(SonoSpacing.sm)) {
+                if (requiresPermissionRegrant) {
+                    Button(
+                        onClick = onChangeFolderClick,
+                        shapes = ButtonDefaults.shapes(),
+                    ) {
+                        Text("Re-grant folder access")
+                    }
+                } else {
+                    Button(
+                        onClick = onRescanClick,
+                        shapes = ButtonDefaults.shapes(),
+                    ) {
+                        Text("Retry scan")
+                    }
+                    FilledTonalButton(
+                        onClick = onChangeFolderClick,
+                        shapes = ButtonDefaults.shapes(),
+                    ) {
+                        Text("Change folder")
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
 private fun EmptyLibraryCard(
     errorMessage: String?,
+    requiresPermissionRegrant: Boolean = false,
     onRescanClick: () -> Unit,
     onChangeFolderClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -918,30 +965,43 @@ private fun EmptyLibraryCard(
                 .padding(SonoSpacing.lg + 4.dp),
         ) {
             Text(
-                text = if (errorMessage != null) "Unable to scan folder" else "No tracks found",
+                text = when {
+                    requiresPermissionRegrant -> "Music folder access expired"
+                    errorMessage != null -> "Unable to scan folder"
+                    else -> "No tracks found"
+                },
                 style = MaterialTheme.typography.titleLargeEmphasized,
                 color = MaterialTheme.colorScheme.onSurface,
             )
             Spacer(modifier = Modifier.height(SonoSpacing.xs))
             Text(
                 text = errorMessage
-                    ?: "No .flac or .mp3 files were found in the selected Music folder.",
+                    ?: "No supported audio files (.flac, .mp3, .m4a, .aac, .ogg, .opus, .wav, .aiff, .wv) were found in the selected Music folder.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(modifier = Modifier.height(SonoSpacing.lg))
             Row(horizontalArrangement = Arrangement.spacedBy(SonoSpacing.md)) {
-                Button(
-                    onClick = onRescanClick,
-                    shapes = ButtonDefaults.shapes(),
-                ) {
-                    Text("Rescan")
-                }
-                FilledTonalButton(
-                    onClick = onChangeFolderClick,
-                    shapes = ButtonDefaults.shapes(),
-                ) {
-                    Text("Change folder")
+                if (requiresPermissionRegrant) {
+                    Button(
+                        onClick = onChangeFolderClick,
+                        shapes = ButtonDefaults.shapes(),
+                    ) {
+                        Text("Re-grant folder access")
+                    }
+                } else {
+                    Button(
+                        onClick = onRescanClick,
+                        shapes = ButtonDefaults.shapes(),
+                    ) {
+                        Text("Rescan")
+                    }
+                    FilledTonalButton(
+                        onClick = onChangeFolderClick,
+                        shapes = ButtonDefaults.shapes(),
+                    ) {
+                        Text("Change folder")
+                    }
                 }
             }
         }
@@ -1187,7 +1247,7 @@ private fun ContinueListeningCard(
                                 dragOffsetX.snapTo(0f)
                                 activeCommit = null
                             } else {
-                                val switched = withTimeoutOrNull(120.milliseconds) {
+                                val switched = withTimeoutOrNull(180.milliseconds) {
                                     snapshotFlow { currentTrackState.value.id }
                                         .first { it == incoming.id }
                                 } != null
@@ -1430,7 +1490,7 @@ private fun ContinueListeningCardSurface(
                                 containerColor = MaterialTheme.colorScheme.secondaryContainer,
                                 contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                             ),
-                            modifier = Modifier.size(44.dp),
+                            modifier = Modifier.size(48.dp),
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.SkipNext,

@@ -7,8 +7,10 @@ import android.net.Uri
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dev.imashk.sono.core.data.preferences.UserPreferencesRepository
 import dev.imashk.sono.core.data.saf.SafPathUtils
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -238,7 +240,7 @@ class PlaylistCoverStore @Inject constructor(
                 }
                 resolved
             }
-        }
+        }.flowOn(Dispatchers.IO)
 
     suspend fun setImageCoverFromUri(
         playlistRelativePath: String,
@@ -340,50 +342,96 @@ class PlaylistCoverStore @Inject constructor(
         oldRelativePath: String,
         newRelativePath: String,
     ) {
-        withContext(Dispatchers.IO) {
-            storeMutex.withLock {
-                var replacedAtTarget: StoredPlaylistCover? = null
-                var updatedMap: Map<String, StoredPlaylistCover> = emptyMap()
-                userPreferencesRepository.updatePlaylistCoversJson { raw ->
-                    val current = PlaylistCoverCodec.decodeMap(raw)
-                    val oldKey = PlaylistCoverCodec.normalizeKey(oldRelativePath)
-                    val newKey = PlaylistCoverCodec.normalizeKey(newRelativePath)
-                    if (oldKey.isNotBlank() && newKey.isNotBlank() && oldKey != newKey && current.containsKey(oldKey)) {
-                        replacedAtTarget = current[newKey]
+        try {
+            withContext(Dispatchers.IO) {
+                storeMutex.withLock {
+                    var replacedAtTarget: StoredPlaylistCover? = null
+                    var updatedMap: Map<String, StoredPlaylistCover> = emptyMap()
+                    userPreferencesRepository.updatePlaylistCoversJson { raw ->
+                        val current = PlaylistCoverCodec.decodeMap(raw)
+                        val oldKey = PlaylistCoverCodec.normalizeKey(oldRelativePath)
+                        val newKey = PlaylistCoverCodec.normalizeKey(newRelativePath)
+                        if (oldKey.isNotBlank() && newKey.isNotBlank() && oldKey != newKey && current.containsKey(oldKey)) {
+                            replacedAtTarget = current[newKey]
+                        }
+                        val migrated = PlaylistCoverCodec.migrateKey(
+                            entries = current,
+                            oldRelativePath = oldRelativePath,
+                            newRelativePath = newRelativePath,
+                        )
+                        updatedMap = migrated
+                        PlaylistCoverCodec.encodeMap(migrated)
                     }
-                    val migrated = PlaylistCoverCodec.migrateKey(
-                        entries = current,
-                        oldRelativePath = oldRelativePath,
-                        newRelativePath = newRelativePath,
+                    deleteReplacedImageIfUnused(
+                        replaced = replacedAtTarget,
+                        remaining = updatedMap,
                     )
-                    updatedMap = migrated
-                    PlaylistCoverCodec.encodeMap(migrated)
                 }
-                deleteReplacedImageIfUnused(
-                    replaced = replacedAtTarget,
-                    remaining = updatedMap,
-                )
             }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
         }
     }
 
     suspend fun onPlaylistDeleted(relativePath: String) {
-        withContext(Dispatchers.IO) {
-            storeMutex.withLock {
-                var removedEntry: StoredPlaylistCover? = null
-                var updatedMap: Map<String, StoredPlaylistCover> = emptyMap()
-                userPreferencesRepository.updatePlaylistCoversJson { raw ->
-                    val current = PlaylistCoverCodec.decodeMap(raw)
-                    val (next, removed) = PlaylistCoverCodec.removeKey(current, relativePath)
-                    removedEntry = removed
-                    updatedMap = next
-                    PlaylistCoverCodec.encodeMap(next)
+        try {
+            withContext(Dispatchers.IO) {
+                storeMutex.withLock {
+                    var removedEntry: StoredPlaylistCover? = null
+                    var updatedMap: Map<String, StoredPlaylistCover> = emptyMap()
+                    userPreferencesRepository.updatePlaylistCoversJson { raw ->
+                        val current = PlaylistCoverCodec.decodeMap(raw)
+                        val (next, removed) = PlaylistCoverCodec.removeKey(current, relativePath)
+                        removedEntry = removed
+                        updatedMap = next
+                        PlaylistCoverCodec.encodeMap(next)
+                    }
+                    deleteReplacedImageIfUnused(
+                        replaced = removedEntry,
+                        remaining = updatedMap,
+                    )
                 }
-                deleteReplacedImageIfUnused(
-                    replaced = removedEntry,
-                    remaining = updatedMap,
-                )
             }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+        }
+    }
+
+    suspend fun pruneOrphanedCovers(validRelativePaths: Set<String>) {
+        val validKeys = validRelativePaths
+            .mapTo(HashSet(validRelativePaths.size)) { PlaylistCoverCodec.normalizeKey(it) }
+        try {
+            withContext(Dispatchers.IO) {
+                storeMutex.withLock {
+                    var updatedMap: Map<String, StoredPlaylistCover> = emptyMap()
+                    val removedEntries = ArrayList<StoredPlaylistCover>()
+                    userPreferencesRepository.updatePlaylistCoversJson { raw ->
+                        val current = PlaylistCoverCodec.decodeMap(raw)
+                        if (current.isEmpty()) return@updatePlaylistCoversJson raw
+                        val kept = LinkedHashMap<String, StoredPlaylistCover>(current.size)
+                        for ((key, value) in current) {
+                            if (key in validKeys) {
+                                kept[key] = value
+                            } else {
+                                removedEntries.add(value)
+                            }
+                        }
+                        updatedMap = kept
+                        PlaylistCoverCodec.encodeMap(kept)
+                    }
+                    for (removed in removedEntries) {
+                        deleteReplacedImageIfUnused(
+                            replaced = removed,
+                            remaining = updatedMap,
+                        )
+                    }
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
         }
     }
 

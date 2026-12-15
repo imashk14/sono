@@ -13,6 +13,7 @@ import coil3.key.Keyer
 import coil3.memory.MemoryCache
 import coil3.request.Options
 import dev.imashk.sono.core.data.metadata.CoverArtLoader
+import kotlinx.coroutines.CancellationException
 import okio.Buffer
 import okio.FileSystem
 import okio.Path.Companion.toOkioPath
@@ -22,11 +23,15 @@ data class TrackCoverRequest(
     val documentUri: String,
     val hasEmbeddedArt: Boolean,
     val folderArtUri: String? = null,
+    val lastModified: Long = 0L,
 )
+
+private fun trackCoverCacheKey(data: TrackCoverRequest): String =
+    "sono_art:${data.documentUri}:${data.hasEmbeddedArt}:${data.folderArtUri.orEmpty()}:${data.lastModified}"
 
 class CoverArtKeyer : Keyer<TrackCoverRequest> {
     override fun key(data: TrackCoverRequest, options: Options): String =
-        "sono_art:${data.documentUri}:${data.hasEmbeddedArt}:${data.folderArtUri.orEmpty()}"
+        trackCoverCacheKey(data)
 }
 
 class CoverArtFetcher(
@@ -78,6 +83,9 @@ class CoverArtFetcher(
                         dataSource = DataSource.DISK,
                     )
                 }
+            } catch (e: CancellationException) {
+                editor.abort()
+                throw e
             } catch (_: Exception) {
                 editor.abort()
             }
@@ -107,7 +115,7 @@ class CoverArtFetcher(
             if (!data.hasEmbeddedArt && data.folderArtUri.isNullOrBlank()) {
                 return null
             }
-            val key = "sono_art:${data.documentUri}:${data.hasEmbeddedArt}:${data.folderArtUri.orEmpty()}"
+            val key = trackCoverCacheKey(data)
             return CoverArtFetcher(
                 data = data,
                 coverArtLoader = coverArtLoader,

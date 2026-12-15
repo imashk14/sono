@@ -217,8 +217,7 @@ object ListeningStatsCalculator {
         }
 
         val totalDurationMs = filtered.sumOf { it.durationListenedMs.coerceAtLeast(0L) }
-        val completedCount = filtered.count { it.completed }
-        val totalPlays = if (completedCount > 0) completedCount else filtered.size
+        val totalPlays = filtered.size
 
         val uniqueTracks = filtered.map { it.trackId?.toString() ?: "${it.albumKey}::${it.trackTitle}" }.distinct().size
         val uniqueArtists = filtered.map { it.artistName.lowercase(Locale.ROOT) }.distinct().size
@@ -229,7 +228,7 @@ object ListeningStatsCalculator {
             .map { group ->
                 val latest = group.maxBy { it.playedAtMs }
                 val resolvedTrack = latest.trackId?.let { tracksById[it] }
-                val plays = group.count { it.completed }.takeIf { it > 0 } ?: group.size
+                val plays = group.size
                 RankedTrackStat(
                     trackId = resolvedTrack?.id ?: latest.trackId,
                     title = resolvedTrack?.title ?: latest.trackTitle,
@@ -253,7 +252,7 @@ object ListeningStatsCalculator {
             .map { group ->
                 val latest = group.maxBy { it.playedAtMs }
                 val resolvedAlbum = albumsByKey[latest.albumKey]
-                val plays = group.count { it.completed }.takeIf { it > 0 } ?: group.size
+                val plays = group.size
                 RankedAlbumStat(
                     albumKey = latest.albumKey,
                     title = resolvedAlbum?.title ?: latest.albumTitle,
@@ -277,7 +276,7 @@ object ListeningStatsCalculator {
                 val latest = group.maxBy { it.playedAtMs }
                 val resolvedArtist = artistsByName[latest.artistName]
                     ?: artistsByName.entries.firstOrNull { it.key.equals(latest.artistName, ignoreCase = true) }?.value
-                val plays = group.count { it.completed }.takeIf { it > 0 } ?: group.size
+                val plays = group.size
                 RankedArtistStat(
                     name = resolvedArtist?.name ?: latest.artistName,
                     playCount = plays,
@@ -362,7 +361,7 @@ object ListeningStatsCalculator {
         val totalGenreDuration = byKey.values.sumOf { it.totalDurationMs }.coerceAtLeast(1L)
         return byKey.values
             .map { acc ->
-                val plays = acc.completedPlays.takeIf { it > 0 } ?: acc.eventCount
+                val plays = acc.eventCount
                 RankedGenreStat(
                     name = acc.displayName,
                     playCount = plays,
@@ -394,7 +393,7 @@ object ListeningStatsCalculator {
             .map { group ->
                 val latest = group.maxBy { it.playedAtMs }
                 val resolvedPlaylist = latest.playlistId?.let { playlistsById[it] }
-                val plays = group.count { it.completed }.takeIf { it > 0 } ?: group.size
+                val plays = group.size
                 val resolvedName = resolvedPlaylist?.name
                     ?: latest.playlistName?.trim()?.takeIf { it.isNotEmpty() }
                     ?: "Playlist"
@@ -562,7 +561,7 @@ object ListeningStatsCalculator {
                 val rankedTracks = rankTracksForSlot(trackMap.values)
                 val stats = slotStatsByDayPart[dayPart] ?: LongArray(2)
                 val totalEventsInSlot = trackMap.values.sumOf { it.eventCount }
-                val totalPlays = stats[1].toInt().takeIf { it > 0 } ?: totalEventsInSlot
+                val totalPlays = totalEventsInSlot
                 val isCurrent = dayPart == currentDayPart
                 AutoTimePlaylist(
                     slotKey = dayPart.name,
@@ -692,7 +691,7 @@ object ListeningStatsCalculator {
             DailyListeningBucket(
                 dayLabel = WEEKDAY_INITIALS[index],
                 durationMs = dayEvents.sumOf { it.durationListenedMs.coerceAtLeast(0L) },
-                playCount = dayEvents.count { it.completed }.takeIf { it > 0 } ?: dayEvents.size,
+                playCount = dayEvents.size,
             )
         }
     }

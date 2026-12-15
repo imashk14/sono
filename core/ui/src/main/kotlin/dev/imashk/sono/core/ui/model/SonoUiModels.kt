@@ -8,9 +8,13 @@ import dev.imashk.sono.core.data.preferences.ListeningPreferences
 import dev.imashk.sono.core.data.preferences.LyricsPreferences
 import dev.imashk.sono.core.data.preferences.SongSortOrder
 import dev.imashk.sono.core.data.preferences.ThemePreferences
+import dev.imashk.sono.core.media.BitPerfectAudioStatus
+import dev.imashk.sono.core.media.SleepTimerState
 import dev.imashk.sono.core.model.LibraryScanState
 import dev.imashk.sono.core.model.ListeningEvent
+import dev.imashk.sono.core.model.PlaybackQueueSource
 import dev.imashk.sono.core.model.TrackFileDetails
+import dev.imashk.sono.core.ui.components.SonoTopLevelTab
 
 enum class LibrarySection(val label: String) {
     SONGS("Songs"),
@@ -192,6 +196,10 @@ data class PlaybackUiState(
     val shuffleEnabled: Boolean = false,
     val repeatMode: Int = 0,
     val audioQuality: AudioQualityUi? = null,
+    val playbackError: String? = null,
+    val bitPerfectStatus: BitPerfectAudioStatus = BitPerfectAudioStatus.Inactive,
+    val sleepTimer: SleepTimerState = SleepTimerState(),
+    val queueSource: PlaybackQueueSource? = null,
 ) {
     val progress: Float
         get() {
@@ -237,17 +245,26 @@ data class TrackInfoUiState(
 )
 
 @Immutable
+data class UiStatusEvent(
+    val id: Long,
+    val message: String,
+)
+
+@Immutable
 data class SonoUiState(
     val isPreferencesLoaded: Boolean = false,
     val musicTreeUri: String? = null,
     val tracks: List<UiTrack> = emptyList(),
+    val tracksById: Map<Long, UiTrack> = emptyMap(),
+    val tracksByAlbumKey: Map<String, List<UiTrack>> = emptyMap(),
+    val tracksByArtistName: Map<String, List<UiTrack>> = emptyMap(),
     val albums: List<UiAlbum> = emptyList(),
     val artists: List<UiArtist> = emptyList(),
     val recentTrackIds: List<Long> = emptyList(),
+    val recentTracks: List<UiTrack> = emptyList(),
     val playlists: List<UiPlaylist> = emptyList(),
     val playback: PlaybackUiState = PlaybackUiState(),
-    val favoriteTrackIds: Set<Long> = emptySet(),
-    val searchQuery: String = "",
+    val searchQueries: Map<SonoTopLevelTab, String> = emptyMap(),
     val songSortOrder: SongSortOrder = SongSortOrder.TITLE_ASC,
     val themePreferences: ThemePreferences = ThemePreferences(),
     val audioPreferences: AudioPreferences = AudioPreferences(),
@@ -257,43 +274,41 @@ data class SonoUiState(
     val lyrics: LyricsUiState = LyricsUiState(),
     val trackInfo: TrackInfoUiState = TrackInfoUiState(),
     val scanState: LibraryScanState = LibraryScanState(),
+    val isRefreshingPlaylists: Boolean = false,
     val listeningEvents: List<ListeningEvent> = emptyList(),
     val homeListeningSummary: HomeListeningSummary = HomeListeningSummary(),
     val autoTimePlaylists: List<AutoTimePlaylist> = emptyList(),
-    val statusMessage: String? = null,
 ) {
     val hasMusicFolder: Boolean
         get() = !musicTreeUri.isNullOrBlank()
 
-    val recentTracks: List<UiTrack>
-        get() = if (recentTrackIds.isNotEmpty()) {
-            recentTrackIds.mapNotNull { id -> tracks.find { it.id == id } }
-        } else {
-            val currentId = playback.currentTrack?.id
-            tracks.filter { it.id != currentId }.take(12)
-        }
-
-    val isCurrentTrackFavorite: Boolean
-        get() = playback.currentTrack?.id in favoriteTrackIds
+    fun searchQueryFor(tab: SonoTopLevelTab): String = searchQueries[tab].orEmpty()
 
     fun tracksForAlbum(albumKey: String): List<UiTrack> {
+        tracksByAlbumKey[albumKey]?.let { return it }
         val album = albums.find { it.albumKey == albumKey } ?: return emptyList()
-        val byId = tracks.associateBy { it.id }
+        val byId = tracksById.ifEmpty { tracks.associateBy { it.id } }
         return album.trackIds.mapNotNull { byId[it] }
     }
 
     fun tracksForArtist(artistName: String): List<UiTrack> {
+        tracksByArtistName[artistName]?.let { return it }
         val artist = artists.find { it.name == artistName } ?: return emptyList()
-        val byId = tracks.associateBy { it.id }
+        val byId = tracksById.ifEmpty { tracks.associateBy { it.id } }
         return artist.trackIds.mapNotNull { byId[it] }
     }
 }
 
 fun formatDuration(durationMs: Long): String {
     val totalSeconds = (durationMs.coerceAtLeast(0L) / 1000L)
-    val minutes = totalSeconds / 60L
+    val hours = totalSeconds / 3600L
+    val minutes = (totalSeconds % 3600L) / 60L
     val seconds = totalSeconds % 60L
-    return "$minutes:${seconds.toString().padStart(2, '0')}"
+    return if (hours > 0L) {
+        "$hours:${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}"
+    } else {
+        "$minutes:${seconds.toString().padStart(2, '0')}"
+    }
 }
 
 fun formatBitrateKbps(bitrateKbps: Int): String? =

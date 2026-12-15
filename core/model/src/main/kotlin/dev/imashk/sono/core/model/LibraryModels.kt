@@ -83,6 +83,25 @@ data class PlaylistEntry(
     val extinfTitle: String?,
 )
 
+data class AppBuildInfo(
+    val versionName: String = "0.1.0",
+)
+
+enum class PlaybackQueueSourceType {
+    LIBRARY,
+    PLAYLIST,
+    ALBUM,
+    ARTIST,
+    MIX,
+    FOLDER,
+    EXTERNAL,
+}
+
+data class PlaybackQueueSource(
+    val type: PlaybackQueueSourceType,
+    val name: String,
+)
+
 data class LibraryScanState(
     val isScanning: Boolean = false,
     val isAutomatic: Boolean = false,
@@ -91,6 +110,7 @@ data class LibraryScanState(
     val lastScanTimestampMs: Long? = null,
     val conflictFiles: List<String> = emptyList(),
     val errorMessage: String? = null,
+    val requiresPermissionRegrant: Boolean = false,
 )
 
 data class ListeningEvent(

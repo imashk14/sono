@@ -87,4 +87,46 @@ class SonoNavigationStateTest {
         navState.navigateBack()
         assertEquals(SonoRoute.Home, navState.currentRoute)
     }
+
+    @Test
+    fun toSnapshotAndRestore_preservesTabStacksAndCurrentRoute() {
+        val original = SonoNavigationState(SonoRoute.Home)
+        original.selectTab(SonoTopLevelTab.Songs)
+        original.navigate(SonoRoute.AlbumDetail("orbital::nova lines"))
+
+        val encoded = original.toSnapshot()
+        val restored = SonoNavigationState(SonoRoute.Home).apply {
+            restoreFromSnapshot(encoded)
+        }
+
+        assertEquals(SonoTopLevelTab.Songs, restored.currentTab)
+        assertEquals(SonoRoute.AlbumDetail("orbital::nova lines"), restored.currentRoute)
+        assertEquals(
+            listOf(SonoRoute.Home, SonoRoute.Songs, SonoRoute.AlbumDetail("orbital::nova lines")),
+            restored.backStack.toList(),
+        )
+    }
+
+    @Test
+    fun navigate_preventsDuplicateNavKeysAcrossTabs() {
+        val navState = SonoNavigationState(SonoRoute.Home)
+        val sharedAlbum = SonoRoute.AlbumDetail("orbital::nova lines")
+        navState.navigate(sharedAlbum)
+        navState.selectTab(SonoTopLevelTab.Songs)
+        navState.navigate(sharedAlbum)
+
+        val backStack = navState.backStack.toList()
+        assertEquals(backStack.distinct().size, backStack.size)
+        assertEquals(sharedAlbum, navState.currentRoute)
+    }
+
+    @Test
+    fun selectTabHome_keepsHomeAsRootExitDestination() {
+        val navState = SonoNavigationState(SonoRoute.Home)
+        navState.selectTab(SonoTopLevelTab.Songs)
+        navState.selectTab(SonoTopLevelTab.Home)
+
+        assertEquals(SonoTopLevelTab.Home, navState.currentTab)
+        assertEquals(listOf(SonoRoute.Home), navState.backStack.toList())
+    }
 }

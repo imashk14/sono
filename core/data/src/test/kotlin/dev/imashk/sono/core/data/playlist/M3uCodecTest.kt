@@ -103,5 +103,28 @@ class M3uCodecTest {
         assertEquals("Road_Trip.m3u", M3uCodec.sanitizePlaylistFileName("Road/Trip"))
         assertEquals("Focus.m3u8", M3uCodec.sanitizePlaylistFileName("Focus.m3u8"))
         assertEquals("Playlist.m3u", M3uCodec.sanitizePlaylistFileName("   ...  "))
+        assertEquals("Trailing.m3u", M3uCodec.sanitizePlaylistFileName("Trailing..  "))
+        assertEquals("_CON.m3u", M3uCodec.sanitizePlaylistFileName("CON"))
+        assertEquals("_lpt1.m3u8", M3uCodec.sanitizePlaylistFileName("lpt1.m3u8"))
+    }
+
+    @Test
+    fun `parse handles float EXTINF durations and encode strips line breaks`() {
+        val m3u = "#EXTM3U\n#EXTINF:123.75,Float Track\nAlbum/Track.flac\n".toByteArray(Charsets.UTF_8)
+        val parsed = M3uCodec.parse(m3u)
+        assertEquals(1, parsed.entries.size)
+        assertEquals(123, parsed.entries[0].extinfDurationSec)
+        assertEquals("Float Track", parsed.entries[0].extinfTitle)
+
+        val encoded = M3uCodec.encode(
+            listOf(
+                M3uWriteEntry(
+                    rawRelativePath = "Album/Track\r\n.flac",
+                    extinfDurationSec = 123,
+                    extinfTitle = "Line1\nLine2\r",
+                ),
+            ),
+        ).toString(Charsets.UTF_8)
+        assertEquals("#EXTM3U\n#EXTINF:123,Line1 Line2 \nAlbum/Track.flac\n", encoded)
     }
 }

@@ -2,21 +2,26 @@ package dev.imashk.sono.core.data.preferences
 
 import android.content.Context
 import androidx.datastore.core.DataStore
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
+import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Singleton
 
 private val Context.userPreferencesDataStore: DataStore<Preferences> by preferencesDataStore(
     name = "sono_preferences",
+    corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
 )
 
 enum class AppThemeMode {
@@ -46,7 +51,7 @@ data class AudioPreferences(
 )
 
 data class LyricsPreferences(
-    val autoFetchLyrics: Boolean = true,
+    val autoFetchLyrics: Boolean = false,
 )
 
 data class ListeningPreferences(
@@ -66,6 +71,8 @@ data class PersistedPlaybackState(
     val positionMs: Long = 0L,
     val shuffleEnabled: Boolean = false,
     val repeatMode: Int = 0,
+    val queueSourceType: String? = null,
+    val queueSourceName: String? = null,
 )
 
 internal object TrackIdListCodec {
@@ -90,6 +97,8 @@ class UserPreferencesRepository @Inject constructor(
         val PLAYBACK_POSITION_MS = longPreferencesKey("playback_position_ms")
         val SHUFFLE_ENABLED = booleanPreferencesKey("shuffle_enabled")
         val REPEAT_MODE = intPreferencesKey("repeat_mode")
+        val QUEUE_SOURCE_TYPE = stringPreferencesKey("queue_source_type")
+        val QUEUE_SOURCE_NAME = stringPreferencesKey("queue_source_name")
         val RECENT_TRACK_IDS = stringPreferencesKey("recent_track_ids")
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val DYNAMIC_COLOR = booleanPreferencesKey("dynamic_color")
@@ -108,29 +117,35 @@ class UserPreferencesRepository @Inject constructor(
         val PLAYLIST_COVERS_JSON = stringPreferencesKey("playlist_covers_json")
     }
 
-    val musicTreeUri: Flow<String?> = context.userPreferencesDataStore.data.map { prefs ->
+    private val safeData: Flow<Preferences> = context.userPreferencesDataStore.data.catch { e ->
+        if (e is IOException) emit(emptyPreferences()) else throw e
+    }
+
+    val musicTreeUri: Flow<String?> = safeData.map { prefs ->
         prefs[Keys.MUSIC_TREE_URI]
     }
 
-    val lastScanTimestampMs: Flow<Long?> = context.userPreferencesDataStore.data.map { prefs ->
+    val lastScanTimestampMs: Flow<Long?> = safeData.map { prefs ->
         prefs[Keys.LAST_SCAN_TIMESTAMP_MS]
     }
 
-    val recentTrackIds: Flow<List<Long>> = context.userPreferencesDataStore.data.map { prefs ->
+    val recentTrackIds: Flow<List<Long>> = safeData.map { prefs ->
         TrackIdListCodec.decode(prefs[Keys.RECENT_TRACK_IDS])
     }
 
-    val persistedPlaybackState: Flow<PersistedPlaybackState> = context.userPreferencesDataStore.data.map { prefs ->
+    val persistedPlaybackState: Flow<PersistedPlaybackState> = safeData.map { prefs ->
         PersistedPlaybackState(
             queueTrackIds = TrackIdListCodec.decode(prefs[Keys.QUEUE_TRACK_IDS]),
             currentTrackId = prefs[Keys.CURRENT_TRACK_ID],
             positionMs = prefs[Keys.PLAYBACK_POSITION_MS] ?: 0L,
             shuffleEnabled = prefs[Keys.SHUFFLE_ENABLED] ?: false,
             repeatMode = prefs[Keys.REPEAT_MODE] ?: 0,
+            queueSourceType = prefs[Keys.QUEUE_SOURCE_TYPE],
+            queueSourceName = prefs[Keys.QUEUE_SOURCE_NAME],
         )
     }
 
-    val themePreferences: Flow<ThemePreferences> = context.userPreferencesDataStore.data.map { prefs ->
+    val themePreferences: Flow<ThemePreferences> = safeData.map { prefs ->
         val mode = prefs[Keys.THEME_MODE]?.let { raw ->
             AppThemeMode.entries.find { it.name == raw }
         } ?: AppThemeMode.SYSTEM
@@ -142,27 +157,27 @@ class UserPreferencesRepository @Inject constructor(
         )
     }
 
-    val audioPreferences: Flow<AudioPreferences> = context.userPreferencesDataStore.data.map { prefs ->
+    val audioPreferences: Flow<AudioPreferences> = safeData.map { prefs ->
         AudioPreferences(
             bitPerfectUsbAudio = prefs[Keys.BIT_PERFECT_USB_AUDIO] ?: false,
             audioOffloadEnabled = prefs[Keys.AUDIO_OFFLOAD_ENABLED] ?: true,
         )
     }
 
-    val lyricsPreferences: Flow<LyricsPreferences> = context.userPreferencesDataStore.data.map { prefs ->
+    val lyricsPreferences: Flow<LyricsPreferences> = safeData.map { prefs ->
         LyricsPreferences(
-            autoFetchLyrics = prefs[Keys.AUTO_FETCH_LYRICS] ?: true,
+            autoFetchLyrics = prefs[Keys.AUTO_FETCH_LYRICS] ?: false,
         )
     }
 
-    val listeningPreferences: Flow<ListeningPreferences> = context.userPreferencesDataStore.data.map { prefs ->
+    val listeningPreferences: Flow<ListeningPreferences> = safeData.map { prefs ->
         ListeningPreferences(
             trackListeningStats = prefs[Keys.TRACK_LISTENING_STATS] ?: true,
             autoMixesEnabled = prefs[Keys.AUTO_MIXES_ENABLED] ?: true,
         )
     }
 
-    val backupPreferences: Flow<BackupPreferences> = context.userPreferencesDataStore.data.map { prefs ->
+    val backupPreferences: Flow<BackupPreferences> = safeData.map { prefs ->
         BackupPreferences(
             autoBackupEnabled = prefs[Keys.AUTO_BACKUP_ENABLED] ?: true,
             lastBackupTimestampMs = prefs[Keys.LAST_BACKUP_TIMESTAMP_MS],
@@ -170,17 +185,17 @@ class UserPreferencesRepository @Inject constructor(
         )
     }
 
-    val lastSyncedBackupModifiedMs: Flow<Long?> = context.userPreferencesDataStore.data.map { prefs ->
+    val lastSyncedBackupModifiedMs: Flow<Long?> = safeData.map { prefs ->
         prefs[Keys.LAST_SYNCED_BACKUP_MODIFIED_MS]
     }
 
-    val songSortOrder: Flow<SongSortOrder> = context.userPreferencesDataStore.data.map { prefs ->
+    val songSortOrder: Flow<SongSortOrder> = safeData.map { prefs ->
         prefs[Keys.SONG_SORT_ORDER]?.let { raw ->
             SongSortOrder.entries.find { it.name == raw }
         } ?: SongSortOrder.TITLE_ASC
     }
 
-    val playlistCoversJson: Flow<String?> = context.userPreferencesDataStore.data.map { prefs ->
+    val playlistCoversJson: Flow<String?> = safeData.map { prefs ->
         prefs[Keys.PLAYLIST_COVERS_JSON]
     }
 
@@ -226,6 +241,59 @@ class UserPreferencesRepository @Inject constructor(
             prefs[Keys.PLAYBACK_POSITION_MS] = state.positionMs.coerceAtLeast(0L)
             prefs[Keys.SHUFFLE_ENABLED] = state.shuffleEnabled
             prefs[Keys.REPEAT_MODE] = state.repeatMode
+            val sourceType = state.queueSourceType?.trim()?.takeIf { it.isNotEmpty() }
+            val sourceName = state.queueSourceName?.trim()?.takeIf { it.isNotEmpty() }
+            if (sourceType == null || sourceName == null) {
+                prefs.remove(Keys.QUEUE_SOURCE_TYPE)
+                prefs.remove(Keys.QUEUE_SOURCE_NAME)
+            } else {
+                prefs[Keys.QUEUE_SOURCE_TYPE] = sourceType
+                prefs[Keys.QUEUE_SOURCE_NAME] = sourceName
+            }
+        }
+    }
+
+    suspend fun savePlaybackPositionOnly(positionMs: Long) {
+        context.userPreferencesDataStore.edit { prefs ->
+            prefs[Keys.PLAYBACK_POSITION_MS] = positionMs.coerceAtLeast(0L)
+        }
+    }
+
+    suspend fun clearPersistedPlaybackState() {
+        context.userPreferencesDataStore.edit { prefs ->
+            prefs.remove(Keys.QUEUE_TRACK_IDS)
+            prefs.remove(Keys.CURRENT_TRACK_ID)
+            prefs.remove(Keys.PLAYBACK_POSITION_MS)
+            prefs.remove(Keys.SHUFFLE_ENABLED)
+            prefs.remove(Keys.REPEAT_MODE)
+            prefs.remove(Keys.QUEUE_SOURCE_TYPE)
+            prefs.remove(Keys.QUEUE_SOURCE_NAME)
+        }
+    }
+
+    suspend fun applyBackupPreferences(
+        themeMode: AppThemeMode? = null,
+        dynamicColor: Boolean? = null,
+        albumDynamicColor: Boolean? = null,
+        amoledBlack: Boolean? = null,
+        bitPerfectUsbAudio: Boolean? = null,
+        audioOffloadEnabled: Boolean? = null,
+        autoFetchLyrics: Boolean? = null,
+        trackListeningStats: Boolean? = null,
+        autoMixesEnabled: Boolean? = null,
+        songSortOrder: SongSortOrder? = null,
+    ) {
+        context.userPreferencesDataStore.edit { prefs ->
+            themeMode?.let { prefs[Keys.THEME_MODE] = it.name }
+            dynamicColor?.let { prefs[Keys.DYNAMIC_COLOR] = it }
+            albumDynamicColor?.let { prefs[Keys.ALBUM_DYNAMIC_COLOR] = it }
+            amoledBlack?.let { prefs[Keys.AMOLED_BLACK] = it }
+            bitPerfectUsbAudio?.let { prefs[Keys.BIT_PERFECT_USB_AUDIO] = it }
+            audioOffloadEnabled?.let { prefs[Keys.AUDIO_OFFLOAD_ENABLED] = it }
+            autoFetchLyrics?.let { prefs[Keys.AUTO_FETCH_LYRICS] = it }
+            trackListeningStats?.let { prefs[Keys.TRACK_LISTENING_STATS] = it }
+            autoMixesEnabled?.let { prefs[Keys.AUTO_MIXES_ENABLED] = it }
+            songSortOrder?.let { prefs[Keys.SONG_SORT_ORDER] = it.name }
         }
     }
 

@@ -73,13 +73,13 @@ fun MediaSquigglySlider(
     )
 
     val isWaveActive = enabled && isPlaying && !isScrubbing
-    val amplitudeScale by animateFloatAsState(
+    val amplitudeScaleState = animateFloatAsState(
         targetValue = if (isWaveActive) 1f else 0f,
         animationSpec = SonoMotion.spatialDefault(),
         label = "mediaSquigglyAmplitude",
     )
 
-    var phaseRad by remember { mutableFloatStateOf(0f) }
+    val phaseRadState = remember { mutableFloatStateOf(0f) }
     LaunchedEffect(isWaveActive) {
         if (!isWaveActive) return@LaunchedEffect
         var lastFrameNanos = -1L
@@ -87,7 +87,7 @@ fun MediaSquigglySlider(
             withFrameNanos { frameNanos ->
                 if (lastFrameNanos >= 0L) {
                     val deltaSec = (frameNanos - lastFrameNanos) / 1_000_000_000f
-                    phaseRad = (phaseRad + (deltaSec * WaveCyclesPerSecond * TwoPi)) % TwoPi
+                    phaseRadState.floatValue = (phaseRadState.floatValue + (deltaSec * WaveCyclesPerSecond * TwoPi)) % TwoPi
                 }
                 lastFrameNanos = frameNanos
             }
@@ -126,8 +126,8 @@ fun MediaSquigglySlider(
 
             SquigglySliderTrack(
                 fraction = fraction,
-                amplitudeScale = amplitudeScale,
-                phaseRad = phaseRad,
+                amplitudeScaleProvider = { amplitudeScaleState.value },
+                phaseRadProvider = { phaseRadState.floatValue },
                 activeColor = if (enabled) activeColor else colors.disabledActiveTrackColor,
                 inactiveColor = if (enabled) inactiveColor else colors.disabledInactiveTrackColor,
                 thumbWidth = MediaThumbSize.width,
@@ -145,8 +145,8 @@ fun MediaSquigglySlider(
 @Composable
 private fun SquigglySliderTrack(
     fraction: Float,
-    amplitudeScale: Float,
-    phaseRad: Float,
+    amplitudeScaleProvider: () -> Float,
+    phaseRadProvider: () -> Float,
     activeColor: Color,
     inactiveColor: Color,
     thumbWidth: Dp,
@@ -212,7 +212,8 @@ private fun SquigglySliderTrack(
             val drawEnd = activeEnd - halfStroke
             val drawLength = drawEnd - drawStart
             if (drawLength > 0f) {
-                val effectiveAmp = WaveAmplitude.toPx() * amplitudeScale
+                val effectiveAmp = WaveAmplitude.toPx() * amplitudeScaleProvider()
+                val phaseRad = phaseRadProvider()
                 if (effectiveAmp < 0.25f) {
                     drawLine(
                         color = activeColor,

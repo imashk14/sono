@@ -2,10 +2,16 @@ package dev.imashk.sono.core.media
 
 import android.content.ComponentName
 import android.content.Context
+import android.net.Uri
+import android.os.Bundle
+import android.util.Log
 import androidx.annotation.OptIn
 import androidx.core.content.ContextCompat
 import androidx.media3.common.C
 import androidx.media3.common.Format
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaController
@@ -13,7 +19,10 @@ import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dev.imashk.sono.core.data.repository.LibraryRepository
+import dev.imashk.sono.core.model.PlaybackQueueSource
+import dev.imashk.sono.core.model.PlaybackQueueSourceType
 import dev.imashk.sono.core.model.Track
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -22,8 +31,11 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.time.Duration.Companion.milliseconds
@@ -43,7 +55,33 @@ data class SonoPlayerState(
     val audioMimeType: String? = null,
     val audioBitrateKbps: Int = 0,
     val audioSampleRateHz: Int = 0,
+    val playbackError: String? = null,
+    val bitPerfectStatus: BitPerfectAudioStatus = BitPerfectAudioStatus.Inactive,
+    val sleepTimer: SleepTimerState = SleepTimerState(),
+    val queueSource: PlaybackQueueSource? = null,
 )
+
+internal object QueueNavigationHelper {
+    fun resolveAdjacentTrackIds(
+        queueIds: List<Long>,
+        previousIndex: Int,
+        nextIndex: Int,
+        repeatMode: Int,
+        shuffleEnabled: Boolean,
+    ): Pair<Long?, Long?> {
+        val previousTrackId = when {
+            previousIndex != C.INDEX_UNSET && previousIndex in queueIds.indices -> queueIds[previousIndex]
+            repeatMode == Player.REPEAT_MODE_ALL && !shuffleEnabled && queueIds.size > 1 -> queueIds.last()
+            else -> null
+        }
+        val nextTrackId = when {
+            nextIndex != C.INDEX_UNSET && nextIndex in queueIds.indices -> queueIds[nextIndex]
+            repeatMode == Player.REPEAT_MODE_ALL && !shuffleEnabled && queueIds.size > 1 -> queueIds.first()
+            else -> null
+        }
+        return previousTrackId to nextTrackId
+    }
+}
 
 @Singleton
 class PlayerConnection @Inject constructor(
@@ -58,7 +96,9 @@ class PlayerConnection @Inject constructor(
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private var mediaController: MediaController? = null
     private var positionTickerJob: Job? = null
+    private var sleepTimerJob: Job? = null
     private var pendingAction: ((MediaController) -> Unit)? = null
+    private val connectionWaiters = mutableListOf<CompletableDeferred<MediaController?>>()
 
     private val controllerListener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) {
@@ -68,25 +108,96 @@ class PlayerConnection @Inject constructor(
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             updatePositionTicker(isPlaying)
         }
+
+        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            if (_playerState.value.sleepTimer.stopAtEndOfTrack &&
+                reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO
+            ) {
+                mediaController?.pause()
+                cancelSleepTimer()
+            }
+        }
+
+        override fun onPlaybackStateChanged(playbackState: Int) {
+            if (playbackState == Player.STATE_ENDED && _playerState.value.sleepTimer.stopAtEndOfTrack) {
+                cancelSleepTimer()
+            }
+        }
+
+        override fun onPlayerError(error: PlaybackException) {
+            Log.e(TAG, "Controller observed playback error (${error.errorCodeName})", error)
+            val message = error.cause?.localizedMessage
+                ?: error.localizedMessage
+                ?: "Playback error (${error.errorCodeName})"
+            _playerState.update { it.copy(playbackError = message) }
+        }
+    }
+
+    private val mediaControllerListener = object : MediaController.Listener {
+        override fun onDisconnected(controller: MediaController) {
+            Log.w(TAG, "MediaController disconnected")
+            controller.removeListener(controllerListener)
+            if (mediaController === controller) {
+                mediaController = null
+            }
+            controllerFuture = null
+            positionTickerJob?.cancel()
+            _playerState.update { it.copy(isConnected = false, isPlaying = false) }
+        }
+
+        override fun onExtrasChanged(controller: MediaController, extras: Bundle) {
+            val error = SonoSessionExtras.parsePlaybackError(extras)
+            val bitPerfect = SonoSessionExtras.parseBitPerfectStatus(extras)
+            _playerState.update { state ->
+                state.copy(
+                    playbackError = error ?: state.playbackError,
+                    bitPerfectStatus = bitPerfect,
+                )
+            }
+        }
     }
 
     init {
+        scope.launch {
+            _playerState.subscriptionCount
+                .map { it > 0 }
+                .distinctUntilChanged()
+                .collect { hasSubscribers ->
+                    if (hasSubscribers) {
+                        val controller = mediaController
+                        if (controller != null) {
+                            _playerState.update {
+                                it.copy(positionMs = controller.currentPosition.coerceAtLeast(0L))
+                            }
+                            updatePositionTicker(controller.isPlaying)
+                        }
+                    } else {
+                        positionTickerJob?.cancel()
+                    }
+                }
+        }
         connect()
     }
 
     private fun connect() {
+        if (mediaController != null || controllerFuture != null) return
         val sessionToken = SessionToken(
             context,
             ComponentName(context, SonoMediaLibraryService::class.java),
         )
-        val future = MediaController.Builder(context, sessionToken).buildAsync()
+        val future = MediaController.Builder(context, sessionToken)
+            .setListener(mediaControllerListener)
+            .buildAsync()
         controllerFuture = future
         future.addListener(
             {
                 try {
                     val controller = future.get()
                     mediaController = controller
+                    controllerFuture = null
                     controller.addListener(controllerListener)
+                    applySessionExtras(controller.sessionExtras)
+                    completeConnectionWaiters(controller)
                     val action = pendingAction
                     pendingAction = null
                     if (action != null) {
@@ -95,7 +206,11 @@ class PlayerConnection @Inject constructor(
                         syncFromPlayer(controller)
                     }
                     updatePositionTicker(controller.isPlaying)
-                } catch (_: Exception) {
+                } catch (e: Exception) {
+                    Log.w(TAG, "Failed to connect MediaController", e)
+                    controllerFuture = null
+                    mediaController = null
+                    completeConnectionWaiters(null)
                     _playerState.update { it.copy(isConnected = false) }
                 }
             },
@@ -103,12 +218,53 @@ class PlayerConnection @Inject constructor(
         )
     }
 
+    private fun applySessionExtras(extras: Bundle) {
+        val error = SonoSessionExtras.parsePlaybackError(extras)
+        val bitPerfect = SonoSessionExtras.parseBitPerfectStatus(extras)
+        _playerState.update { state ->
+            state.copy(
+                playbackError = error ?: state.playbackError,
+                bitPerfectStatus = bitPerfect,
+            )
+        }
+    }
+
+    private fun completeConnectionWaiters(controller: MediaController?) {
+        if (connectionWaiters.isEmpty()) return
+        val waiters = connectionWaiters.toList()
+        connectionWaiters.clear()
+        for (waiter in waiters) {
+            waiter.complete(controller)
+        }
+    }
+
+    private suspend fun awaitController(timeoutMs: Long): MediaController? {
+        mediaController?.let { return it }
+        val deferred = CompletableDeferred<MediaController?>()
+        connectionWaiters.add(deferred)
+        if (controllerFuture == null) {
+            connect()
+        }
+        val result = withTimeoutOrNull(timeoutMs) { deferred.await() }
+        if (result == null) {
+            connectionWaiters.remove(deferred)
+        }
+        return result ?: mediaController
+    }
+
     private inline fun withController(crossinline block: (MediaController) -> Unit) {
         val controller = mediaController
         if (controller != null) {
             block(controller)
         } else {
-            pendingAction = { readyController -> block(readyController) }
+            val previous = pendingAction
+            pendingAction = { readyController ->
+                previous?.invoke(readyController)
+                block(readyController)
+            }
+            if (controllerFuture == null) {
+                connect()
+            }
         }
     }
 
@@ -117,6 +273,7 @@ class PlayerConnection @Inject constructor(
         queue: List<Track>,
         playlistId: Long? = null,
         playlistName: String? = null,
+        queueSource: PlaybackQueueSource? = null,
     ) {
         val targetQueue = queue.ifEmpty { listOf(track) }
         val startIndex = targetQueue.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
@@ -127,6 +284,7 @@ class PlayerConnection @Inject constructor(
             autoPlay = true,
             playlistId = playlistId,
             playlistName = playlistName,
+            queueSource = queueSource,
         )
     }
 
@@ -137,6 +295,7 @@ class PlayerConnection @Inject constructor(
         autoPlay: Boolean = true,
         playlistId: Long? = null,
         playlistName: String? = null,
+        queueSource: PlaybackQueueSource? = null,
     ) {
         if (tracks.isEmpty()) return
         withController { controller ->
@@ -147,6 +306,7 @@ class PlayerConnection @Inject constructor(
                     folderArtUri = folderArts[track.folderPath],
                     playlistId = playlistId,
                     playlistName = playlistName,
+                    queueSource = queueSource,
                 )
             }
             val clampedIndex = startIndex.coerceIn(0, items.lastIndex)
@@ -176,6 +336,136 @@ class PlayerConnection @Inject constructor(
         }
     }
 
+    suspend fun togglePlayPauseAndAwait(timeoutMs: Long = 4_000L): Boolean {
+        val controller = awaitController(timeoutMs) ?: return false
+        if (controller.isPlaying) {
+            controller.pause()
+        } else {
+            if (controller.playbackState == Player.STATE_IDLE && controller.mediaItemCount > 0) {
+                controller.prepare()
+            }
+            controller.play()
+        }
+        syncFromPlayer(controller)
+        return true
+    }
+
+    suspend fun skipToNextAndAwait(timeoutMs: Long = 4_000L): Boolean {
+        val controller = awaitController(timeoutMs) ?: return false
+        performSkipToNext(controller)
+        syncFromPlayer(controller)
+        return true
+    }
+
+    suspend fun skipToPreviousAndAwait(
+        forcePrevious: Boolean = false,
+        timeoutMs: Long = 4_000L,
+    ): Boolean {
+        val controller = awaitController(timeoutMs) ?: return false
+        performSkipToPrevious(controller, forcePrevious)
+        syncFromPlayer(controller)
+        return true
+    }
+
+    fun clearPlaybackError() {
+        _playerState.update { it.copy(playbackError = null) }
+    }
+
+    fun clearQueue() {
+        withController { controller ->
+            controller.clearMediaItems()
+            controller.stop()
+            syncFromPlayer(controller)
+        }
+    }
+
+    fun setSleepTimer(durationMs: Long) {
+        if (durationMs <= 0L) {
+            cancelSleepTimer()
+            return
+        }
+        sleepTimerJob?.cancel()
+        _playerState.update {
+            it.copy(
+                sleepTimer = SleepTimerState(
+                    isActive = true,
+                    remainingMs = durationMs,
+                    stopAtEndOfTrack = false,
+                ),
+            )
+        }
+        sleepTimerJob = scope.launch {
+            var remaining = durationMs
+            while (remaining > 0L) {
+                val step = minOf(1_000L, remaining)
+                delay(step.milliseconds)
+                remaining -= step
+                _playerState.update { state ->
+                    state.copy(
+                        sleepTimer = SleepTimerState(
+                            isActive = remaining > 0L,
+                            remainingMs = remaining.coerceAtLeast(0L),
+                            stopAtEndOfTrack = false,
+                        ),
+                    )
+                }
+            }
+            mediaController?.pause()
+            _playerState.update { it.copy(sleepTimer = SleepTimerState()) }
+        }
+    }
+
+    fun setSleepTimerEndOfTrack() {
+        sleepTimerJob?.cancel()
+        sleepTimerJob = null
+        _playerState.update {
+            it.copy(
+                sleepTimer = SleepTimerState(
+                    isActive = true,
+                    remainingMs = 0L,
+                    stopAtEndOfTrack = true,
+                ),
+            )
+        }
+    }
+
+    fun cancelSleepTimer() {
+        sleepTimerJob?.cancel()
+        sleepTimerJob = null
+        _playerState.update { it.copy(sleepTimer = SleepTimerState()) }
+    }
+
+    fun playExternalUri(
+        uri: Uri,
+        title: String? = null,
+    ) {
+        withController { controller ->
+            val resolvedTitle = title?.trim()?.takeIf { it.isNotEmpty() }
+                ?: uri.lastPathSegment?.substringAfterLast('/')?.takeIf { it.isNotBlank() }
+                ?: "Audio"
+            val extras = Bundle().apply {
+                putString(MediaItemMapper.EXTRA_QUEUE_SOURCE_TYPE, PlaybackQueueSourceType.EXTERNAL.name)
+                putString(MediaItemMapper.EXTRA_QUEUE_SOURCE_NAME, resolvedTitle)
+            }
+            val metadata = MediaMetadata.Builder()
+                .setTitle(resolvedTitle)
+                .setIsPlayable(true)
+                .setIsBrowsable(false)
+                .setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC)
+                .setExtras(extras)
+                .build()
+            val item = MediaItem.Builder()
+                .setMediaId(uri.toString())
+                .setUri(uri)
+                .setMediaMetadata(metadata)
+                .build()
+            controller.setMediaItems(listOf(item), 0, 0L)
+            controller.prepare()
+            controller.play()
+            syncFromPlayer(controller)
+        }
+    }
+
     fun seekTo(positionMs: Long) {
         val controller = mediaController ?: return
         val clamped = positionMs.coerceAtLeast(0L)
@@ -185,27 +475,41 @@ class PlayerConnection @Inject constructor(
 
     fun skipToNext() {
         withController { controller ->
-            if (controller.hasNextMediaItem()) {
-                controller.seekToNextMediaItem()
-            } else if (controller.mediaItemCount > 0) {
-                controller.seekTo(0, 0L)
-            }
+            performSkipToNext(controller)
             syncFromPlayer(controller)
         }
     }
 
     fun skipToPrevious(forcePrevious: Boolean = false) {
         withController { controller ->
-            if (!forcePrevious && controller.currentPosition > 3_000L) {
-                controller.seekTo(0L)
-            } else if (controller.hasPreviousMediaItem()) {
-                controller.seekToPreviousMediaItem()
-            } else if (forcePrevious && controller.mediaItemCount > 1) {
-                controller.seekTo(controller.mediaItemCount - 1, 0L)
-            } else {
-                controller.seekTo(0L)
-            }
+            performSkipToPrevious(controller, forcePrevious)
             syncFromPlayer(controller)
+        }
+    }
+
+    private fun performSkipToNext(controller: MediaController) {
+        if (controller.hasNextMediaItem()) {
+            controller.seekToNextMediaItem()
+        } else if (controller.repeatMode == Player.REPEAT_MODE_ALL && controller.mediaItemCount > 0) {
+            controller.seekTo(0, 0L)
+        }
+    }
+
+    private fun performSkipToPrevious(
+        controller: MediaController,
+        forcePrevious: Boolean,
+    ) {
+        if (!forcePrevious && controller.currentPosition > 3_000L) {
+            controller.seekTo(0L)
+        } else if (controller.hasPreviousMediaItem()) {
+            controller.seekToPreviousMediaItem()
+        } else if (forcePrevious &&
+            controller.repeatMode == Player.REPEAT_MODE_ALL &&
+            controller.mediaItemCount > 1
+        ) {
+            controller.seekTo(controller.mediaItemCount - 1, 0L)
+        } else {
+            controller.seekTo(0L)
         }
     }
 
@@ -229,6 +533,7 @@ class PlayerConnection @Inject constructor(
         tracks: List<Track>,
         playlistId: Long? = null,
         playlistName: String? = null,
+        queueSource: PlaybackQueueSource? = null,
     ) {
         if (tracks.isEmpty()) return
         withController { controller ->
@@ -239,10 +544,11 @@ class PlayerConnection @Inject constructor(
                     folderArtUri = folderArts[track.folderPath],
                     playlistId = playlistId,
                     playlistName = playlistName,
+                    queueSource = queueSource,
                 )
             }
-            controller.shuffleModeEnabled = true
             controller.setMediaItems(items, (0 until items.size).random(), 0L)
+            controller.shuffleModeEnabled = true
             controller.prepare()
             controller.play()
             syncFromPlayer(controller)
@@ -278,14 +584,26 @@ class PlayerConnection @Inject constructor(
     fun playNext(track: Track) {
         withController { controller ->
             val folderArt = libraryRepository.folderArtUris.value[track.folderPath]
-            val item = MediaItemMapper.toMediaItem(track, folderArt)
+            val currentSource = MediaItemMapper.queueSourceFrom(controller.currentMediaItem)
+                ?: PlaybackQueueSource(PlaybackQueueSourceType.LIBRARY, "All songs")
+            val item = MediaItemMapper.toMediaItem(
+                track = track,
+                folderArtUri = folderArt,
+                queueSource = currentSource,
+            )
             if (controller.mediaItemCount == 0) {
                 controller.setMediaItems(listOf(item), 0, 0L)
                 controller.prepare()
                 controller.play()
             } else {
-                val insertIndex = (controller.currentMediaItemIndex + 1)
-                    .coerceIn(0, controller.mediaItemCount)
+                val insertIndex = if (controller.shuffleModeEnabled &&
+                    controller.nextMediaItemIndex != C.INDEX_UNSET &&
+                    controller.nextMediaItemIndex in 0..controller.mediaItemCount
+                ) {
+                    controller.nextMediaItemIndex
+                } else {
+                    (controller.currentMediaItemIndex + 1).coerceIn(0, controller.mediaItemCount)
+                }
                 controller.addMediaItem(insertIndex, item)
             }
             syncFromPlayer(controller)
@@ -295,7 +613,13 @@ class PlayerConnection @Inject constructor(
     fun addToQueue(track: Track) {
         withController { controller ->
             val folderArt = libraryRepository.folderArtUris.value[track.folderPath]
-            val item = MediaItemMapper.toMediaItem(track, folderArt)
+            val currentSource = MediaItemMapper.queueSourceFrom(controller.currentMediaItem)
+                ?: PlaybackQueueSource(PlaybackQueueSourceType.LIBRARY, "All songs")
+            val item = MediaItemMapper.toMediaItem(
+                track = track,
+                folderArtUri = folderArt,
+                queueSource = currentSource,
+            )
             if (controller.mediaItemCount == 0) {
                 controller.setMediaItems(listOf(item), 0, 0L)
                 controller.prepare()
@@ -320,6 +644,7 @@ class PlayerConnection @Inject constructor(
                         folderArtUri = folderArt,
                         playlistId = MediaItemMapper.playlistIdFrom(existing),
                         playlistName = MediaItemMapper.playlistNameFrom(existing),
+                        queueSource = MediaItemMapper.queueSourceFrom(existing),
                     )
                     controller.replaceMediaItem(index, updatedItem)
                     replacedAny = true
@@ -340,6 +665,7 @@ class PlayerConnection @Inject constructor(
             }
         }
         val currentId = player.currentMediaItem?.mediaId?.toLongOrNull()
+        val queueSource = MediaItemMapper.queueSourceFrom(player.currentMediaItem)
         val duration = player.duration.takeIf { it > 0L } ?: 0L
 
         var audioMimeType: String? = null
@@ -371,43 +697,42 @@ class PlayerConnection @Inject constructor(
             }
         }
 
-        val previousIndex = player.previousMediaItemIndex
-        val nextIndex = player.nextMediaItemIndex
-        val previousTrackId = when {
-            previousIndex != C.INDEX_UNSET && previousIndex in queueIds.indices -> queueIds[previousIndex]
-            queueIds.size > 1 -> queueIds.last()
-            else -> null
-        }
-        val nextTrackId = when {
-            nextIndex != C.INDEX_UNSET && nextIndex in queueIds.indices -> queueIds[nextIndex]
-            queueIds.size > 1 -> queueIds.first()
-            else -> null
-        }
-
-        _playerState.value = SonoPlayerState(
-            isConnected = true,
-            currentTrackId = currentId,
-            previousTrackId = previousTrackId,
-            nextTrackId = nextTrackId,
-            currentIndex = player.currentMediaItemIndex.coerceAtLeast(0),
-            queueTrackIds = queueIds,
-            isPlaying = player.isPlaying,
-            positionMs = player.currentPosition.coerceAtLeast(0L),
-            durationMs = duration,
-            shuffleEnabled = player.shuffleModeEnabled,
+        val (previousTrackId, nextTrackId) = QueueNavigationHelper.resolveAdjacentTrackIds(
+            queueIds = queueIds,
+            previousIndex = player.previousMediaItemIndex,
+            nextIndex = player.nextMediaItemIndex,
             repeatMode = player.repeatMode,
-            audioMimeType = audioMimeType,
-            audioBitrateKbps = audioBitrateKbps,
-            audioSampleRateHz = audioSampleRateHz,
+            shuffleEnabled = player.shuffleModeEnabled,
         )
+
+        _playerState.update { current ->
+            current.copy(
+                isConnected = true,
+                currentTrackId = currentId,
+                previousTrackId = previousTrackId,
+                nextTrackId = nextTrackId,
+                currentIndex = player.currentMediaItemIndex.coerceAtLeast(0),
+                queueTrackIds = queueIds,
+                isPlaying = player.isPlaying,
+                positionMs = player.currentPosition.coerceAtLeast(0L),
+                durationMs = duration,
+                shuffleEnabled = player.shuffleModeEnabled,
+                repeatMode = player.repeatMode,
+                audioMimeType = audioMimeType,
+                audioBitrateKbps = audioBitrateKbps,
+                audioSampleRateHz = audioSampleRateHz,
+                queueSource = queueSource,
+            )
+        }
     }
 
     private fun updatePositionTicker(isPlaying: Boolean) {
         positionTickerJob?.cancel()
-        if (!isPlaying) return
+        if (!isPlaying || _playerState.subscriptionCount.value == 0) return
         positionTickerJob = scope.launch {
             while (true) {
                 delay(250.milliseconds)
+                if (_playerState.subscriptionCount.value == 0) break
                 val controller = mediaController ?: break
                 if (controller.isPlaying) {
                     _playerState.update { state ->
@@ -416,5 +741,9 @@ class PlayerConnection @Inject constructor(
                 }
             }
         }
+    }
+
+    private companion object {
+        const val TAG = "PlayerConnection"
     }
 }

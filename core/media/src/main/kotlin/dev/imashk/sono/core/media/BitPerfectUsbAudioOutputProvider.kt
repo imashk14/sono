@@ -10,9 +10,11 @@ import android.media.AudioTrack
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 import androidx.annotation.OptIn
 import androidx.annotation.RequiresApi
 import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.util.Util
@@ -20,6 +22,9 @@ import androidx.media3.exoplayer.audio.AudioOutput
 import androidx.media3.exoplayer.audio.AudioOutputProvider
 import androidx.media3.exoplayer.audio.ForwardingAudioOutput
 import androidx.media3.exoplayer.audio.ForwardingAudioOutputProvider
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.CopyOnWriteArrayList
@@ -54,7 +59,12 @@ internal class BitPerfectAudioOutput(
         presentationTimeUs: Long,
     ): Boolean {
         if (inputEncoding == targetEncoding || inputFrameSize <= 0 || outputFrameSize <= 0) {
-            return super.write(buffer, encodedAccessUnitCount, presentationTimeUs)
+            return try {
+                super.write(buffer, encodedAccessUnitCount, presentationTimeUs)
+            } catch (e: AudioOutput.WriteException) {
+                resetConversionState()
+                throw e
+            }
         }
 
         if (pendingInputBuffer !== buffer) {
@@ -67,6 +77,17 @@ internal class BitPerfectAudioOutput(
             if (!convertedBuffer.hasRemaining()) {
                 val framesAvailable = buffer.remaining() / inputFrameSize
                 if (framesAvailable <= 0) {
+                    if (buffer.hasRemaining()) {
+                        try {
+                            Log.w(
+                                TAG,
+                                "Discarding ${buffer.remaining()} trailing sub-frame bytes (< inputFrameSize=$inputFrameSize)",
+                            )
+                        } catch (_: RuntimeException) {
+                            // android.util.Log is not mocked in plain JVM unit tests
+                        }
+                        buffer.position(buffer.limit())
+                    }
                     break
                 }
                 val framesToConvert = minOf(framesAvailable, MAX_CONVERSION_CHUNK_FRAMES)
@@ -87,7 +108,12 @@ internal class BitPerfectAudioOutput(
             }
 
             val beforeOutPos = convertedBuffer.position()
-            val fullyWritten = super.write(convertedBuffer, encodedAccessUnitCount, presentationTimeUs)
+            val fullyWritten = try {
+                super.write(convertedBuffer, encodedAccessUnitCount, presentationTimeUs)
+            } catch (e: AudioOutput.WriteException) {
+                resetConversionState()
+                throw e
+            }
             val afterOutPos = convertedBuffer.position()
             val framesConsumedFromStart = afterOutPos / outputFrameSize
             buffer.position(convertedStartInputPosition + framesConsumedFromStart * inputFrameSize)
@@ -152,6 +178,7 @@ internal class BitPerfectAudioOutput(
     }
 
     private companion object {
+        const val TAG = "BitPerfectAudioOutput"
         const val MAX_CONVERSION_CHUNK_FRAMES = 8192
     }
 }
@@ -163,6 +190,9 @@ private class Api34BitPerfectController(
 ) {
     private var activePlatformAttributes: android.media.AudioAttributes? = null
     private var activeDevice: AudioDeviceInfo? = null
+
+    @Synchronized
+    fun isActiveDevice(deviceId: Int): Boolean = activeDevice?.id == deviceId
 
     fun findRoutedUsbDevice(audioAttributes: AudioAttributes): AudioDeviceInfo? {
         val platformAttributes = audioAttributes.platformAudioAttributes
@@ -238,6 +268,8 @@ private class Api34BitPerfectController(
         ) {
             runCatching {
                 audioManager.clearPreferredMixerAttributes(previousAttributes, previousDevice)
+            }.onFailure { e ->
+                Log.w(TAG, "Failed to clear previous preferred mixer attributes", e)
             }
             activePlatformAttributes = null
             activeDevice = null
@@ -254,6 +286,8 @@ private class Api34BitPerfectController(
 
         val applied = runCatching {
             audioManager.setPreferredMixerAttributes(platformAttributes, device, mixerAttributes)
+        }.onFailure { e ->
+            Log.w(TAG, "setPreferredMixerAttributes threw for device=${device.id}", e)
         }.getOrDefault(false)
 
         if (applied) {
@@ -262,6 +296,8 @@ private class Api34BitPerfectController(
         } else {
             runCatching {
                 audioManager.clearPreferredMixerAttributes(platformAttributes, device)
+            }.onFailure { e ->
+                Log.w(TAG, "Failed to clear preferred mixer attributes after apply failure", e)
             }
             activePlatformAttributes = null
             activeDevice = null
@@ -278,8 +314,14 @@ private class Api34BitPerfectController(
         if (attributes != null && device != null) {
             runCatching {
                 audioManager.clearPreferredMixerAttributes(attributes, device)
+            }.onFailure { e ->
+                Log.w(TAG, "Failed to clear preferred mixer attributes", e)
             }
         }
+    }
+
+    private companion object {
+        const val TAG = "Api34BitPerfectCtrl"
     }
 }
 
@@ -298,36 +340,54 @@ class BitPerfectUsbAudioOutputProvider(
         }
 
     private val listeners = CopyOnWriteArrayList<AudioOutputProvider.Listener>()
+    private val deviceCallbackLock = Any()
+
+    private val _statusFlow = MutableStateFlow<BitPerfectAudioStatus>(BitPerfectAudioStatus.Inactive)
+    val statusFlow: StateFlow<BitPerfectAudioStatus> = _statusFlow.asStateFlow()
 
     @Volatile
     private var bitPerfectUsbEnabled: Boolean = false
 
+    val isBitPerfectUsbEnabled: Boolean
+        get() = bitPerfectUsbEnabled
+
     @Volatile
     private var playbackHandler: Handler? = null
 
+    @Volatile
     private var deviceCallbackRegistered: Boolean = false
+
+    private val notifyFormatSupportRunnable = Runnable {
+        notifyFormatSupportChanged()
+    }
 
     private val audioDeviceCallback = object : AudioDeviceCallback() {
         override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) {
             if (addedDevices.any { it.isSink }) {
-                notifyFormatSupportChanged()
+                postCoalescedFormatSupportChanged()
             }
         }
 
         override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) {
             if (removedDevices.any { it.isSink }) {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    val activeDeviceRemoved = removedDevices.any { device ->
+                        api34Controller?.isActiveDevice(device.id) == true
+                    }
                     val anyUsbRemaining = audioManager
                         ?.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
                         ?.any {
                             it.type == AudioDeviceInfo.TYPE_USB_DEVICE ||
                                 it.type == AudioDeviceInfo.TYPE_USB_HEADSET
                         } == true
-                    if (!anyUsbRemaining) {
+                    if (activeDeviceRemoved || !anyUsbRemaining) {
                         api34Controller?.clearPreferredMixerAttributes()
+                        if (bitPerfectUsbEnabled) {
+                            _statusFlow.value = BitPerfectAudioStatus.Fallback("USB audio device disconnected")
+                        }
                     }
                 }
-                notifyFormatSupportChanged()
+                postCoalescedFormatSupportChanged()
             }
         }
     }
@@ -335,19 +395,15 @@ class BitPerfectUsbAudioOutputProvider(
     fun setBitPerfectUsbEnabled(enabled: Boolean) {
         if (bitPerfectUsbEnabled == enabled) return
         bitPerfectUsbEnabled = enabled
-        if (!enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            api34Controller?.clearPreferredMixerAttributes()
-        }
-        val handler = playbackHandler
-        if (handler != null) {
-            if (Looper.myLooper() == handler.looper) {
-                notifyFormatSupportChanged()
-            } else {
-                handler.post { notifyFormatSupportChanged() }
+        if (!enabled) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                api34Controller?.clearPreferredMixerAttributes()
             }
-        } else {
-            notifyFormatSupportChanged()
+            _statusFlow.value = BitPerfectAudioStatus.Inactive
+        } else if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            _statusFlow.value = BitPerfectAudioStatus.UnsupportedAndroidVersion
         }
+        postCoalescedFormatSupportChanged()
     }
 
     override fun addListener(listener: AudioOutputProvider.Listener) {
@@ -355,12 +411,13 @@ class BitPerfectUsbAudioOutputProvider(
         listeners.addIfAbsent(listener)
         val looper = Looper.myLooper() ?: Looper.getMainLooper()
         val handler = playbackHandler ?: Handler(looper).also { playbackHandler = it }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
-            !deviceCallbackRegistered &&
-            audioManager != null
-        ) {
-            audioManager.registerAudioDeviceCallback(audioDeviceCallback, handler)
-            deviceCallbackRegistered = true
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && audioManager != null) {
+            synchronized(deviceCallbackLock) {
+                if (!deviceCallbackRegistered) {
+                    audioManager.registerAudioDeviceCallback(audioDeviceCallback, handler)
+                    deviceCallbackRegistered = true
+                }
+            }
         }
     }
 
@@ -404,7 +461,21 @@ class BitPerfectUsbAudioOutputProvider(
     ): AudioOutput {
         val channelCount = Integer.bitCount(config.channelMask)
         val target = resolveTargetIfEnabled(config)
+        val routedDevice = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            api34Controller?.findRoutedUsbDevice(config.audioAttributes)
+        } else {
+            null
+        }
+        val decision = evaluateBitPerfectDecision(
+            inputEncoding = config.encoding,
+            target = target,
+            deviceName = routedDevice?.productName?.toString(),
+            bitPerfectEnabled = bitPerfectUsbEnabled,
+            sdkInt = Build.VERSION.SDK_INT,
+        )
+
         if (target != null &&
+            decision is BitPerfectAudioStatus.Active &&
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
             api34Controller?.applyPreferredMixerAttributes(config.audioAttributes, target) == true
         ) {
@@ -421,6 +492,12 @@ class BitPerfectUsbAudioOutputProvider(
                 .build()
             try {
                 val delegateOutput = super.getAudioOutput(usbConfig)
+                val pinnedDevice = routedDevice?.takeIf { it.id == target.deviceId }
+                    ?: api34Controller.findRoutedUsbDevice(config.audioAttributes)?.takeIf { it.id == target.deviceId }
+                if (pinnedDevice != null) {
+                    delegateOutput.setPreferredDevice(pinnedDevice)
+                }
+                _statusFlow.value = decision
                 return BitPerfectAudioOutput(
                     delegate = delegateOutput,
                     inputEncoding = config.encoding,
@@ -429,13 +506,24 @@ class BitPerfectUsbAudioOutputProvider(
                     activeTarget = target,
                     resolveCurrentTarget = ::resolveTargetIfEnabled,
                 )
-            } catch (_: AudioOutputProvider.InitializationException) {
+            } catch (e: AudioOutputProvider.InitializationException) {
+                Log.e(TAG, "Failed to initialize bit-perfect USB AudioOutput; falling back", e)
                 api34Controller.clearPreferredMixerAttributes()
-            } catch (_: RuntimeException) {
+                _statusFlow.value = BitPerfectAudioStatus.Fallback("USB DAC output initialization failed")
+            } catch (e: RuntimeException) {
+                Log.e(TAG, "Unexpected error creating bit-perfect USB AudioOutput; falling back", e)
                 api34Controller.clearPreferredMixerAttributes()
+                _statusFlow.value = BitPerfectAudioStatus.Fallback("USB DAC output error")
             }
-        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            api34Controller?.clearPreferredMixerAttributes()
+        } else {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                api34Controller?.clearPreferredMixerAttributes()
+            }
+            _statusFlow.value = if (target != null && decision is BitPerfectAudioStatus.Active) {
+                BitPerfectAudioStatus.Fallback("USB DAC rejected bit-perfect mixer attributes")
+            } else {
+                decision
+            }
         }
 
         return BitPerfectAudioOutput(
@@ -449,15 +537,19 @@ class BitPerfectUsbAudioOutputProvider(
     }
 
     override fun release() {
-        if (deviceCallbackRegistered && audioManager != null) {
-            audioManager.unregisterAudioDeviceCallback(audioDeviceCallback)
-            deviceCallbackRegistered = false
+        synchronized(deviceCallbackLock) {
+            if (deviceCallbackRegistered && audioManager != null) {
+                audioManager.unregisterAudioDeviceCallback(audioDeviceCallback)
+                deviceCallbackRegistered = false
+            }
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             api34Controller?.clearPreferredMixerAttributes()
         }
+        playbackHandler?.removeCallbacks(notifyFormatSupportRunnable)
         listeners.clear()
         playbackHandler = null
+        _statusFlow.value = BitPerfectAudioStatus.Inactive
         super.release()
     }
 
@@ -515,9 +607,62 @@ class BitPerfectUsbAudioOutputProvider(
         return maxOf(scaledBufferSize, minAligned)
     }
 
+    private fun postCoalescedFormatSupportChanged() {
+        val handler = playbackHandler
+        if (handler != null) {
+            handler.removeCallbacks(notifyFormatSupportRunnable)
+            if (Looper.myLooper() == handler.looper) {
+                notifyFormatSupportChanged()
+            } else {
+                handler.post(notifyFormatSupportRunnable)
+            }
+        } else {
+            notifyFormatSupportChanged()
+        }
+    }
+
     private fun notifyFormatSupportChanged() {
         for (listener in listeners) {
             listener.onFormatSupportChanged()
+        }
+    }
+
+    internal companion object {
+        private const val TAG = "BitPerfectUsbProvider"
+
+        fun isLossy16BitTruncation(
+            inputEncoding: Int,
+            targetEncoding: Int,
+        ): Boolean = targetEncoding == C.ENCODING_PCM_16BIT &&
+            inputEncoding != C.ENCODING_PCM_16BIT &&
+            BitPerfectPcmConverter.byteDepth(inputEncoding) > 2
+
+        fun evaluateBitPerfectDecision(
+            inputEncoding: Int,
+            target: BitPerfectTarget?,
+            deviceName: String?,
+            bitPerfectEnabled: Boolean,
+            sdkInt: Int,
+        ): BitPerfectAudioStatus {
+            if (!bitPerfectEnabled) {
+                return BitPerfectAudioStatus.Inactive
+            }
+            if (sdkInt < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                return BitPerfectAudioStatus.UnsupportedAndroidVersion
+            }
+            if (target == null) {
+                return BitPerfectAudioStatus.Fallback("No compatible bit-perfect USB DAC output")
+            }
+            if (isLossy16BitTruncation(inputEncoding, target.encoding)) {
+                return BitPerfectAudioStatus.Fallback(
+                    "USB DAC only supports 16-bit bit-perfect output; avoiding lossy truncation",
+                )
+            }
+            return BitPerfectAudioStatus.Active(
+                deviceName = deviceName?.trim()?.takeIf { it.isNotEmpty() } ?: "USB Audio",
+                sampleRateHz = target.sampleRate,
+                bitDepth = BitPerfectPcmConverter.byteDepth(target.encoding) * 8,
+            )
         }
     }
 }

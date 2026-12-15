@@ -1,25 +1,101 @@
 package dev.imashk.sono
 
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import dagger.hilt.android.AndroidEntryPoint
+import dev.imashk.sono.core.media.SonoIntents
 import dev.imashk.sono.core.ui.SonoAppShell
-import dev.imashk.sono.core.ui.theme.SonoTheme
+
+internal data class ParsedMainIntent(
+    val openNowPlaying: Boolean = false,
+    val externalAudioUri: Uri? = null,
+)
+
+internal data class ParsedMainIntentFields(
+    val openNowPlaying: Boolean = false,
+    val externalAudioUriString: String? = null,
+)
+
+internal object MainIntentParser {
+    fun parseFields(
+        action: String?,
+        dataString: String?,
+        openNowPlayingExtra: Boolean,
+    ): ParsedMainIntentFields = ParsedMainIntentFields(
+        openNowPlaying = openNowPlayingExtra,
+        externalAudioUriString = if (action == Intent.ACTION_VIEW && !dataString.isNullOrBlank()) {
+            dataString
+        } else {
+            null
+        },
+    )
+
+    fun parse(intent: Intent?): ParsedMainIntent {
+        if (intent == null) return ParsedMainIntent()
+        val fields = parseFields(
+            action = intent.action,
+            dataString = intent.dataString,
+            openNowPlayingExtra = intent.getBooleanExtra(SonoIntents.EXTRA_OPEN_NOW_PLAYING, false),
+        )
+        return ParsedMainIntent(
+            openNowPlaying = fields.openNowPlaying,
+            externalAudioUri = fields.externalAudioUriString?.let(Uri::parse),
+        )
+    }
+}
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
+
+    private var isPreferencesLoaded by mutableStateOf(false)
+    private var openNowPlayingRequestId by mutableIntStateOf(0)
+    private var externalAudioUri by mutableStateOf<Uri?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
-        installSplashScreen()
+        val splashScreen = installSplashScreen()
+        splashScreen.setKeepOnScreenCondition { !isPreferencesLoaded }
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         window.isNavigationBarContrastEnforced = false
+
+        if (savedInstanceState == null) {
+            handleIntent(intent)
+        }
+
         setContent {
-            SonoTheme {
-                SonoAppShell()
-            }
+            SonoAppShell(
+                appVersionName = BuildConfig.VERSION_NAME,
+                openNowPlayingRequestId = openNowPlayingRequestId,
+                externalAudioUri = externalAudioUri,
+                onExternalAudioHandled = { externalAudioUri = null },
+                onPreferencesLoaded = { isPreferencesLoaded = true },
+            )
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIntent(intent)
+    }
+
+    private fun handleIntent(intent: Intent?) {
+        val parsed = MainIntentParser.parse(intent)
+        if (parsed.openNowPlaying) {
+            openNowPlayingRequestId += 1
+            intent?.removeExtra(SonoIntents.EXTRA_OPEN_NOW_PLAYING)
+        }
+        if (parsed.externalAudioUri != null) {
+            externalAudioUri = parsed.externalAudioUri
         }
     }
 }

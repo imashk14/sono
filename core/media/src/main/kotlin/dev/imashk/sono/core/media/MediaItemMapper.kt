@@ -5,11 +5,14 @@ import android.os.Bundle
 import androidx.core.net.toUri
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import dev.imashk.sono.core.model.PlaybackQueueSource
+import dev.imashk.sono.core.model.PlaybackQueueSourceType
 import dev.imashk.sono.core.model.Track
 
 object MediaItemMapper {
 
     const val ROOT_ID = "sono_root"
+    const val RECENT_ID = "sono_recent"
     const val SONGS_ID = "sono_songs"
     const val ALBUMS_ID = "sono_albums"
     const val ARTISTS_ID = "sono_artists"
@@ -21,6 +24,8 @@ object MediaItemMapper {
 
     const val EXTRA_PLAYLIST_ID = "dev.imashk.sono.extra.PLAYLIST_ID"
     const val EXTRA_PLAYLIST_NAME = "dev.imashk.sono.extra.PLAYLIST_NAME"
+    const val EXTRA_QUEUE_SOURCE_TYPE = "dev.imashk.sono.extra.QUEUE_SOURCE_TYPE"
+    const val EXTRA_QUEUE_SOURCE_NAME = "dev.imashk.sono.extra.QUEUE_SOURCE_NAME"
 
     private const val ART_URI_PREFIX = "sono://art/"
 
@@ -29,7 +34,7 @@ object MediaItemMapper {
         folderArtUri: String?,
     ): String? {
         val hasArt = track.hasEmbeddedArt || !folderArtUri.isNullOrBlank()
-        return if (hasArt) "$ART_URI_PREFIX${track.id}" else null
+        return if (hasArt) "$ART_URI_PREFIX${track.id}?rev=${track.lastModified}" else null
     }
 
     fun buildTrackMetadata(
@@ -37,6 +42,7 @@ object MediaItemMapper {
         artworkUri: Uri? = null,
         playlistId: Long? = null,
         playlistName: String? = null,
+        queueSource: PlaybackQueueSource? = null,
     ): MediaMetadata = MediaMetadata.Builder()
         .setTitle(track.title)
         .setArtist(track.artistsDisplay)
@@ -53,13 +59,18 @@ object MediaItemMapper {
             if (artworkUri != null) {
                 setArtworkUri(artworkUri)
             }
-            if (playlistId != null || !playlistName.isNullOrBlank()) {
+            val cleanSourceName = queueSource?.name?.trim()?.takeIf { it.isNotEmpty() }
+            if (playlistId != null || !playlistName.isNullOrBlank() || (queueSource != null && cleanSourceName != null)) {
                 val extras = Bundle().apply {
                     if (playlistId != null && playlistId > 0L) {
                         putLong(EXTRA_PLAYLIST_ID, playlistId)
                     }
                     if (!playlistName.isNullOrBlank()) {
                         putString(EXTRA_PLAYLIST_NAME, playlistName.trim())
+                    }
+                    if (queueSource != null && cleanSourceName != null) {
+                        putString(EXTRA_QUEUE_SOURCE_TYPE, queueSource.type.name)
+                        putString(EXTRA_QUEUE_SOURCE_NAME, cleanSourceName)
                     }
                 }
                 setExtras(extras)
@@ -72,6 +83,7 @@ object MediaItemMapper {
         folderArtUri: String?,
         playlistId: Long? = null,
         playlistName: String? = null,
+        queueSource: PlaybackQueueSource? = null,
     ): MediaItem {
         val artworkUri = artworkUriString(track, folderArtUri)?.toUri()
         val metadata = buildTrackMetadata(
@@ -79,6 +91,7 @@ object MediaItemMapper {
             artworkUri = artworkUri,
             playlistId = playlistId,
             playlistName = playlistName,
+            queueSource = queueSource,
         )
 
         return MediaItem.Builder()
@@ -86,6 +99,31 @@ object MediaItemMapper {
             .setUri(track.documentUri.toUri())
             .setMediaMetadata(metadata)
             .build()
+    }
+
+    fun queueSourceFrom(mediaItem: MediaItem?): PlaybackQueueSource? {
+        val extras = mediaItem?.mediaMetadata?.extras ?: return null
+        return resolveQueueSource(
+            typeRaw = extras.getString(EXTRA_QUEUE_SOURCE_TYPE),
+            nameRaw = extras.getString(EXTRA_QUEUE_SOURCE_NAME),
+            fallbackPlaylistName = playlistNameFrom(mediaItem),
+        )
+    }
+
+    internal fun resolveQueueSource(
+        typeRaw: String?,
+        nameRaw: String?,
+        fallbackPlaylistName: String?,
+    ): PlaybackQueueSource? {
+        val name = nameRaw?.trim()?.takeIf { it.isNotEmpty() }
+        val type = typeRaw?.let { raw ->
+            PlaybackQueueSourceType.entries.find { it.name == raw }
+        }
+        if (type != null && name != null) {
+            return PlaybackQueueSource(type = type, name = name)
+        }
+        val playlistName = fallbackPlaylistName?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        return PlaybackQueueSource(type = PlaybackQueueSourceType.PLAYLIST, name = playlistName)
     }
 
     fun playlistIdFrom(mediaItem: MediaItem?): Long? {

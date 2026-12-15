@@ -4,7 +4,10 @@ import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
 import dagger.hilt.android.qualifiers.ApplicationContext
-import java.io.IOException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -12,6 +15,7 @@ import javax.inject.Singleton
 class SafLyricsWriter @Inject constructor(
     @param:ApplicationContext private val context: Context,
 ) {
+    private val writeMutexes = ConcurrentHashMap<String, Mutex>()
     /**
      * Resolves an existing `.lrc` sidecar file URI in [folderPath] if one already exists on disk
      * (useful before a full scan has populated the in-memory lyrics index).
@@ -30,20 +34,32 @@ class SafLyricsWriter @Inject constructor(
      * Writes UTF-8 `.lrc` content alongside the audio track in the SAF tree and returns the
      * resulting document URI string, or null if the folder cannot be resolved or written.
      */
-    fun writeSidecar(
+    suspend fun writeSidecar(
         treeUri: Uri,
         folderPath: String,
         cachedFolderDocId: String?,
         lrcFileName: String,
         content: String,
     ): String? {
-        val parentDocId = cachedFolderDocId ?: resolveFolderDocumentId(treeUri, folderPath) ?: return null
-        val existingUri = findChildDocumentUri(treeUri, parentDocId, lrcFileName)
-        val targetUri = existingUri ?: createLrcDocument(treeUri, parentDocId, lrcFileName) ?: return null
+        val lockKey = SafPathUtils.normalizeNfc("$folderPath/$lrcFileName").lowercase(Locale.ROOT)
+        val mutex = writeMutexes.getOrPut(lockKey) { Mutex() }
+        return mutex.withLock {
+            val parentDocId = cachedFolderDocId ?: resolveFolderDocumentId(treeUri, folderPath) ?: return@withLock null
+            val existingUri = findChildDocumentUri(treeUri, parentDocId, lrcFileName)
+            val createdNew = existingUri == null
+            val targetUri = existingUri ?: createLrcDocument(treeUri, parentDocId, lrcFileName) ?: return@withLock null
 
-        val bytes = content.toByteArray(Charsets.UTF_8)
-        writeDocumentBytes(targetUri, bytes)
-        return targetUri.toString()
+            val bytes = content.toByteArray(Charsets.UTF_8)
+            try {
+                SafFileWriter.writeBytesTruncating(context.contentResolver, targetUri, bytes)
+            } catch (t: Throwable) {
+                if (createdNew) {
+                    runCatching { DocumentsContract.deleteDocument(context.contentResolver, targetUri) }
+                }
+                throw t
+            }
+            targetUri.toString()
+        }
     }
 
     private fun resolveFolderDocumentId(treeUri: Uri, folderPath: String): String? {
@@ -132,19 +148,5 @@ class SafLyricsWriter @Inject constructor(
             "application/octet-stream",
             lrcFileName,
         )
-    }
-
-    private fun writeDocumentBytes(uri: Uri, bytes: ByteArray) {
-        val resolver = context.contentResolver
-        val stream = try {
-            resolver.openOutputStream(uri, "wt")
-        } catch (_: Exception) {
-            resolver.openOutputStream(uri, "w")
-        } ?: throw IOException("Unable to open lyrics output stream: $uri")
-
-        stream.use { output ->
-            output.write(bytes)
-            output.flush()
-        }
     }
 }

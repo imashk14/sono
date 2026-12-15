@@ -120,7 +120,7 @@ class TagMetadataMapperTest {
             existing = existing,
             edit = TrackMetadataEdit(
                 title = "  New Title  ",
-                artists = "Artist One, Artist Two, Artist One",
+                artists = "Artist One; Artist Two; Artist One",
                 album = "New Album",
                 albumArtist = "New Album Artist",
                 genres = "Electronic, Ambient",
@@ -149,6 +149,37 @@ class TagMetadataMapperTest {
         assertArrayEquals(arrayOf("-6.5 dB"), updated["REPLAYGAIN_TRACK_GAIN"])
         assertArrayEquals(arrayOf("[00:10.00]Hello"), updated["LYRICS"])
         assertArrayEquals(arrayOf("mbid-123"), updated["MUSICBRAINZ_TRACKID"])
+    }
+
+    @Test
+    fun `applyMetadataEdit preserves commas in artist names and clears ORIGINALDATE and DESCRIPTION`() {
+        val existing = PropertyMap().apply {
+            put("ARTIST", arrayOf("Old Artist"))
+            put("ORIGINALDATE", arrayOf("2015"))
+            put("DESCRIPTION", arrayOf("Old description"))
+        }
+
+        val updated = TagMetadataMapper.applyMetadataEdit(
+            existing = existing,
+            edit = TrackMetadataEdit(
+                title = "Track",
+                artists = "Tyler, The Creator; Frank Ocean",
+                album = "Album",
+                albumArtist = "",
+                genres = "Hip-Hop, Neo-Soul",
+                year = "",
+                trackNumber = "",
+                discNumber = "",
+                comment = "",
+            ),
+        )
+
+        assertArrayEquals(arrayOf("Tyler, The Creator", "Frank Ocean"), updated["ARTIST"])
+        assertArrayEquals(arrayOf("Hip-Hop", "Neo-Soul"), updated["GENRE"])
+        assertFalse(updated.containsKey("DATE"))
+        assertFalse(updated.containsKey("ORIGINALDATE"))
+        assertFalse(updated.containsKey("COMMENT"))
+        assertFalse(updated.containsKey("DESCRIPTION"))
     }
 
     @Test

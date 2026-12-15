@@ -17,7 +17,7 @@ android {
     val appVersionName = providers.gradleProperty("versionName").orNull
         ?.takeIf { it.isNotBlank() }
         ?: providers.environmentVariable("VERSION_NAME").orNull?.takeIf { it.isNotBlank() }
-        ?: "0.1.0"
+        ?: "1.0.0"
     val appVersionCode = (
         providers.gradleProperty("versionCode").orNull
             ?: providers.environmentVariable("VERSION_CODE").orNull
@@ -88,9 +88,9 @@ android {
             } else if (useDebugSigningFallback) {
                 signingConfig = signingConfigs.getByName("debug")
             }
+            isShrinkResources = true
             optimization {
                 enable = true
-                packageScope = setOf("androidx.**", "kotlin.**", "kotlinx.**")
             }
         }
     }
@@ -119,19 +119,10 @@ dependencies {
     implementation(libs.androidx.compose.ui.graphics)
     implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.compose.material3)
-    implementation(libs.androidx.compose.material.icons.extended)
     debugImplementation(libs.androidx.compose.ui.tooling)
-
-    implementation(libs.androidx.navigation3.runtime)
-    implementation(libs.androidx.navigation3.ui)
-    implementation(libs.androidx.lifecycle.viewmodel.navigation3)
-    implementation(libs.androidx.hilt.navigation.compose)
-    implementation(libs.kotlinx.serialization.json)
 
     implementation(libs.androidx.glance.appwidget)
     implementation(libs.androidx.glance.material3)
-    implementation(libs.androidx.work.runtime.ktx)
-    implementation(libs.androidx.profileinstaller)
 
     implementation(libs.hilt.android)
     ksp(libs.hilt.compiler)

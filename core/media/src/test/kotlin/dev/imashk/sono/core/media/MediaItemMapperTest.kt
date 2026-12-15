@@ -1,6 +1,8 @@
 package dev.imashk.sono.core.media
 
 import androidx.media3.common.MediaMetadata
+import dev.imashk.sono.core.model.PlaybackQueueSource
+import dev.imashk.sono.core.model.PlaybackQueueSourceType
 import dev.imashk.sono.core.model.Track
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -61,12 +63,15 @@ class MediaItemMapperTest {
     }
 
     @Test
-    fun `artworkUriString resolves sono art uri only when embedded or folder art exists`() {
-        val withEmbedded = sampleTrack(id = 5L, hasEmbeddedArt = true)
-        val withoutEmbedded = sampleTrack(id = 8L, hasEmbeddedArt = false)
+    fun `artworkUriString resolves sono art uri with revision only when embedded or folder art exists`() {
+        val withEmbedded = sampleTrack(id = 5L, hasEmbeddedArt = true).copy(lastModified = 12345L)
+        val withoutEmbedded = sampleTrack(id = 8L, hasEmbeddedArt = false).copy(lastModified = 67890L)
 
-        assertEquals("sono://art/5", MediaItemMapper.artworkUriString(withEmbedded, null))
-        assertEquals("sono://art/8", MediaItemMapper.artworkUriString(withoutEmbedded, "content://folder/cover.jpg"))
+        assertEquals("sono://art/5?rev=12345", MediaItemMapper.artworkUriString(withEmbedded, null))
+        assertEquals(
+            "sono://art/8?rev=67890",
+            MediaItemMapper.artworkUriString(withoutEmbedded, "content://folder/cover.jpg"),
+        )
         assertNull(MediaItemMapper.artworkUriString(withoutEmbedded, null))
         assertNull(MediaItemMapper.artworkUriString(withoutEmbedded, "  "))
     }
@@ -86,5 +91,34 @@ class MediaItemMapperTest {
         assertEquals(true, folder.mediaMetadata.isBrowsable)
         assertEquals(false, folder.mediaMetadata.isPlayable)
         assertEquals(MediaMetadata.MEDIA_TYPE_FOLDER_ALBUMS, folder.mediaMetadata.mediaType)
+    }
+
+    @Test
+    fun `resolveQueueSource round-trips all source types and falls back to playlistName`() {
+        for (type in PlaybackQueueSourceType.entries) {
+            val expected = PlaybackQueueSource(type = type, name = "Source ${type.name}")
+            assertEquals(
+                expected,
+                MediaItemMapper.resolveQueueSource(
+                    typeRaw = type.name,
+                    nameRaw = "  Source ${type.name}  ",
+                    fallbackPlaylistName = null,
+                ),
+            )
+        }
+
+        assertEquals(
+            PlaybackQueueSource(PlaybackQueueSourceType.PLAYLIST, "Anime/J-pop"),
+            MediaItemMapper.resolveQueueSource(
+                typeRaw = null,
+                nameRaw = null,
+                fallbackPlaylistName = "  Anime/J-pop  ",
+            ),
+        )
+
+        assertNull(MediaItemMapper.resolveQueueSource(null, null, null))
+        assertNull(MediaItemMapper.resolveQueueSource("UNKNOWN_TYPE", "Name", null))
+        assertNull(MediaItemMapper.resolveQueueSource("ALBUM", "   ", null))
+        assertNull(MediaItemMapper.queueSourceFrom(null))
     }
 }

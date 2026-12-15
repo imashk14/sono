@@ -458,6 +458,109 @@ class BitPerfectAudioTest {
         assertEquals(customParams, standardOutput.playbackParameters)
     }
 
+    @Test
+    fun `audio output consumes trailing sub-frame remainder without spinning`() {
+        val fakeDelegate = FakeAudioOutput()
+        val target = BitPerfectTarget(1, C.ENCODING_PCM_24BIT, 48_000, stereoMask)
+        val output = BitPerfectAudioOutput(
+            delegate = fakeDelegate,
+            inputEncoding = C.ENCODING_PCM_FLOAT,
+            targetEncoding = C.ENCODING_PCM_24BIT,
+            channelCount = 2,
+            activeTarget = target,
+            resolveCurrentTarget = { target },
+        )
+
+        // 1 stereo float frame (8 bytes) + 3 trailing sub-frame bytes (< inputFrameSize=8)
+        val input = ByteBuffer.allocateDirect(11).order(ByteOrder.LITTLE_ENDIAN).apply {
+            putFloat(0.25f)
+            putFloat(-0.25f)
+            put(1)
+            put(2)
+            put(3)
+            flip()
+        }
+
+        assertTrue(output.write(input, 0, 100L))
+        assertFalse(input.hasRemaining())
+        assertEquals(6, fakeDelegate.writtenBytes().size)
+    }
+
+    @Test
+    fun `write exception resets pending conversion state for clean retry`() {
+        val fakeDelegate = FakeAudioOutput()
+        val target = BitPerfectTarget(1, C.ENCODING_PCM_24BIT, 48_000, stereoMask)
+        val output = BitPerfectAudioOutput(
+            delegate = fakeDelegate,
+            inputEncoding = C.ENCODING_PCM_FLOAT,
+            targetEncoding = C.ENCODING_PCM_24BIT,
+            channelCount = 2,
+            activeTarget = target,
+            resolveCurrentTarget = { target },
+        )
+
+        val buffer = ByteBuffer.allocateDirect(8).order(ByteOrder.LITTLE_ENDIAN).apply {
+            putFloat(0.5f)
+            putFloat(-0.5f)
+            flip()
+        }
+
+        fakeDelegate.throwOnNextWrite = true
+        var threw = false
+        try {
+            output.write(buffer, 0, 10L)
+        } catch (_: AudioOutput.WriteException) {
+            threw = true
+        }
+        assertTrue(threw)
+
+        // Retrying with the same buffer should reconvert cleanly and succeed
+        fakeDelegate.throwOnNextWrite = false
+        assertTrue(output.write(buffer, 0, 10L))
+        assertEquals(6, fakeDelegate.writtenBytes().size)
+    }
+
+    @Test
+    fun `bit-perfect decision reports fallback on lossy 16-bit truncation and unsupported sdk`() {
+        assertEquals(
+            BitPerfectAudioStatus.Inactive,
+            BitPerfectUsbAudioOutputProvider.evaluateBitPerfectDecision(
+                inputEncoding = C.ENCODING_PCM_24BIT,
+                target = BitPerfectTarget(1, C.ENCODING_PCM_24BIT, 96_000, stereoMask),
+                deviceName = "DAC",
+                bitPerfectEnabled = false,
+                sdkInt = 34,
+            ),
+        )
+        assertEquals(
+            BitPerfectAudioStatus.UnsupportedAndroidVersion,
+            BitPerfectUsbAudioOutputProvider.evaluateBitPerfectDecision(
+                inputEncoding = C.ENCODING_PCM_24BIT,
+                target = BitPerfectTarget(1, C.ENCODING_PCM_24BIT, 96_000, stereoMask),
+                deviceName = "DAC",
+                bitPerfectEnabled = true,
+                sdkInt = 33,
+            ),
+        )
+        val truncation = BitPerfectUsbAudioOutputProvider.evaluateBitPerfectDecision(
+            inputEncoding = C.ENCODING_PCM_24BIT,
+            target = BitPerfectTarget(1, C.ENCODING_PCM_16BIT, 96_000, stereoMask),
+            deviceName = "DAC",
+            bitPerfectEnabled = true,
+            sdkInt = 34,
+        )
+        assertTrue(truncation is BitPerfectAudioStatus.Fallback)
+
+        val active = BitPerfectUsbAudioOutputProvider.evaluateBitPerfectDecision(
+            inputEncoding = C.ENCODING_PCM_FLOAT,
+            target = BitPerfectTarget(1, C.ENCODING_PCM_24BIT, 96_000, stereoMask),
+            deviceName = "FiiO KA13",
+            bitPerfectEnabled = true,
+            sdkInt = 34,
+        )
+        assertEquals(BitPerfectAudioStatus.Active("FiiO KA13", 96_000, 24), active)
+    }
+
     private fun readInt24Le(
         buf: ByteBuffer,
         offset: Int,
@@ -474,6 +577,7 @@ class BitPerfectAudioTest {
         var nextWriteCaps: ArrayDeque<Int> = ArrayDeque()
         var flushCount: Int = 0
         var setPlaybackParametersCalls: Int = 0
+        var throwOnNextWrite: Boolean = false
 
         fun writtenBytes(): ByteArray = out.toByteArray()
 
@@ -486,6 +590,10 @@ class BitPerfectAudioTest {
             encodedAccessUnitCount: Int,
             presentationTimeUs: Long,
         ): Boolean {
+            if (throwOnNextWrite) {
+                throwOnNextWrite = false
+                throw AudioOutput.WriteException(1, false)
+            }
             val remaining = buffer.remaining()
             val cap = if (nextWriteCaps.isEmpty()) remaining else minOf(remaining, nextWriteCaps.removeFirst())
             if (cap > 0) {
