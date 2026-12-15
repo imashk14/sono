@@ -78,12 +78,15 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import dev.imashk.sono.core.ui.coil.TrackCoverRequest
 import dev.imashk.sono.core.ui.model.OrbitalArtworkPalette
 import dev.imashk.sono.core.ui.model.SonoArtworkPalettes
 import dev.imashk.sono.core.ui.model.UiPlaylist
 import dev.imashk.sono.core.ui.model.UiPlaylistCover
+import dev.imashk.sono.core.ui.model.UiTrack
 import dev.imashk.sono.core.ui.theme.SonoSpacing
 import java.io.File
+import java.util.Locale
 
 @Immutable
 data class PlaylistIconPreset(
@@ -264,19 +267,41 @@ data class PlaylistArtworkTile(
     val palette: OrbitalArtworkPalette,
 )
 
-fun resolvePlaylistArtworkTiles(playlist: UiPlaylist): List<PlaylistArtworkTile> {
-    val uniqueFromEntries = playlist.entries
-        .mapNotNull { entry ->
-            val track = entry.track ?: return@mapNotNull null
-            val model = track.artworkModel ?: return@mapNotNull null
-            PlaylistArtworkTile(model = model, palette = track.artworkPalette)
+private fun UiTrack.artworkDistinctKey(): Any? {
+    val model = artworkModel ?: return null
+    return when (model) {
+        is TrackCoverRequest -> {
+            album.trim().lowercase(Locale.ROOT).takeIf { it.isNotEmpty() }
+                ?: model.folderArtUri?.takeIf { it.isNotBlank() }
+                ?: folderPath.trim().lowercase(Locale.ROOT).takeIf { it.isNotEmpty() }
+                ?: model
         }
-        .distinctBy { it.model }
+        else -> model
+    }
+}
+
+fun resolveTrackArtworkTiles(tracks: List<UiTrack>): List<PlaylistArtworkTile> {
+    val unique = tracks
+        .mapNotNull { track ->
+            val model = track.artworkModel ?: return@mapNotNull null
+            val key = track.artworkDistinctKey() ?: return@mapNotNull null
+            key to PlaylistArtworkTile(model = model, palette = track.artworkPalette)
+        }
+        .distinctBy { it.first }
+        .map { it.second }
         .take(4)
 
     return when {
-        uniqueFromEntries.size >= 4 -> uniqueFromEntries
-        uniqueFromEntries.isNotEmpty() -> listOf(uniqueFromEntries.first())
+        unique.size >= 4 -> unique
+        unique.isNotEmpty() -> listOf(unique.first())
+        else -> emptyList()
+    }
+}
+
+fun resolvePlaylistArtworkTiles(playlist: UiPlaylist): List<PlaylistArtworkTile> {
+    val fromEntries = resolveTrackArtworkTiles(playlist.entries.mapNotNull { it.track })
+    return when {
+        fromEntries.isNotEmpty() -> fromEntries
         playlist.artworkModel != null -> listOf(
             PlaylistArtworkTile(
                 model = playlist.artworkModel,
@@ -324,79 +349,99 @@ fun PlaylistArtworkContent(
         }
 
         null -> {
-            when {
-                tiles.size >= 4 -> {
-                    Column(
-                        modifier = modifier,
-                        verticalArrangement = Arrangement.spacedBy(mosaicGap),
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(mosaicGap),
-                        ) {
-                            TrackArtwork(
-                                palette = tiles[0].palette,
-                                artworkModel = tiles[0].model,
-                                contentDescription = null,
-                                cornerRadius = 0.dp,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxHeight(),
-                            )
-                            TrackArtwork(
-                                palette = tiles[1].palette,
-                                artworkModel = tiles[1].model,
-                                contentDescription = null,
-                                cornerRadius = 0.dp,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxHeight(),
-                            )
-                        }
-                        Row(
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(mosaicGap),
-                        ) {
-                            TrackArtwork(
-                                palette = tiles[2].palette,
-                                artworkModel = tiles[2].model,
-                                contentDescription = null,
-                                cornerRadius = 0.dp,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxHeight(),
-                            )
-                            TrackArtwork(
-                                palette = tiles[3].palette,
-                                artworkModel = tiles[3].model,
-                                contentDescription = null,
-                                cornerRadius = 0.dp,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxHeight(),
-                            )
-                        }
-                    }
-                }
+            PlaylistTileMosaicContent(
+                tiles = tiles,
+                contentDescription = contentDescription,
+                modifier = modifier,
+                mosaicGap = mosaicGap,
+            )
+        }
+    }
+}
 
-                tiles.size == 1 -> {
+@Composable
+fun PlaylistTileMosaicContent(
+    tiles: List<PlaylistArtworkTile>,
+    contentDescription: String?,
+    modifier: Modifier = Modifier,
+    mosaicGap: Dp = 2.dp,
+) {
+    when {
+        tiles.size >= 4 -> {
+            Column(
+                modifier = modifier,
+                verticalArrangement = Arrangement.spacedBy(mosaicGap),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(mosaicGap),
+                ) {
                     TrackArtwork(
                         palette = tiles[0].palette,
                         artworkModel = tiles[0].model,
-                        contentDescription = contentDescription,
+                        contentDescription = null,
                         cornerRadius = 0.dp,
-                        modifier = modifier,
+                        enforceSquareAspectRatio = false,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight(),
+                    )
+                    TrackArtwork(
+                        palette = tiles[1].palette,
+                        artworkModel = tiles[1].model,
+                        contentDescription = null,
+                        cornerRadius = 0.dp,
+                        enforceSquareAspectRatio = false,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight(),
                     )
                 }
-
-                else -> {
-                    PlaylistGeometricPlaceholder(modifier = modifier)
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(mosaicGap),
+                ) {
+                    TrackArtwork(
+                        palette = tiles[2].palette,
+                        artworkModel = tiles[2].model,
+                        contentDescription = null,
+                        cornerRadius = 0.dp,
+                        enforceSquareAspectRatio = false,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight(),
+                    )
+                    TrackArtwork(
+                        palette = tiles[3].palette,
+                        artworkModel = tiles[3].model,
+                        contentDescription = null,
+                        cornerRadius = 0.dp,
+                        enforceSquareAspectRatio = false,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight(),
+                    )
                 }
             }
+        }
+
+        tiles.size == 1 -> {
+            TrackArtwork(
+                palette = tiles[0].palette,
+                artworkModel = tiles[0].model,
+                contentDescription = contentDescription,
+                cornerRadius = 0.dp,
+                enforceSquareAspectRatio = false,
+                modifier = modifier,
+            )
+        }
+
+        else -> {
+            PlaylistGeometricPlaceholder(modifier = modifier)
         }
     }
 }

@@ -2,6 +2,7 @@ package dev.imashk.sono.core.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -14,9 +15,12 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -65,6 +69,8 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -75,12 +81,24 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.onLongClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
@@ -92,6 +110,11 @@ import androidx.graphics.shapes.Morph
 import dev.imashk.sono.core.ui.model.UiTrack
 import dev.imashk.sono.core.ui.model.formatDuration
 import dev.imashk.sono.core.ui.theme.SonoSpacing
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlin.math.abs
+import kotlin.math.hypot
 
 enum class SonoTopLevelTab(
     val label: String,
@@ -466,6 +489,9 @@ fun SonoFloatingBottomBar(
     onNowPlayingClick: () -> Unit,
     modifier: Modifier = Modifier,
     currentTrack: UiTrack? = null,
+    onTogglePlayPause: () -> Unit = {},
+    onSkipPrevious: () -> Unit = {},
+    onSkipNext: () -> Unit = {},
 ) {
     val spatialSpec = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
     val effectsSpec = MaterialTheme.motionScheme.fastEffectsSpec<Color>()
@@ -570,6 +596,9 @@ fun SonoFloatingBottomBar(
             currentTrack = currentTrack,
             isPlaying = isPlaying,
             onClick = onNowPlayingClick,
+            onTogglePlayPause = onTogglePlayPause,
+            onSkipPrevious = onSkipPrevious,
+            onSkipNext = onSkipNext,
             modifier = Modifier.size(62.dp),
         )
     }
@@ -691,6 +720,7 @@ fun SonoNavigationRail(
     onNowPlayingClick: () -> Unit,
     modifier: Modifier = Modifier,
     currentTrack: UiTrack? = null,
+    onTogglePlayPause: () -> Unit = {},
 ) {
     NavigationRail(
         modifier = modifier,
@@ -701,6 +731,7 @@ fun SonoNavigationRail(
                 currentTrack = currentTrack,
                 isPlaying = isPlaying,
                 onClick = onNowPlayingClick,
+                onTogglePlayPause = onTogglePlayPause,
                 modifier = Modifier.size(56.dp),
             )
         },
@@ -734,6 +765,9 @@ private fun NowPlayingOrbTrigger(
     currentTrack: UiTrack?,
     isPlaying: Boolean,
     onClick: () -> Unit,
+    onTogglePlayPause: () -> Unit = {},
+    onSkipPrevious: () -> Unit = {},
+    onSkipNext: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val morph = remember {
@@ -760,17 +794,167 @@ private fun NowPlayingOrbTrigger(
         0f
     }
 
+    val density = LocalDensity.current
+    val haptic = LocalHapticFeedback.current
+    val coroutineScope = rememberCoroutineScope()
+    val dragOffsetX = remember { Animatable(0f) }
+    val pressScale = remember { Animatable(1f) }
+    val holdProgress = remember { Animatable(0f) }
+    val snapBackSpec = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
+    val snapBackSpecState = rememberUpdatedState(snapBackSpec)
+    val hasTrackState = rememberUpdatedState(currentTrack != null)
+    val onClickState = rememberUpdatedState(onClick)
+    val onTogglePlayPauseState = rememberUpdatedState(onTogglePlayPause)
+    val onSkipPreviousState = rememberUpdatedState(onSkipPrevious)
+    val onSkipNextState = rememberUpdatedState(onSkipNext)
+    val maxDragPx = with(density) { 18.dp.toPx() }
+    val distanceThresholdPx = with(density) { 11.dp.toPx() }
+    val minFlingDragPx = with(density) { 4.dp.toPx() }
+    val flingVelocityThresholdPx = with(density) { 260.dp.toPx() }
+    val holdRingColor = MaterialTheme.colorScheme.primary
+
     Box(
         modifier = modifier
             .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-            .semantics {
-                contentDescription = "Open Now Playing"
+            .graphicsLayer {
+                translationX = dragOffsetX.value
+                scaleX = pressScale.value
+                scaleY = pressScale.value
             }
-            .clickable(
-                role = Role.Button,
-                onClickLabel = "Open Now Playing",
-                onClick = onClick,
-            ),
+            .pointerInput(Unit) {
+                val velocityTracker = VelocityTracker()
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val horizontalSlopPx = viewConfiguration.touchSlop * 0.5f
+                    var totalDx = 0f
+                    var totalDy = 0f
+                    var totalDistance = 0f
+                    var isDragging = false
+                    var longPressTriggered = false
+                    var runningOffset = dragOffsetX.value
+
+                    val holdJob: Job? = if (hasTrackState.value) {
+                        coroutineScope.launch {
+                            delay(100)
+                            val scaleJob = launch {
+                                pressScale.animateTo(0.86f, animationSpec = tween(320))
+                            }
+                            holdProgress.animateTo(
+                                targetValue = 1f,
+                                animationSpec = tween(durationMillis = 320, easing = LinearEasing),
+                            )
+                            scaleJob.cancel()
+                            longPressTriggered = true
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onTogglePlayPauseState.value.invoke()
+                            holdProgress.snapTo(0f)
+                            pressScale.animateTo(1f, animationSpec = snapBackSpecState.value)
+                        }
+                    } else {
+                        null
+                    }
+
+                    var pointerUp = false
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (change.changedToUpIgnoreConsumed()) {
+                            if (isDragging || longPressTriggered) {
+                                change.consume()
+                            }
+                            pointerUp = true
+                            break
+                        }
+
+                        val delta = change.positionChange()
+                        if (!isDragging && !longPressTriggered) {
+                            totalDx += delta.x
+                            totalDy += delta.y
+                            totalDistance = hypot(totalDx, totalDy)
+                            if (
+                                hasTrackState.value &&
+                                abs(totalDx) >= horizontalSlopPx &&
+                                abs(totalDx) >= abs(totalDy) * 0.75f
+                            ) {
+                                isDragging = true
+                                holdJob?.cancel()
+                                velocityTracker.resetTracking()
+                                change.consume()
+                                velocityTracker.addPosition(change.uptimeMillis, change.position)
+                                runningOffset = (runningOffset + totalDx).coerceIn(-maxDragPx, maxDragPx)
+                                coroutineScope.launch {
+                                    holdProgress.snapTo(0f)
+                                    pressScale.snapTo(1f)
+                                    dragOffsetX.snapTo(runningOffset)
+                                }
+                            } else if (totalDistance > viewConfiguration.touchSlop) {
+                                holdJob?.cancel()
+                                coroutineScope.launch {
+                                    holdProgress.snapTo(0f)
+                                    pressScale.animateTo(1f, animationSpec = snapBackSpecState.value)
+                                }
+                            }
+                        } else if (isDragging) {
+                            change.consume()
+                            velocityTracker.addPosition(change.uptimeMillis, change.position)
+                            runningOffset = (runningOffset + delta.x).coerceIn(-maxDragPx, maxDragPx)
+                            coroutineScope.launch {
+                                dragOffsetX.snapTo(runningOffset)
+                            }
+                        }
+                    }
+
+                    holdJob?.cancel()
+                    coroutineScope.launch {
+                        holdProgress.snapTo(0f)
+                        if (pressScale.value != 1f) {
+                            pressScale.animateTo(1f, animationSpec = snapBackSpecState.value)
+                        }
+                    }
+
+                    if (isDragging) {
+                        if (hasTrackState.value) {
+                            val velocityX = velocityTracker.calculateVelocity().x
+                            when {
+                                runningOffset <= -distanceThresholdPx ||
+                                    (runningOffset <= -minFlingDragPx && velocityX <= -flingVelocityThresholdPx) -> {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onSkipNextState.value.invoke()
+                                }
+
+                                runningOffset >= distanceThresholdPx ||
+                                    (runningOffset >= minFlingDragPx && velocityX >= flingVelocityThresholdPx) -> {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onSkipPreviousState.value.invoke()
+                                }
+                            }
+                        }
+                        coroutineScope.launch {
+                            dragOffsetX.animateTo(0f, animationSpec = snapBackSpecState.value)
+                        }
+                    } else if (pointerUp && !longPressTriggered && totalDistance <= viewConfiguration.touchSlop) {
+                        onClickState.value.invoke()
+                    }
+                }
+            }
+            .semantics {
+                role = Role.Button
+                contentDescription = if (currentTrack != null) {
+                    "Open Now Playing. Hold to ${if (isPlaying) "pause" else "play"}"
+                } else {
+                    "Open Now Playing"
+                }
+                onClick(label = "Open Now Playing") {
+                    onClickState.value.invoke()
+                    true
+                }
+                if (currentTrack != null) {
+                    onLongClick(label = if (isPlaying) "Pause" else "Play") {
+                        onTogglePlayPauseState.value.invoke()
+                        true
+                    }
+                }
+            },
         contentAlignment = Alignment.Center,
     ) {
         Box(
@@ -863,6 +1047,19 @@ private fun NowPlayingOrbTrigger(
                         modifier = Modifier.size(11.dp),
                     )
                 }
+            }
+        }
+
+        if (holdProgress.value > 0.01f) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val strokeWidth = 3.dp.toPx()
+                drawArc(
+                    color = holdRingColor,
+                    startAngle = -90f,
+                    sweepAngle = 360f * holdProgress.value,
+                    useCenter = false,
+                    style = Stroke(width = strokeWidth, cap = StrokeCap.Round),
+                )
             }
         }
     }

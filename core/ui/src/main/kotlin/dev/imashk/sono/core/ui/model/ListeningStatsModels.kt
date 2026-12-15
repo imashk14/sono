@@ -6,7 +6,6 @@ import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
-import java.time.format.TextStyle
 import java.util.Locale
 
 enum class StatsTimeRange(val label: String) {
@@ -124,7 +123,6 @@ data class TimeOfDayPatterns(
     val dayParts: List<DayPartStat> = emptyList(),
     val hourlyBuckets: List<HourlyListeningBucket> = emptyList(),
     val peakDayPart: DayPart? = null,
-    val peakDayOfWeek: DayOfWeek? = null,
     val peakSlotLabel: String? = null,
 ) {
     val hasData: Boolean
@@ -136,7 +134,6 @@ data class AutoTimePlaylist(
     val slotKey: String,
     val title: String,
     val subtitle: String,
-    val dayOfWeek: DayOfWeek?,
     val dayPart: DayPart,
     val isCurrentSlot: Boolean,
     val trackIds: List<Long>,
@@ -186,8 +183,8 @@ object ListeningStatsCalculator {
     private const val COMPLETION_BONUS_MS = 30_000L
     private const val MIN_DISTINCT_TRACKS_FOR_AUTO_MIX = 2
     private const val MAX_TRACKS_PER_AUTO_MIX = 25
-    private const val MAX_SPECIFIC_AUTO_MIXES = 6
-    private const val MAX_FALLBACK_AUTO_MIXES = 4
+    private const val MAX_TOP_STATS = 5
+    private val WEEKDAY_INITIALS = listOf("M", "T", "W", "T", "F", "S", "S")
 
     fun computeSnapshot(
         events: List<ListeningEvent>,
@@ -207,9 +204,7 @@ object ListeningStatsCalculator {
         val filtered = events.filter { it.playedAtMs >= cutoffMs }
         val streakDays = computeStreakDays(events = events, nowMs = nowMs, zoneId = zoneId)
         val dailyActivity = computeDailyActivity(
-            events = events,
-            dayCount = 7,
-            nowMs = nowMs,
+            events = filtered,
             zoneId = zoneId,
         )
 
@@ -250,7 +245,7 @@ object ListeningStatsCalculator {
                     .thenByDescending { it.totalDurationMs }
                     .thenBy(String.CASE_INSENSITIVE_ORDER) { it.title },
             )
-            .take(10)
+            .take(MAX_TOP_STATS)
 
         val topAlbums = filtered
             .groupBy { it.albumKey }
@@ -273,7 +268,7 @@ object ListeningStatsCalculator {
                     .thenByDescending { it.playCount }
                     .thenBy(String.CASE_INSENSITIVE_ORDER) { it.title },
             )
-            .take(6)
+            .take(MAX_TOP_STATS)
 
         val topArtists = filtered
             .groupBy { it.artistName.trim().lowercase(Locale.ROOT) }
@@ -295,7 +290,7 @@ object ListeningStatsCalculator {
                     .thenByDescending { it.playCount }
                     .thenBy(String.CASE_INSENSITIVE_ORDER) { it.name },
             )
-            .take(6)
+            .take(MAX_TOP_STATS)
 
         val topGenres = computeTopGenres(
             events = filtered,
@@ -380,7 +375,7 @@ object ListeningStatsCalculator {
                     .thenByDescending { it.playCount }
                     .thenBy(String.CASE_INSENSITIVE_ORDER) { it.name },
             )
-            .take(6)
+            .take(MAX_TOP_STATS)
     }
 
     private fun computeTopPlaylists(
@@ -416,7 +411,7 @@ object ListeningStatsCalculator {
                     .thenByDescending { it.playCount }
                     .thenBy(String.CASE_INSENSITIVE_ORDER) { it.name },
             )
-            .take(6)
+            .take(MAX_TOP_STATS)
     }
 
     private fun computeTimeOfDayPatterns(
@@ -432,8 +427,6 @@ object ListeningStatsCalculator {
         val dayPartDurations = LongArray(DayPart.entries.size)
         val dayPartCompleted = IntArray(DayPart.entries.size)
         val dayPartTotal = IntArray(DayPart.entries.size)
-
-        val slotDurations = HashMap<Pair<DayOfWeek, DayPart>, Long>()
 
         for (event in events) {
             val zoned = Instant.ofEpochMilli(event.playedAtMs).atZone(zoneId)
@@ -452,9 +445,6 @@ object ListeningStatsCalculator {
             if (event.completed) {
                 dayPartCompleted[dayPart.ordinal] += 1
             }
-
-            val slot = zoned.dayOfWeek to dayPart
-            slotDurations[slot] = (slotDurations[slot] ?: 0L) + duration
         }
 
         val totalDuration = dayPartDurations.sum()
@@ -494,26 +484,19 @@ object ListeningStatsCalculator {
             ?.takeIf { it.totalDurationMs > 0L || it.playCount > 0 }
             ?.dayPart
 
-        val peakSlot = slotDurations.entries
-            .maxByOrNull { it.value }
-            ?.key
-
-        val peakSlotLabel = peakSlot?.let { (dayOfWeek, part) ->
-            val dayName = dayOfWeek.getDisplayName(TextStyle.FULL, Locale.ENGLISH)
-            val partPlural = when (part) {
-                DayPart.MORNING -> "mornings"
-                DayPart.AFTERNOON -> "afternoons"
-                DayPart.EVENING -> "evenings"
-                DayPart.LATE_NIGHT -> "late nights"
+        val peakSlotLabel = peakDayPart?.let { part ->
+            when (part) {
+                DayPart.MORNING -> "in the morning"
+                DayPart.AFTERNOON -> "in the afternoon"
+                DayPart.EVENING -> "in the evening"
+                DayPart.LATE_NIGHT -> "late at night"
             }
-            "$dayName $partPlural"
         }
 
         return TimeOfDayPatterns(
             dayParts = dayPartStats,
             hourlyBuckets = hourlyBuckets,
             peakDayPart = peakDayPart,
-            peakDayOfWeek = peakSlot?.first,
             peakSlotLabel = peakSlotLabel,
         )
     }
@@ -536,21 +519,16 @@ object ListeningStatsCalculator {
         if (events.isEmpty() || tracksById.isEmpty()) return emptyList()
 
         val nowZoned = Instant.ofEpochMilli(nowMs).atZone(zoneId)
-        val currentDayOfWeek = nowZoned.dayOfWeek
         val currentDayPart = DayPart.fromHour(nowZoned.hour)
 
-        val specificScores = HashMap<Pair<DayOfWeek, DayPart>, HashMap<Long, TrackSlotScore>>()
-        val specificSlotStats = HashMap<Pair<DayOfWeek, DayPart>, LongArray>() // [0]=duration, [1]=plays
-
-        val generalScores = HashMap<DayPart, HashMap<Long, TrackSlotScore>>()
-        val generalSlotStats = HashMap<DayPart, LongArray>()
+        val scoresByDayPart = HashMap<DayPart, HashMap<Long, TrackSlotScore>>()
+        val slotStatsByDayPart = HashMap<DayPart, LongArray>() // [0]=duration, [1]=plays
 
         for (event in events) {
             val trackId = event.trackId ?: continue
             val track = tracksById[trackId] ?: continue
 
             val zoned = Instant.ofEpochMilli(event.playedAtMs).atZone(zoneId)
-            val dayOfWeek = zoned.dayOfWeek
             val dayPart = DayPart.fromHour(zoned.hour)
 
             val ageDays = ((nowMs - event.playedAtMs).coerceAtLeast(0L) / DAY_MS)
@@ -563,83 +541,33 @@ object ListeningStatsCalculator {
             val baseScore = duration.toDouble() + if (event.completed) COMPLETION_BONUS_MS.toDouble() else 0.0
             val weighted = baseScore * recencyWeight
 
-            val specificKey = dayOfWeek to dayPart
-            val specificTrackMap = specificScores.getOrPut(specificKey) { HashMap() }
-            val specificEntry = specificTrackMap.getOrPut(trackId) { TrackSlotScore(track = track) }
-            specificEntry.weightedScore += weighted
-            specificEntry.totalDurationMs += duration
-            specificEntry.eventCount += 1
-            if (event.completed) specificEntry.completedPlays += 1
-            if (event.playedAtMs > specificEntry.latestPlayedAtMs) {
-                specificEntry.latestPlayedAtMs = event.playedAtMs
+            val trackMap = scoresByDayPart.getOrPut(dayPart) { HashMap() }
+            val entry = trackMap.getOrPut(trackId) { TrackSlotScore(track = track) }
+            entry.weightedScore += weighted
+            entry.totalDurationMs += duration
+            entry.eventCount += 1
+            if (event.completed) entry.completedPlays += 1
+            if (event.playedAtMs > entry.latestPlayedAtMs) {
+                entry.latestPlayedAtMs = event.playedAtMs
             }
 
-            val specificAgg = specificSlotStats.getOrPut(specificKey) { LongArray(2) }
-            specificAgg[0] += duration
-            specificAgg[1] += if (event.completed) 1L else 0L
-
-            val generalTrackMap = generalScores.getOrPut(dayPart) { HashMap() }
-            val generalEntry = generalTrackMap.getOrPut(trackId) { TrackSlotScore(track = track) }
-            generalEntry.weightedScore += weighted
-            generalEntry.totalDurationMs += duration
-            generalEntry.eventCount += 1
-            if (event.completed) generalEntry.completedPlays += 1
-            if (event.playedAtMs > generalEntry.latestPlayedAtMs) {
-                generalEntry.latestPlayedAtMs = event.playedAtMs
-            }
-
-            val generalAgg = generalSlotStats.getOrPut(dayPart) { LongArray(2) }
-            generalAgg[0] += duration
-            generalAgg[1] += if (event.completed) 1L else 0L
+            val agg = slotStatsByDayPart.getOrPut(dayPart) { LongArray(2) }
+            agg[0] += duration
+            agg[1] += if (event.completed) 1L else 0L
         }
 
-        val specificPlaylists = specificScores.entries
-            .filter { (_, trackMap) -> trackMap.size >= MIN_DISTINCT_TRACKS_FOR_AUTO_MIX }
-            .map { (slot, trackMap) ->
-                val (dayOfWeek, dayPart) = slot
-                val rankedTracks = rankTracksForSlot(trackMap.values)
-                val stats = specificSlotStats[slot] ?: LongArray(2)
-                val totalEventsInSlot = trackMap.values.sumOf { it.eventCount }
-                val totalPlays = stats[1].toInt().takeIf { it > 0 } ?: totalEventsInSlot
-                val dayName = dayOfWeek.getDisplayName(TextStyle.FULL, Locale.ENGLISH)
-                val isCurrent = dayOfWeek == currentDayOfWeek && dayPart == currentDayPart
-                AutoTimePlaylist(
-                    slotKey = "${dayOfWeek.name}_${dayPart.name}",
-                    title = "$dayName ${dayPart.label}",
-                    subtitle = "${dayPart.hourRangeLabel} · Most played on ${dayName}s",
-                    dayOfWeek = dayOfWeek,
-                    dayPart = dayPart,
-                    isCurrentSlot = isCurrent,
-                    trackIds = rankedTracks.map { it.id },
-                    tracks = rankedTracks,
-                    totalPlaysInSlot = totalPlays,
-                    totalDurationInSlotMs = stats[0],
-                )
-            }
-            .sortedWith(
-                compareByDescending<AutoTimePlaylist> { it.isCurrentSlot }
-                    .thenByDescending { it.totalDurationInSlotMs }
-                    .thenByDescending { it.totalPlaysInSlot },
-            )
-            .take(MAX_SPECIFIC_AUTO_MIXES)
-
-        if (specificPlaylists.isNotEmpty()) {
-            return specificPlaylists
-        }
-
-        return generalScores.entries
+        return scoresByDayPart.entries
             .filter { (_, trackMap) -> trackMap.size >= MIN_DISTINCT_TRACKS_FOR_AUTO_MIX }
             .map { (dayPart, trackMap) ->
                 val rankedTracks = rankTracksForSlot(trackMap.values)
-                val stats = generalSlotStats[dayPart] ?: LongArray(2)
+                val stats = slotStatsByDayPart[dayPart] ?: LongArray(2)
                 val totalEventsInSlot = trackMap.values.sumOf { it.eventCount }
                 val totalPlays = stats[1].toInt().takeIf { it > 0 } ?: totalEventsInSlot
                 val isCurrent = dayPart == currentDayPart
                 AutoTimePlaylist(
-                    slotKey = "ANY_${dayPart.name}",
+                    slotKey = dayPart.name,
                     title = "${dayPart.label} Mix",
                     subtitle = "${dayPart.hourRangeLabel} · Based on your ${dayPart.label.lowercase(Locale.ROOT)} plays",
-                    dayOfWeek = null,
                     dayPart = dayPart,
                     isCurrentSlot = isCurrent,
                     trackIds = rankedTracks.map { it.id },
@@ -653,7 +581,6 @@ object ListeningStatsCalculator {
                     .thenByDescending { it.totalDurationInSlotMs }
                     .thenByDescending { it.totalPlaysInSlot },
             )
-            .take(MAX_FALLBACK_AUTO_MIXES)
     }
 
     private fun rankTracksForSlot(entries: Collection<TrackSlotScore>): List<UiTrack> =
@@ -755,21 +682,15 @@ object ListeningStatsCalculator {
 
     private fun computeDailyActivity(
         events: List<ListeningEvent>,
-        dayCount: Int,
-        nowMs: Long,
         zoneId: ZoneId,
     ): List<DailyListeningBucket> {
-        val today = Instant.ofEpochMilli(nowMs).atZone(zoneId).toLocalDate()
-        val startDate = today.minusDays((dayCount - 1).toLong())
-        val byDate = events
-            .groupBy { Instant.ofEpochMilli(it.playedAtMs).atZone(zoneId).toLocalDate() }
+        val byWeekday = events
+            .groupBy { Instant.ofEpochMilli(it.playedAtMs).atZone(zoneId).dayOfWeek }
 
-        return (0 until dayCount).map { offset ->
-            val date = startDate.plusDays(offset.toLong())
-            val dayEvents = byDate[date].orEmpty()
-            val label = date.dayOfWeek.getDisplayName(TextStyle.NARROW, Locale.getDefault())
+        return DayOfWeek.entries.mapIndexed { index, dayOfWeek ->
+            val dayEvents = byWeekday[dayOfWeek].orEmpty()
             DailyListeningBucket(
-                dayLabel = label,
+                dayLabel = WEEKDAY_INITIALS[index],
                 durationMs = dayEvents.sumOf { it.durationListenedMs.coerceAtLeast(0L) },
                 playCount = dayEvents.count { it.completed }.takeIf { it > 0 } ?: dayEvents.size,
             )

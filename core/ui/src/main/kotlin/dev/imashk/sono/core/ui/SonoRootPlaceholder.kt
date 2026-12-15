@@ -637,6 +637,7 @@ fun SonoAppContent(
                     currentTrack = uiState.playback.currentTrack,
                     onTabSelected = selectTab,
                     onNowPlayingClick = { navState.navigate(SonoRoute.NowPlaying) },
+                    onTogglePlayPause = onTogglePlayPause,
                 )
             }
 
@@ -719,6 +720,7 @@ fun SonoAppContent(
                                 onClearSearch = { onSearchQueryChange("") },
                                 onContinueCardClick = { navState.navigate(SonoRoute.NowPlaying) },
                                 onTogglePlayPause = onTogglePlayPause,
+                                onSkipPrevious = onSwipePrevious,
                                 onSkipNext = onSkipNext,
                                 onShuffleAll = onShuffleAll,
                                 onPlayFavorites = onPlayFavorites,
@@ -1081,6 +1083,9 @@ fun SonoAppContent(
                         currentTrack = uiState.playback.currentTrack,
                         onTabSelected = selectTab,
                         onNowPlayingClick = { navState.navigate(SonoRoute.NowPlaying) },
+                        onTogglePlayPause = onTogglePlayPause,
+                        onSkipPrevious = onSwipePrevious,
+                        onSkipNext = onSkipNext,
                     )
                 }
             }

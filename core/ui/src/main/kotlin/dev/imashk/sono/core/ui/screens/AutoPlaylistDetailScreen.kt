@@ -56,13 +56,12 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.window.core.layout.WindowSizeClass
-import dev.imashk.sono.core.ui.components.PlaylistGeometricPlaceholder
-import dev.imashk.sono.core.ui.components.TrackArtwork
+import dev.imashk.sono.core.ui.components.PlaylistTileMosaicContent
 import dev.imashk.sono.core.ui.components.TrackListRow
+import dev.imashk.sono.core.ui.components.resolveTrackArtworkTiles
 import dev.imashk.sono.core.ui.components.segmentedListItemShape
 import dev.imashk.sono.core.ui.model.AutoTimePlaylist
 import dev.imashk.sono.core.ui.model.DayPart
-import dev.imashk.sono.core.ui.model.OrbitalArtworkPalette
 import dev.imashk.sono.core.ui.model.UiTrack
 import dev.imashk.sono.core.ui.model.formatListeningDuration
 import dev.imashk.sono.core.ui.theme.LocalSonoBottomPadding
@@ -75,11 +74,6 @@ internal fun DayPart.icon(): ImageVector = when (this) {
     DayPart.LATE_NIGHT -> Icons.Rounded.Bedtime
 }
 
-private data class MixArtworkTile(
-    val model: Any?,
-    val palette: OrbitalArtworkPalette,
-)
-
 @Composable
 internal fun AutoTimePlaylistArtwork(
     tracks: List<UiTrack>,
@@ -87,94 +81,13 @@ internal fun AutoTimePlaylistArtwork(
     modifier: Modifier = Modifier,
 ) {
     val mosaicTiles = remember(tracks) {
-        val unique = tracks
-            .mapNotNull { track ->
-                val model = track.artworkModel ?: return@mapNotNull null
-                MixArtworkTile(model = model, palette = track.artworkPalette)
-            }
-            .distinctBy { it.model }
-            .take(4)
-
-        when {
-            unique.size >= 4 -> unique
-            unique.isNotEmpty() -> listOf(unique.first())
-            else -> emptyList()
-        }
+        resolveTrackArtworkTiles(tracks)
     }
-
-    when {
-        mosaicTiles.size >= 4 -> {
-            Column(
-                modifier = modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                Row(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    TrackArtwork(
-                        palette = mosaicTiles[0].palette,
-                        artworkModel = mosaicTiles[0].model,
-                        contentDescription = null,
-                        cornerRadius = 0.dp,
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight(),
-                    )
-                    TrackArtwork(
-                        palette = mosaicTiles[1].palette,
-                        artworkModel = mosaicTiles[1].model,
-                        contentDescription = null,
-                        cornerRadius = 0.dp,
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight(),
-                    )
-                }
-                Row(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    TrackArtwork(
-                        palette = mosaicTiles[2].palette,
-                        artworkModel = mosaicTiles[2].model,
-                        contentDescription = null,
-                        cornerRadius = 0.dp,
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight(),
-                    )
-                    TrackArtwork(
-                        palette = mosaicTiles[3].palette,
-                        artworkModel = mosaicTiles[3].model,
-                        contentDescription = null,
-                        cornerRadius = 0.dp,
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight(),
-                    )
-                }
-            }
-        }
-
-        mosaicTiles.size == 1 -> {
-            TrackArtwork(
-                palette = mosaicTiles[0].palette,
-                artworkModel = mosaicTiles[0].model,
-                contentDescription = contentDescription,
-                cornerRadius = 0.dp,
-                modifier = modifier.fillMaxSize(),
-            )
-        }
-
-        else -> {
-            PlaylistGeometricPlaceholder(modifier = modifier.fillMaxSize())
-        }
-    }
+    PlaylistTileMosaicContent(
+        tiles = mosaicTiles,
+        contentDescription = contentDescription,
+        modifier = modifier.fillMaxSize(),
+    )
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)

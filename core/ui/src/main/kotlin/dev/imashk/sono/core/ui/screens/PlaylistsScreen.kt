@@ -694,7 +694,7 @@ private fun AutoTimePlaylistCard(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(140.dp),
+                    .aspectRatio(1f),
             ) {
                 AutoTimePlaylistArtwork(
                     tracks = mix.tracks,

@@ -209,10 +209,12 @@ internal fun evaluateSwipeSkip(
     flingVelocityThresholdPx: Float,
     canSwipePrevious: Boolean,
     canSwipeNext: Boolean,
+    distanceFraction: Float = 0.22f,
+    minFlingDragFraction: Float = 0.04f,
 ): TrackTransitionDirection {
     if (stageWidthPx <= 0f) return TrackTransitionDirection.None
-    val distanceThresholdPx = stageWidthPx * 0.22f
-    val minFlingDragPx = stageWidthPx * 0.04f
+    val distanceThresholdPx = stageWidthPx * distanceFraction
+    val minFlingDragPx = stageWidthPx * minFlingDragFraction
     return when {
         canSwipeNext && (
             offsetX <= -distanceThresholdPx ||

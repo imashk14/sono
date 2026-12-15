@@ -5,7 +5,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.ZoneOffset
 
@@ -266,6 +265,42 @@ class ListeningStatsCalculatorTest {
     }
 
     @Test
+    fun `computeSnapshot caps all ranked listening stats lists at top 5`() {
+        val events = (1..8).map { idx ->
+            ListeningEvent(
+                id = idx.toLong(),
+                trackId = idx.toLong(),
+                trackTitle = "Track $idx",
+                artistName = "Artist $idx",
+                albumKey = "album_$idx",
+                albumTitle = "Album $idx",
+                playedAtMs = dayMillis(0, 10),
+                durationListenedMs = (100_000L * idx),
+                completed = true,
+                genres = listOf("Genre $idx"),
+                playlistId = idx.toLong(),
+                playlistName = "Playlist $idx",
+            )
+        }
+
+        val snapshot = ListeningStatsCalculator.computeSnapshot(
+            events = events,
+            range = StatsTimeRange.WEEK,
+            tracksById = emptyMap(),
+            albumsByKey = emptyMap(),
+            artistsByName = emptyMap(),
+            nowMs = nowMs,
+            zoneId = utc,
+        )
+
+        assertEquals(5, snapshot.topTracks.size)
+        assertEquals(5, snapshot.topAlbums.size)
+        assertEquals(5, snapshot.topArtists.size)
+        assertEquals(5, snapshot.topGenres.size)
+        assertEquals(5, snapshot.topPlaylists.size)
+    }
+
+    @Test
     fun `dayPart fromHour handles all boundary hours and timeOfDay finds peak slot`() {
         assertEquals(DayPart.LATE_NIGHT, DayPart.fromHour(0))
         assertEquals(DayPart.LATE_NIGHT, DayPart.fromHour(4))
@@ -278,7 +313,6 @@ class ListeningStatsCalculatorTest {
         assertEquals(DayPart.LATE_NIGHT, DayPart.fromHour(22))
         assertEquals(DayPart.LATE_NIGHT, DayPart.fromHour(23))
 
-        // 2026-12-11 (daysAgo = 1) is Friday
         val events = listOf(
             ListeningEvent(
                 id = 1,
@@ -318,26 +352,119 @@ class ListeningStatsCalculatorTest {
         assertEquals(24, snapshot.timeOfDay.hourlyBuckets.size)
         assertEquals(4, snapshot.timeOfDay.dayParts.size)
         assertEquals(DayPart.EVENING, snapshot.timeOfDay.peakDayPart)
-        assertEquals(DayOfWeek.FRIDAY, snapshot.timeOfDay.peakDayOfWeek)
-        assertEquals("Friday evenings", snapshot.timeOfDay.peakSlotLabel)
+        assertEquals("in the evening", snapshot.timeOfDay.peakSlotLabel)
         assertEquals(400_000L, snapshot.timeOfDay.hourlyBuckets[19].totalDurationMs)
+        assertEquals(listOf("M", "T", "W", "T", "F", "S", "S"), snapshot.dailyActivity.map { it.dayLabel })
+        assertEquals(400_000L, snapshot.dailyActivity[4].durationMs)
+        assertEquals(100_000L, snapshot.dailyActivity[5].durationMs)
     }
 
     @Test
-    fun `computeAutoTimePlaylists generates Friday Evening mix and prioritizes current slot`() {
+    fun `computeSnapshot dailyActivity aggregates by weekday Monday through Sunday and respects time range`() {
+        val events = listOf(
+            // Within 7 days: 2026-12-11 (Friday) and 2026-12-07 (Monday)
+            ListeningEvent(
+                id = 1,
+                trackId = 1L,
+                trackTitle = "A",
+                artistName = "Art",
+                albumKey = "ak",
+                albumTitle = "Al",
+                playedAtMs = dayMillis(1, 10),
+                durationListenedMs = 120_000L,
+                completed = true,
+            ),
+            ListeningEvent(
+                id = 2,
+                trackId = 2L,
+                trackTitle = "B",
+                artistName = "Art",
+                albumKey = "ak",
+                albumTitle = "Al",
+                playedAtMs = dayMillis(5, 10),
+                durationListenedMs = 180_000L,
+                completed = true,
+            ),
+            // 14 days ago: 2026-11-28 (Saturday) -> included in MONTH and ALL_TIME
+            ListeningEvent(
+                id = 3,
+                trackId = 3L,
+                trackTitle = "C",
+                artistName = "Art",
+                albumKey = "ak",
+                albumTitle = "Al",
+                playedAtMs = dayMillis(14, 10),
+                durationListenedMs = 300_000L,
+                completed = true,
+            ),
+            // 45 days ago: 2026-10-28 (Wednesday) -> included only in ALL_TIME
+            ListeningEvent(
+                id = 4,
+                trackId = 4L,
+                trackTitle = "D",
+                artistName = "Art",
+                albumKey = "ak",
+                albumTitle = "Al",
+                playedAtMs = dayMillis(45, 10),
+                durationListenedMs = 240_000L,
+                completed = true,
+            ),
+        )
+
+        val expectedLabels = listOf("M", "T", "W", "T", "F", "S", "S")
+
+        val weekly = ListeningStatsCalculator.computeSnapshot(
+            events = events,
+            range = StatsTimeRange.WEEK,
+            tracksById = emptyMap(),
+            albumsByKey = emptyMap(),
+            artistsByName = emptyMap(),
+            nowMs = nowMs,
+            zoneId = utc,
+        )
+        assertEquals(expectedLabels, weekly.dailyActivity.map { it.dayLabel })
+        assertEquals(listOf(180_000L, 0L, 0L, 0L, 120_000L, 0L, 0L), weekly.dailyActivity.map { it.durationMs })
+
+        val monthly = ListeningStatsCalculator.computeSnapshot(
+            events = events,
+            range = StatsTimeRange.MONTH,
+            tracksById = emptyMap(),
+            albumsByKey = emptyMap(),
+            artistsByName = emptyMap(),
+            nowMs = nowMs,
+            zoneId = utc,
+        )
+        assertEquals(expectedLabels, monthly.dailyActivity.map { it.dayLabel })
+        assertEquals(listOf(180_000L, 0L, 0L, 0L, 120_000L, 300_000L, 0L), monthly.dailyActivity.map { it.durationMs })
+
+        val allTime = ListeningStatsCalculator.computeSnapshot(
+            events = events,
+            range = StatsTimeRange.ALL_TIME,
+            tracksById = emptyMap(),
+            albumsByKey = emptyMap(),
+            artistsByName = emptyMap(),
+            nowMs = nowMs,
+            zoneId = utc,
+        )
+        assertEquals(expectedLabels, allTime.dailyActivity.map { it.dayLabel })
+        assertEquals(listOf(180_000L, 0L, 240_000L, 0L, 120_000L, 300_000L, 0L), allTime.dailyActivity.map { it.durationMs })
+    }
+
+    @Test
+    fun `computeAutoTimePlaylists groups by time of day and prioritizes current DayPart`() {
         val t1 = sampleUiTrack(id = 1L, title = "Neon Dusk")
         val t2 = sampleUiTrack(id = 2L, title = "Nightfall")
         val t3 = sampleUiTrack(id = 3L, title = "Morning Dew")
         val t4 = sampleUiTrack(id = 4L, title = "Sunrise")
         val tracksById = mapOf(1L to t1, 2L to t2, 3L to t3, 4L to t4)
 
-        val fridayEveningNowMs = LocalDate.of(2026, 12, 11)
+        val eveningNowMs = LocalDate.of(2026, 12, 11)
             .atTime(19, 30)
             .toInstant(utc)
             .toEpochMilli()
 
         val events = listOf(
-            // Friday Evening (2 distinct playable tracks)
+            // Evening (2 distinct playable tracks)
             ListeningEvent(
                 id = 1,
                 trackId = 1L,
@@ -372,7 +499,7 @@ class ListeningStatsCalculatorTest {
                 durationListenedMs = 500_000L,
                 completed = true,
             ),
-            // Saturday Morning with higher raw duration, but not current slot on Friday evening
+            // Morning with higher raw duration, but not current slot in the evening
             ListeningEvent(
                 id = 4,
                 trackId = 3L,
@@ -400,23 +527,32 @@ class ListeningStatsCalculatorTest {
         val mixes = ListeningStatsCalculator.computeAutoTimePlaylists(
             events = events,
             tracksById = tracksById,
-            nowMs = fridayEveningNowMs,
+            nowMs = eveningNowMs,
             zoneId = utc,
         )
 
         assertEquals(2, mixes.size)
-        val firstMix = mixes.first()
-        assertEquals("FRIDAY_EVENING", firstMix.slotKey)
-        assertEquals("Friday Evening", firstMix.title)
+        val firstMix = mixes[0]
+        assertEquals("EVENING", firstMix.slotKey)
+        assertEquals("Evening Mix", firstMix.title)
+        assertEquals(DayPart.EVENING, firstMix.dayPart)
         assertTrue(firstMix.isCurrentSlot)
         assertEquals(listOf(2L, 1L), firstMix.trackIds)
+
+        val secondMix = mixes[1]
+        assertEquals("MORNING", secondMix.slotKey)
+        assertEquals("Morning Mix", secondMix.title)
+        assertEquals(DayPart.MORNING, secondMix.dayPart)
+        assertFalse(secondMix.isCurrentSlot)
+        assertEquals(listOf(3L, 4L), secondMix.trackIds)
     }
 
     @Test
-    fun `computeAutoTimePlaylists falls back to DayPart mixes when single weekday slot has fewer than 2 tracks`() {
+    fun `computeAutoTimePlaylists merges tracks across different days into one DayPart mix`() {
         val t1 = sampleUiTrack(id = 1L, title = "Track One")
         val t2 = sampleUiTrack(id = 2L, title = "Track Two")
-        val tracksById = mapOf(1L to t1, 2L to t2)
+        val t3 = sampleUiTrack(id = 3L, title = "Track Three")
+        val tracksById = mapOf(1L to t1, 2L to t2, 3L to t3)
 
         val eveningNowMs = LocalDate.of(2026, 12, 12)
             .atTime(19, 0)
@@ -424,7 +560,7 @@ class ListeningStatsCalculatorTest {
             .toEpochMilli()
 
         val events = listOf(
-            // Friday evening: 1 track
+            // Day 1 evening: 2 distinct tracks
             ListeningEvent(
                 id = 1,
                 trackId = 1L,
@@ -436,12 +572,23 @@ class ListeningStatsCalculatorTest {
                 durationListenedMs = 200_000L,
                 completed = true,
             ),
-            // Thursday evening: 1 different track
             ListeningEvent(
                 id = 2,
                 trackId = 2L,
                 trackTitle = t2.title,
                 artistName = t2.artist,
+                albumKey = "a1",
+                albumTitle = "Al",
+                playedAtMs = dayMillis(1, 20),
+                durationListenedMs = 300_000L,
+                completed = true,
+            ),
+            // Day 2 evening: 1 more track
+            ListeningEvent(
+                id = 3,
+                trackId = 3L,
+                trackTitle = t3.title,
+                artistName = t3.artist,
                 albumKey = "a1",
                 albumTitle = "Al",
                 playedAtMs = dayMillis(2, 19),
@@ -458,10 +605,10 @@ class ListeningStatsCalculatorTest {
         )
 
         assertEquals(1, mixes.size)
-        assertEquals("ANY_EVENING", mixes.first().slotKey)
+        assertEquals("EVENING", mixes.first().slotKey)
         assertEquals("Evening Mix", mixes.first().title)
         assertTrue(mixes.first().isCurrentSlot)
-        assertEquals(listOf(2L, 1L), mixes.first().trackIds)
+        assertEquals(listOf(2L, 3L, 1L), mixes.first().trackIds)
     }
 
     @Test

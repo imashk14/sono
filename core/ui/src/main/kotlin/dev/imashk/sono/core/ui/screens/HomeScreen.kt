@@ -1,8 +1,12 @@
 package dev.imashk.sono.core.ui.screens
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -66,20 +70,36 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.util.lerp
 import androidx.window.core.layout.WindowSizeClass
 import dev.imashk.sono.core.model.LibraryScanState
 import dev.imashk.sono.core.ui.components.SonoFloatingBottomBar
@@ -88,6 +108,8 @@ import dev.imashk.sono.core.ui.components.SonoSearchBarButton
 import dev.imashk.sono.core.ui.components.SonoTopLevelTab
 import dev.imashk.sono.core.ui.components.TrackArtwork
 import dev.imashk.sono.core.ui.components.TrackListRow
+import dev.imashk.sono.core.ui.components.prefetchExtractedArtworkColors
+import dev.imashk.sono.core.ui.components.prefetchTrackArtwork
 import dev.imashk.sono.core.ui.components.rememberExtractedArtworkColors
 import dev.imashk.sono.core.ui.components.segmentedListItemShape
 import dev.imashk.sono.core.ui.model.AutoTimePlaylist
@@ -100,9 +122,17 @@ import dev.imashk.sono.core.ui.model.UiTrack
 import dev.imashk.sono.core.ui.model.formatDuration
 import dev.imashk.sono.core.ui.model.formatListeningDuration
 import dev.imashk.sono.core.ui.theme.LocalSonoBottomPadding
+import dev.imashk.sono.core.ui.theme.SonoMotion
 import dev.imashk.sono.core.ui.theme.SonoSpacing
 import dev.imashk.sono.core.ui.theme.SonoTheme
 import dev.imashk.sono.core.ui.theme.rememberAlbumColorScheme
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.math.abs
+import kotlin.time.Duration.Companion.milliseconds
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -116,6 +146,7 @@ fun HomeScreen(
     onRescanClick: () -> Unit,
     onChangeFolderClick: () -> Unit,
     modifier: Modifier = Modifier,
+    onSkipPrevious: () -> Unit = {},
     onSkipNext: () -> Unit = {},
     onShuffleAll: () -> Unit = {},
     onPlayFavorites: () -> Unit = {},
@@ -284,6 +315,7 @@ fun HomeScreen(
                             playback = uiState.playback,
                             onCardClick = onContinueCardClick,
                             onResumeClick = onTogglePlayPause,
+                            onSkipPreviousClick = onSkipPrevious,
                             onSkipNextClick = onSkipNext,
                         )
                         Spacer(modifier = Modifier.height(SonoSpacing.md))
@@ -323,6 +355,18 @@ fun HomeScreen(
                     }
                 }
 
+                val currentMix = uiState.autoTimePlaylists.firstOrNull { it.isCurrentSlot }
+                if (currentMix != null) {
+                    item(key = "home_routine_mix") {
+                        HomeRoutineMixCard(
+                            mix = currentMix,
+                            onClick = { onOpenAutoPlaylist(currentMix.slotKey) },
+                            onPlayClick = { onPlayAutoPlaylist(currentMix.slotKey) },
+                        )
+                        Spacer(modifier = Modifier.height(SonoSpacing.xl))
+                    }
+                }
+
                 if (uiState.albums.isNotEmpty()) {
                     item(key = "albums_carousel_header") {
                         Row(
@@ -353,18 +397,6 @@ fun HomeScreen(
                         HomeAlbumsCarousel(
                             albums = uiState.albums,
                             onAlbumClick = onAlbumClick,
-                        )
-                        Spacer(modifier = Modifier.height(SonoSpacing.xl))
-                    }
-                }
-
-                val currentMix = uiState.autoTimePlaylists.firstOrNull { it.isCurrentSlot }
-                if (currentMix != null) {
-                    item(key = "home_routine_mix") {
-                        HomeRoutineMixCard(
-                            mix = currentMix,
-                            onClick = { onOpenAutoPlaylist(currentMix.slotKey) },
-                            onPlayClick = { onPlayAutoPlaylist(currentMix.slotKey) },
                         )
                         Spacer(modifier = Modifier.height(SonoSpacing.xl))
                     }
@@ -916,11 +948,326 @@ private fun EmptyLibraryCard(
     }
 }
 
+private data class ActiveContinueCardCommit(
+    val outgoingTrack: UiTrack,
+    val incomingTrack: UiTrack?,
+    val direction: TrackTransitionDirection,
+)
+
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun ContinueListeningCard(
     track: UiTrack,
     playback: PlaybackUiState,
+    onCardClick: () -> Unit,
+    onResumeClick: () -> Unit,
+    onSkipPreviousClick: () -> Unit,
+    onSkipNextClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val isInspection = LocalInspectionMode.current
+    LaunchedEffect(
+        track.id,
+        playback.previousTrack?.artworkModel,
+        playback.nextTrack?.artworkModel,
+        isInspection,
+    ) {
+        if (isInspection) return@LaunchedEffect
+        listOfNotNull(playback.previousTrack, playback.nextTrack).forEach { neighbor ->
+            prefetchTrackArtwork(context = context, artworkModel = neighbor.artworkModel)
+            prefetchExtractedArtworkColors(
+                context = context,
+                artworkModel = neighbor.artworkModel,
+                fallback = neighbor.artworkPalette,
+            )
+        }
+    }
+
+    val density = LocalDensity.current
+    val haptic = LocalHapticFeedback.current
+    val coroutineScope = rememberCoroutineScope()
+    val viewConfig = LocalViewConfiguration.current
+    val flingVelocityThresholdPx = with(density) { 180.dp.toPx() }
+        .coerceAtLeast(viewConfig.minimumFlingVelocity * 0.6f)
+    val cardGapPx = with(density) { SonoSpacing.md.toPx() }
+
+    var stageWidthPx by remember { mutableFloatStateOf(0f) }
+    val dragOffsetX = remember { Animatable(0f) }
+    var activeCommit by remember { mutableStateOf<ActiveContinueCardCommit?>(null) }
+    var commitJob by remember { mutableStateOf<Job?>(null) }
+
+    val spatialSpring = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
+    val spatialSpringState = rememberUpdatedState(spatialSpring)
+    val activeCommitState = rememberUpdatedState(activeCommit)
+    val currentTrackState = rememberUpdatedState(track)
+    val previousTrackState = rememberUpdatedState(playback.previousTrack)
+    val nextTrackState = rememberUpdatedState(playback.nextTrack)
+    val canSwipePrevious = playback.previousTrack != null
+    val canSwipeNext = playback.nextTrack != null
+    val canSwipePreviousState = rememberUpdatedState(canSwipePrevious)
+    val canSwipeNextState = rememberUpdatedState(canSwipeNext)
+    val onSkipPreviousState = rememberUpdatedState(onSkipPreviousClick)
+    val onSkipNextState = rememberUpdatedState(onSkipNextClick)
+
+    val travelDistance = (stageWidthPx + cardGapPx).coerceAtLeast(1f)
+    val offsetX = dragOffsetX.value
+    val progress = (abs(offsetX) / travelDistance).coerceIn(0f, 1f)
+
+    val displayedCenterTrack = activeCommit?.outgoingTrack ?: track
+    val peekingTrack = when {
+        activeCommit != null -> activeCommit?.incomingTrack
+        offsetX < -0.5f && canSwipeNext -> playback.nextTrack
+        offsetX > 0.5f && canSwipePrevious -> playback.previousTrack
+        else -> null
+    }
+    val peekingEyebrow = when {
+        activeCommit != null -> if (playback.isPlaying) "NOW PLAYING" else "CONTINUE LISTENING"
+        offsetX < -0.5f -> "UP NEXT"
+        else -> "PREVIOUS"
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .onSizeChanged { size ->
+                stageWidthPx = size.width.toFloat()
+            }
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    if (activeCommitState.value != null) {
+                        commitJob?.cancel()
+                        commitJob = null
+                        activeCommit = null
+                        coroutineScope.launch { dragOffsetX.snapTo(0f) }
+                    }
+
+                    val velocityTracker = VelocityTracker()
+                    var crossedThreshold = false
+                    var totalDx = 0f
+                    var totalDy = 0f
+                    var lockedHorizontal = false
+                    var runningOffset = if (activeCommitState.value != null) 0f else dragOffsetX.value
+                    val horizontalSlopPx = viewConfiguration.touchSlop * 0.5f
+
+                    fun applyHorizontalDelta(deltaX: Float, uptimeMillis: Long, position: androidx.compose.ui.geometry.Offset) {
+                        velocityTracker.addPosition(uptimeMillis, position)
+                        val width = stageWidthPx.coerceAtLeast(1f)
+                        val maxTravel = width + cardGapPx
+                        val projected = runningOffset + deltaX
+                        val isAllowedDirection = when {
+                            projected < 0f -> canSwipeNextState.value
+                            projected > 0f -> canSwipePreviousState.value
+                            else -> true
+                        }
+                        val resistance = if (isAllowedDirection) 1f else 0.24f
+                        runningOffset = (runningOffset + deltaX * resistance)
+                            .coerceIn(-maxTravel, maxTravel)
+
+                        val thresholdPx = width * 0.12f
+                        val nowPastThreshold = isAllowedDirection && abs(runningOffset) >= thresholdPx
+                        if (nowPastThreshold && !crossedThreshold) {
+                            crossedThreshold = true
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        } else if (!nowPastThreshold && crossedThreshold) {
+                            crossedThreshold = false
+                        }
+
+                        coroutineScope.launch {
+                            dragOffsetX.snapTo(runningOffset)
+                        }
+                    }
+
+                    var pointerUp = false
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (change.changedToUpIgnoreConsumed()) {
+                            if (lockedHorizontal) {
+                                change.consume()
+                            }
+                            pointerUp = true
+                            break
+                        }
+
+                        val delta = change.positionChange()
+                        if (!lockedHorizontal) {
+                            totalDx += delta.x
+                            totalDy += delta.y
+                            if (abs(totalDx) >= horizontalSlopPx && abs(totalDx) >= abs(totalDy) * 0.75f) {
+                                lockedHorizontal = true
+                                coroutineScope.launch { dragOffsetX.stop() }
+                                velocityTracker.resetTracking()
+                                change.consume()
+                                applyHorizontalDelta(totalDx, change.uptimeMillis, change.position)
+                            } else if (abs(totalDy) > viewConfiguration.touchSlop && abs(totalDy) > abs(totalDx)) {
+                                break
+                            }
+                        } else {
+                            change.consume()
+                            if (delta.x != 0f) {
+                                applyHorizontalDelta(delta.x, change.uptimeMillis, change.position)
+                            } else {
+                                velocityTracker.addPosition(change.uptimeMillis, change.position)
+                            }
+                        }
+                    }
+
+                    if (!lockedHorizontal || activeCommitState.value != null) return@awaitEachGesture
+
+                    val velocityX = velocityTracker.calculateVelocity().x
+                    if (!pointerUp) {
+                        coroutineScope.launch {
+                            dragOffsetX.animateTo(0f, animationSpec = spatialSpringState.value)
+                        }
+                        return@awaitEachGesture
+                    }
+
+                    val outgoing = currentTrackState.value
+                    val decision = evaluateSwipeSkip(
+                        offsetX = runningOffset,
+                        velocityX = velocityX,
+                        stageWidthPx = stageWidthPx,
+                        flingVelocityThresholdPx = flingVelocityThresholdPx,
+                        canSwipePrevious = canSwipePreviousState.value,
+                        canSwipeNext = canSwipeNextState.value,
+                        distanceFraction = 0.12f,
+                        minFlingDragFraction = 0.02f,
+                    )
+                    if (decision == TrackTransitionDirection.None) {
+                        coroutineScope.launch {
+                            dragOffsetX.animateTo(
+                                targetValue = 0f,
+                                initialVelocity = velocityX * 0.35f,
+                                animationSpec = spatialSpringState.value,
+                            )
+                        }
+                        return@awaitEachGesture
+                    }
+
+                    if (!crossedThreshold) {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    }
+
+                    val incoming = when (decision) {
+                        TrackTransitionDirection.Next -> nextTrackState.value
+                        TrackTransitionDirection.Previous -> previousTrackState.value
+                        TrackTransitionDirection.None -> null
+                    }
+                    val targetOffset = if (decision == TrackTransitionDirection.Next) {
+                        -(stageWidthPx + cardGapPx)
+                    } else {
+                        stageWidthPx + cardGapPx
+                    }
+
+                    activeCommit = ActiveContinueCardCommit(
+                        outgoingTrack = outgoing,
+                        incomingTrack = incoming,
+                        direction = decision,
+                    )
+
+                    if (decision == TrackTransitionDirection.Next) {
+                        onSkipNextState.value()
+                    } else {
+                        onSkipPreviousState.value()
+                    }
+
+                    commitJob = coroutineScope.launch {
+                        try {
+                            dragOffsetX.animateTo(
+                                targetValue = targetOffset,
+                                initialVelocity = velocityX,
+                                animationSpec = tween(
+                                    durationMillis = 160,
+                                    easing = SonoMotion.EmphasizedDecelerateEasing,
+                                ),
+                            )
+                            if (incoming == null || currentTrackState.value.id == incoming.id) {
+                                dragOffsetX.snapTo(0f)
+                                activeCommit = null
+                            } else {
+                                val switched = withTimeoutOrNull(120.milliseconds) {
+                                    snapshotFlow { currentTrackState.value.id }
+                                        .first { it == incoming.id }
+                                } != null
+                                if (switched) {
+                                    dragOffsetX.snapTo(0f)
+                                    activeCommit = null
+                                } else {
+                                    activeCommit = null
+                                    dragOffsetX.animateTo(0f, animationSpec = spatialSpringState.value)
+                                }
+                            }
+                        } catch (e: CancellationException) {
+                            dragOffsetX.snapTo(0f)
+                            activeCommit = null
+                            throw e
+                        } finally {
+                            commitJob = null
+                        }
+                    }
+                }
+            },
+    ) {
+        if (peekingTrack != null) {
+            val incomingTranslationX = if (offsetX < 0f) {
+                offsetX + travelDistance
+            } else {
+                offsetX - travelDistance
+            }
+            val incomingScale = lerp(0.94f, 1f, progress)
+            val incomingAlpha = lerp(0.72f, 1f, progress)
+            ContinueListeningCardSurface(
+                track = peekingTrack,
+                eyebrow = peekingEyebrow,
+                isPlaying = false,
+                progress = 0f,
+                positionMs = 0L,
+                isPreview = true,
+                onCardClick = {},
+                onResumeClick = {},
+                onSkipNextClick = {},
+                modifier = Modifier.graphicsLayer {
+                    translationX = incomingTranslationX
+                    scaleX = incomingScale
+                    scaleY = incomingScale
+                    alpha = incomingAlpha
+                },
+            )
+        }
+
+        val centerScale = lerp(1f, 0.94f, progress)
+        val centerAlpha = lerp(1f, 0.72f, progress)
+        ContinueListeningCardSurface(
+            track = displayedCenterTrack,
+            eyebrow = if (playback.isPlaying && activeCommit == null) "NOW PLAYING" else "CONTINUE LISTENING",
+            isPlaying = playback.isPlaying && activeCommit == null,
+            progress = if (activeCommit == null) playback.progress else 0f,
+            positionMs = if (activeCommit == null) playback.positionMs else 0L,
+            isPreview = activeCommit != null,
+            onCardClick = onCardClick,
+            onResumeClick = onResumeClick,
+            onSkipNextClick = onSkipNextClick,
+            modifier = Modifier.graphicsLayer {
+                translationX = offsetX
+                scaleX = centerScale
+                scaleY = centerScale
+                alpha = centerAlpha
+            },
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun ContinueListeningCardSurface(
+    track: UiTrack,
+    eyebrow: String,
+    isPlaying: Boolean,
+    progress: Float,
+    positionMs: Long,
+    isPreview: Boolean,
     onCardClick: () -> Unit,
     onResumeClick: () -> Unit,
     onSkipNextClick: () -> Unit,
@@ -932,14 +1279,14 @@ private fun ContinueListeningCard(
     )
     val albumScheme = rememberAlbumColorScheme(seedColor = extractedColors.seedColor)
     val waveAmplitude by animateFloatAsState(
-        targetValue = if (playback.isPlaying) 1f else 0f,
+        targetValue = if (isPlaying) 1f else 0f,
         animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
         label = "continueCardWaveAmplitude",
     )
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
     val cardScale by animateFloatAsState(
-        targetValue = if (isPressed) 0.985f else 1f,
+        targetValue = if (isPressed && !isPreview) 0.985f else 1f,
         animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
         label = "continueCardPressScale",
     )
@@ -954,6 +1301,7 @@ private fun ContinueListeningCard(
 
         Surface(
             onClick = onCardClick,
+            enabled = !isPreview,
             interactionSource = interactionSource,
             shape = MaterialTheme.shapes.extraLarge,
             color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -981,7 +1329,7 @@ private fun ContinueListeningCard(
                             .padding(end = SonoSpacing.lg),
                     ) {
                         Text(
-                            text = if (playback.isPlaying) "NOW PLAYING" else "CONTINUE LISTENING",
+                            text = eyebrow,
                             style = MaterialTheme.typography.labelSmallEmphasized,
                             color = MaterialTheme.colorScheme.primary,
                         )
@@ -1008,7 +1356,7 @@ private fun ContinueListeningCard(
                         artworkModel = track.artworkModel,
                         contentDescription = "${track.title} artwork",
                         cornerRadius = 20.dp,
-                        retainPreviousArtwork = true,
+                        retainPreviousArtwork = !isPreview,
                         modifier = Modifier.size(112.dp),
                     )
                 }
@@ -1016,7 +1364,7 @@ private fun ContinueListeningCard(
                 Spacer(modifier = Modifier.height(SonoSpacing.lg))
 
                 LinearWavyProgressIndicator(
-                    progress = { playback.progress.coerceIn(0f, 1f) },
+                    progress = { progress.coerceIn(0f, 1f) },
                     color = MaterialTheme.colorScheme.primary,
                     trackColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.18f),
                     amplitude = { waveAmplitude },
@@ -1033,7 +1381,7 @@ private fun ContinueListeningCard(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = "${formatDuration(playback.positionMs)} / ${formatDuration(track.durationMs)}",
+                        text = "${formatDuration(positionMs)} / ${formatDuration(track.durationMs)}",
                         style = MaterialTheme.typography.labelMedium.copy(
                             fontFeatureSettings = "tnum",
                         ),
@@ -1046,6 +1394,7 @@ private fun ContinueListeningCard(
                     ) {
                         Button(
                             onClick = onResumeClick,
+                            enabled = !isPreview,
                             shapes = ButtonDefaults.shapes(),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = MaterialTheme.colorScheme.primary,
@@ -1055,7 +1404,7 @@ private fun ContinueListeningCard(
                             modifier = Modifier.heightIn(min = 44.dp),
                         ) {
                             Icon(
-                                imageVector = if (playback.isPlaying) {
+                                imageVector = if (isPlaying) {
                                     Icons.Rounded.Pause
                                 } else {
                                     Icons.Rounded.PlayArrow
@@ -1065,13 +1414,14 @@ private fun ContinueListeningCard(
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = if (playback.isPlaying) "Pause" else "Resume",
+                                text = if (isPlaying) "Pause" else "Resume",
                                 style = MaterialTheme.typography.labelLargeEmphasized,
                             )
                         }
 
                         FilledTonalIconButton(
                             onClick = onSkipNextClick,
+                            enabled = !isPreview,
                             shapes = IconButtonDefaults.shapes(
                                 shape = CircleShape,
                                 pressedShape = RoundedCornerShape(14.dp),

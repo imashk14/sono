@@ -198,6 +198,7 @@ fun TrackArtwork(
     modifier: Modifier = Modifier,
     retainPreviousArtwork: Boolean = false,
     loadingContainerColor: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    enforceSquareAspectRatio: Boolean = true,
 ) {
     val shape = RoundedCornerShape(cornerRadius)
     val context = LocalContext.current
@@ -206,7 +207,7 @@ fun TrackArtwork(
     if (artworkModel == null) {
         Box(
             modifier = modifier
-                .aspectRatio(1f)
+                .then(if (enforceSquareAspectRatio) Modifier.aspectRatio(1f) else Modifier)
                 .clip(shape)
                 .background(palette.background),
         ) {
@@ -234,7 +235,7 @@ fun TrackArtwork(
 
     Box(
         modifier = modifier
-            .aspectRatio(1f)
+            .then(if (enforceSquareAspectRatio) Modifier.aspectRatio(1f) else Modifier)
             .clip(shape)
             .background(containerColor),
     ) {

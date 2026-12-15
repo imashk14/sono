@@ -5,9 +5,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import dev.imashk.sono.core.ui.coil.TrackCoverRequest
 import dev.imashk.sono.core.ui.components.PlaylistCoverCatalog
 import dev.imashk.sono.core.ui.components.distributeNavPillTabWidths
 import dev.imashk.sono.core.ui.components.resolvePlaylistArtworkTiles
+import dev.imashk.sono.core.ui.components.resolveTrackArtworkTiles
 import dev.imashk.sono.core.ui.components.segmentedListItemShape
 import dev.imashk.sono.core.ui.model.SonoArtworkPalettes
 import dev.imashk.sono.core.ui.model.UiPlaylist
@@ -324,6 +326,44 @@ class ExpressiveUiComponentsTest {
 
         val empty = UiPlaylist(id = 4L, name = "Empty", trackIds = emptyList())
         assertTrue(resolvePlaylistArtworkTiles(empty).isEmpty())
+    }
+
+    @Test
+    fun `resolveTrackArtworkTiles deduplicates same-album TrackCoverRequests for mosaics`() {
+        fun track(id: Long, album: String) = UiTrack(
+            id = id,
+            title = "Track $id",
+            artist = "Artist $id",
+            album = album,
+            durationMs = 180_000L,
+            artworkPalette = SonoArtworkPalettes.MidnightSignal,
+            artworkModel = TrackCoverRequest(
+                documentUri = "content://track/$id",
+                hasEmbeddedArt = true,
+                folderArtUri = null,
+            ),
+        )
+
+        val threeTracksFromOneAlbumAndOneOther = listOf(
+            track(1L, "Hamilton"),
+            track(2L, "Hamilton"),
+            track(3L, "hamilton "),
+            track(4L, "Other Album"),
+        )
+        // Only 2 distinct albums -> collapses to 1 cover instead of repeating Hamilton 3 times
+        val collapsed = resolveTrackArtworkTiles(threeTracksFromOneAlbumAndOneOther)
+        assertEquals(1, collapsed.size)
+        assertEquals("content://track/1", (collapsed.first().model as TrackCoverRequest).documentUri)
+
+        val fourDistinctAlbums = threeTracksFromOneAlbumAndOneOther + listOf(
+            track(5L, "Third Album"),
+            track(6L, "Fourth Album"),
+        )
+        val mosaic = resolveTrackArtworkTiles(fourDistinctAlbums)
+        assertEquals(
+            listOf("content://track/1", "content://track/4", "content://track/5", "content://track/6"),
+            mosaic.map { (it.model as TrackCoverRequest).documentUri },
+        )
     }
 
     private fun contrastRatio(first: Color, second: Color): Double {

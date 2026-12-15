@@ -51,7 +51,7 @@
 
 ### 🎨 Material 3 Expressive UI & Custom Covers
 - **Expressive Theming:** Dynamic wallpaper colors, System / Light / Dark modes, optional AMOLED pure black surfaces, and toggleable per-track album-art theming.
-- **Adaptive Layout:** Floating navigation bar on phones, navigation rail/drawer on larger screens, and a pinned search bar across Home, Songs, and Playlists.
+- **Adaptive Layout & Gestures:** Floating navigation bar on phones with a morphing Now Playing orb (tap to open, swipe left/right to skip, press-and-hold to play/pause), navigation rail/drawer on larger screens, and a pinned search bar across Home, Songs, and Playlists.
 - **Custom Playlist Covers:** Personalize playlists with your own images or expressive icon and color presets.
 - **Swipeable Now Playing & Widget:** Blurred artwork backdrop, swipe-to-skip cover art, squiggly progress slider, codec/quality badge, Track Info (`i`) & tag editor sheet, draggable queue sheet, and a Material 3 home screen widget.
 
@@ -60,8 +60,8 @@
 - **LRCLIB Auto-Fetch:** Optionally downloads synced lyrics from LRCLIB and saves `.lrc` sidecars directly into `Music/` so Syncthing syncs them across your devices.
 
 ### 📊 Listening Stats, Auto Mixes & Synced Backup
-- **Listening Stats:** Track your top songs, artists, albums, playlists, genres, and day-part listening habits across selectable time ranges.
-- **Automatic Time-of-Day Mixes:** Personalized mixes generated from your listening patterns, ready to play or save as `.m3u` playlists.
+- **Listening Stats:** Track your top 5 songs, artists, albums, playlists, and genres, plus a Monday–Sunday daily listening bar chart and day-part habits across selectable time ranges (`7 days`, `30 days`, `All time`).
+- **Automatic Time-of-Day Mixes:** Personalized Morning, Afternoon, Evening, and Late Night mixes generated from your listening patterns, ready to play or save as `.m3u` playlists.
 - **Cross-Device Backup:** Automatically backs up listening stats, playlist covers, and preferences to `.sono-backup.json` in `Music/` with Syncthing conflict handling and restore controls.
 
 ---

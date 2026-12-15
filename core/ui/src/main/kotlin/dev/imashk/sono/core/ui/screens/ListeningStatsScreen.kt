@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -692,7 +693,7 @@ private fun WeeklyActivityBars(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .height(68.dp),
+            .height(92.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.Bottom,
     ) {
@@ -707,6 +708,11 @@ private fun WeeklyActivityBars(
                 animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
                 label = "dailyActivityBar",
             )
+            val minutesLabel = when {
+                bucket.durationMs >= 60_000L -> "${bucket.durationMs / 60_000L}m"
+                bucket.durationMs > 0L -> "<1m"
+                else -> ""
+            }
             Column(
                 modifier = Modifier
                     .weight(1f)
@@ -714,6 +720,16 @@ private fun WeeklyActivityBars(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Bottom,
             ) {
+                Text(
+                    text = minutesLabel,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFeatureSettings = "tnum",
+                    ),
+                    color = labelColor,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+                Spacer(modifier = Modifier.height(4.dp))
                 Box(
                     modifier = Modifier
                         .weight(1f)
@@ -1029,7 +1045,7 @@ private fun TimeOfDayPatternsCard(
             timeOfDay.peakSlotLabel?.let { slotLabel ->
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "Most active on $slotLabel",
+                    text = "Most active $slotLabel",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -1231,7 +1247,7 @@ private fun StatsAutoMixCard(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(132.dp),
+                    .aspectRatio(1f),
             ) {
                 AutoTimePlaylistArtwork(
                     tracks = mix.tracks,
