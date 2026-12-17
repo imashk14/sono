@@ -54,6 +54,10 @@ data class LyricsPreferences(
     val autoFetchLyrics: Boolean = false,
 )
 
+data class ArtistInfoPreferences(
+    val autoFetchArtistInfo: Boolean = false,
+)
+
 data class ListeningPreferences(
     val trackListeningStats: Boolean = true,
     val autoMixesEnabled: Boolean = true,
@@ -108,6 +112,7 @@ class UserPreferencesRepository @Inject constructor(
         val BIT_PERFECT_USB_AUDIO = booleanPreferencesKey("bit_perfect_usb_audio")
         val AUDIO_OFFLOAD_ENABLED = booleanPreferencesKey("audio_offload_enabled")
         val AUTO_FETCH_LYRICS = booleanPreferencesKey("auto_fetch_lyrics")
+        val AUTO_FETCH_ARTIST_INFO = booleanPreferencesKey("auto_fetch_artist_info")
         val TRACK_LISTENING_STATS = booleanPreferencesKey("track_listening_stats")
         val AUTO_MIXES_ENABLED = booleanPreferencesKey("auto_mixes_enabled")
         val AUTO_BACKUP_ENABLED = booleanPreferencesKey("auto_backup_enabled")
@@ -167,6 +172,12 @@ class UserPreferencesRepository @Inject constructor(
     val lyricsPreferences: Flow<LyricsPreferences> = safeData.map { prefs ->
         LyricsPreferences(
             autoFetchLyrics = prefs[Keys.AUTO_FETCH_LYRICS] ?: false,
+        )
+    }
+
+    val artistInfoPreferences: Flow<ArtistInfoPreferences> = safeData.map { prefs ->
+        ArtistInfoPreferences(
+            autoFetchArtistInfo = prefs[Keys.AUTO_FETCH_ARTIST_INFO] ?: false,
         )
     }
 
@@ -336,6 +347,12 @@ class UserPreferencesRepository @Inject constructor(
     suspend fun setAutoFetchLyrics(enabled: Boolean) {
         context.userPreferencesDataStore.edit { prefs ->
             prefs[Keys.AUTO_FETCH_LYRICS] = enabled
+        }
+    }
+
+    suspend fun setAutoFetchArtistInfo(enabled: Boolean) {
+        context.userPreferencesDataStore.edit { prefs ->
+            prefs[Keys.AUTO_FETCH_ARTIST_INFO] = enabled
         }
     }
 

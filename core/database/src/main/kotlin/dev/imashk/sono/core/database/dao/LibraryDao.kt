@@ -10,6 +10,7 @@ import androidx.room.Relation
 import androidx.room.Transaction
 import androidx.room.Update
 import dev.imashk.sono.core.database.entity.ArtistEntity
+import dev.imashk.sono.core.database.entity.ArtistMetadataEntity
 import dev.imashk.sono.core.database.entity.ArtistRole
 import dev.imashk.sono.core.database.entity.GenreEntity
 import dev.imashk.sono.core.database.entity.ListeningEventEntity
@@ -549,6 +550,18 @@ interface LibraryDao {
 
     @Query("DELETE FROM listening_events")
     suspend fun clearListeningEvents()
+
+    @Query("SELECT * FROM artist_metadata")
+    fun observeAllArtistMetadata(): Flow<List<ArtistMetadataEntity>>
+
+    @Query("SELECT * FROM artist_metadata WHERE artist_name = :artistName LIMIT 1")
+    suspend fun getArtistMetadata(artistName: String): ArtistMetadataEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertArtistMetadata(entity: ArtistMetadataEntity)
+
+    @Query("DELETE FROM artist_metadata")
+    suspend fun clearArtistMetadata()
 
     @Query("DELETE FROM tracks")
     suspend fun deleteAllTracks()

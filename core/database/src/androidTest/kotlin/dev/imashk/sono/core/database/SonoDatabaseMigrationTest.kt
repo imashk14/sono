@@ -46,6 +46,32 @@ class SonoDatabaseMigrationTest {
         ).close()
     }
 
+    @Test
+    fun migrate3To4() {
+        helper.createDatabase(TEST_DB, 3).close()
+
+        val db = helper.runMigrationsAndValidate(
+            TEST_DB,
+            4,
+            true,
+            SonoDatabase.MIGRATION_3_4,
+        )
+        db.execSQL(
+            """
+            INSERT INTO artist_metadata (
+                artist_name, mbid, image_file_path, bio, artist_type, origin,
+                active_years, genres, wikipedia_url, status, fetched_at_ms
+            ) VALUES (
+                'radiohead', 'a74b1b7f-71a5-4011-9441-d0b5e4122711', NULL,
+                'English rock band', 'Group', 'Abingdon, United Kingdom',
+                '1985–present', 'Alternative Rock', 'https://en.wikipedia.org/wiki/Radiohead',
+                'FOUND', 1700000000000
+            )
+            """.trimIndent(),
+        )
+        db.close()
+    }
+
     private companion object {
         const val TEST_DB = "sono-migration-test"
     }

@@ -161,4 +161,26 @@ data class TrackMetadataEdit(
     val comment: String,
 )
 
+enum class ArtistInfoStatus {
+    NOT_FETCHED,
+    LOADING,
+    FOUND,
+    NOT_FOUND,
+    ERROR,
+}
+
+data class ArtistInfo(
+    val artistName: String,
+    val mbid: String? = null,
+    val imageFilePath: String? = null,
+    val bio: String? = null,
+    val artistType: String? = null,
+    val origin: String? = null,
+    val activeYears: String? = null,
+    val genres: List<String> = emptyList(),
+    val wikipediaUrl: String? = null,
+    val status: ArtistInfoStatus = ArtistInfoStatus.NOT_FETCHED,
+    val fetchedAtMs: Long = 0L,
+)
+
 

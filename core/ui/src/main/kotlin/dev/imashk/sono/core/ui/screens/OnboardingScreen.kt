@@ -37,6 +37,7 @@ import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Lyrics
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -68,6 +69,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.window.core.layout.WindowSizeClass
+import dev.imashk.sono.core.data.preferences.ArtistInfoPreferences
 import dev.imashk.sono.core.data.preferences.BackupPreferences
 import dev.imashk.sono.core.data.preferences.ListeningPreferences
 import dev.imashk.sono.core.data.preferences.LyricsPreferences
@@ -91,9 +93,11 @@ fun OnboardingScreen(
     onPickFolderClick: () -> Unit,
     modifier: Modifier = Modifier,
     lyricsPreferences: LyricsPreferences = LyricsPreferences(),
+    artistInfoPreferences: ArtistInfoPreferences = ArtistInfoPreferences(),
     listeningPreferences: ListeningPreferences = ListeningPreferences(),
     backupPreferences: BackupPreferences = BackupPreferences(),
     onAutoFetchLyricsChange: (Boolean) -> Unit = {},
+    onAutoFetchArtistInfoChange: (Boolean) -> Unit = {},
     onTrackListeningStatsChange: (Boolean) -> Unit = {},
     onAutoMixesEnabledChange: (Boolean) -> Unit = {},
     onAutoBackupChange: (Boolean) -> Unit = {},
@@ -109,6 +113,13 @@ fun OnboardingScreen(
             subtitle = "Optional: look up synced lyrics on LRCLIB and save as .lrc sidecars",
             checked = lyricsPreferences.autoFetchLyrics,
             onCheckedChange = onAutoFetchLyricsChange,
+        ),
+        OnboardingToggleItem(
+            icon = Icons.Rounded.Person,
+            title = "Auto-fetch artist info (opt-in)",
+            subtitle = "Optional: look up artist photos and bios via MusicBrainz, Wikipedia, and Deezer",
+            checked = artistInfoPreferences.autoFetchArtistInfo,
+            onCheckedChange = onAutoFetchArtistInfoChange,
         ),
         OnboardingToggleItem(
             icon = Icons.Rounded.BarChart,

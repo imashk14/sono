@@ -10,6 +10,9 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dev.imashk.sono.core.data.backup.ListeningBackupManager
+import dev.imashk.sono.core.data.metadata.ArtistImageStore
+import dev.imashk.sono.core.data.metadata.ArtistInfoClient
+import dev.imashk.sono.core.data.metadata.ArtistInfoFetchResult
 import dev.imashk.sono.core.data.metadata.LrcParser
 import dev.imashk.sono.core.data.metadata.LrclibClient
 import dev.imashk.sono.core.data.metadata.LrclibFetchResult
@@ -27,7 +30,10 @@ import dev.imashk.sono.core.data.saf.ScannedAudioFile
 import dev.imashk.sono.core.database.dao.LibraryDao
 import dev.imashk.sono.core.database.dao.TrackUpsertPayload
 import dev.imashk.sono.core.database.dao.TrackWithRelations
+import dev.imashk.sono.core.database.entity.ArtistMetadataEntity
 import dev.imashk.sono.core.database.entity.ListeningEventEntity
+import dev.imashk.sono.core.model.ArtistInfo
+import dev.imashk.sono.core.model.ArtistInfoStatus
 import dev.imashk.sono.core.model.LibraryScanState
 import dev.imashk.sono.core.model.ListeningEvent
 import dev.imashk.sono.core.model.Playlist
@@ -60,6 +66,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.io.IOException
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -86,6 +93,8 @@ class LibraryRepository @Inject constructor(
     private val m3uSyncEngine: M3uSyncEngine,
     private val listeningBackupManager: ListeningBackupManager,
     private val playlistCoverStore: PlaylistCoverStore,
+    private val artistInfoClient: ArtistInfoClient,
+    private val artistImageStore: ArtistImageStore,
 ) {
     private val syncMutex = Mutex()
     private val observerRegistered = AtomicBoolean(false)
@@ -103,6 +112,7 @@ class LibraryRepository @Inject constructor(
     private val _lyricsUris = MutableStateFlow<Map<String, String>>(emptyMap())
     private val _folderDocIds = MutableStateFlow<Map<String, String>>(emptyMap())
     private val notFoundLyricsTrackIds: MutableSet<Long> = ConcurrentHashMap.newKeySet()
+    private val artistFetchMutexes = ConcurrentHashMap<String, Mutex>()
 
     val conflictFiles: StateFlow<List<String>> = m3uSyncEngine.conflictFiles
 
@@ -157,6 +167,91 @@ class LibraryRepository @Inject constructor(
     }
 
     val playlistCovers: Flow<Map<String, PlaylistCover>> = playlistCoverStore.coversByKey
+
+    val artistMetadataByName: Flow<Map<String, ArtistInfo>> =
+        libraryDao.observeAllArtistMetadata().map { rows ->
+            rows.associate { entity ->
+                normalizeArtistKey(entity.artistName) to entity.toDomainArtistInfo()
+            }
+        }
+
+    suspend fun fetchArtistInfo(
+        artistName: String,
+        forceRefresh: Boolean = false,
+    ): ArtistInfo = withContext(Dispatchers.IO) {
+        val cleanName = artistName.trim()
+        val key = normalizeArtistKey(cleanName)
+        if (key.isEmpty() || key == "unknown artist") {
+            return@withContext ArtistInfo(
+                artistName = cleanName,
+                status = ArtistInfoStatus.NOT_FOUND,
+            )
+        }
+
+        val mutex = artistFetchMutexes.getOrPut(key) { Mutex() }
+        mutex.withLock {
+            val existing = libraryDao.getArtistMetadata(key)
+            val now = System.currentTimeMillis()
+            if (!forceRefresh && existing != null && !isArtistMetadataExpired(existing, now)) {
+                return@withLock existing.toDomainArtistInfo()
+            }
+
+            when (val result = artistInfoClient.fetchArtistInfo(cleanName)) {
+                is ArtistInfoFetchResult.Found -> {
+                    val imagePath = result.imageUrl?.let { url ->
+                        artistImageStore.downloadAndStore(
+                            normalizedArtistKey = key,
+                            imageUrl = url,
+                        )
+                    } ?: artistImageStore.existingImagePath(existing?.imageFilePath)
+
+                    val entity = ArtistMetadataEntity(
+                        artistName = key,
+                        mbid = result.mbid,
+                        imageFilePath = imagePath,
+                        bio = result.bio,
+                        artistType = result.artistType,
+                        origin = result.origin,
+                        activeYears = result.activeYears,
+                        genres = result.genres.joinToString("\n"),
+                        wikipediaUrl = result.wikipediaUrl,
+                        status = ArtistInfoStatus.FOUND.name,
+                        fetchedAtMs = System.currentTimeMillis(),
+                    )
+                    libraryDao.upsertArtistMetadata(entity)
+                    entity.toDomainArtistInfo()
+                }
+
+                is ArtistInfoFetchResult.NotFound -> {
+                    val entity = ArtistMetadataEntity(
+                        artistName = key,
+                        status = ArtistInfoStatus.NOT_FOUND.name,
+                        fetchedAtMs = System.currentTimeMillis(),
+                    )
+                    libraryDao.upsertArtistMetadata(entity)
+                    entity.toDomainArtistInfo()
+                }
+
+                is ArtistInfoFetchResult.Error -> {
+                    if (existing != null && existing.status == ArtistInfoStatus.FOUND.name) {
+                        existing.toDomainArtistInfo()
+                    } else {
+                        ArtistInfo(
+                            artistName = cleanName,
+                            status = ArtistInfoStatus.ERROR,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    suspend fun clearArtistMetadataCache() {
+        withContext(Dispatchers.IO) {
+            artistImageStore.clearAll()
+            libraryDao.clearArtistMetadata()
+        }
+    }
 
     val listeningEvents: Flow<List<ListeningEvent>> = libraryDao.observeAllListeningEvents().map { rows ->
         rows.map { entity ->
@@ -807,8 +902,45 @@ class LibraryRepository @Inject constructor(
         )
     }
 
-    private companion object {
-        const val RESUME_SYNC_MIN_INTERVAL_MS = 30_000L
-        val AUTO_REFRESH_INTERVAL = 3.minutes
+    private fun ArtistMetadataEntity.toDomainArtistInfo(): ArtistInfo {
+        val parsedStatus = runCatching { ArtistInfoStatus.valueOf(status) }
+            .getOrDefault(ArtistInfoStatus.NOT_FOUND)
+        return ArtistInfo(
+            artistName = artistName,
+            mbid = mbid,
+            imageFilePath = artistImageStore.existingImagePath(imageFilePath),
+            bio = bio,
+            artistType = artistType,
+            origin = origin,
+            activeYears = activeYears,
+            genres = genres
+                .split('\n')
+                .map { it.trim() }
+                .filter { it.isNotEmpty() },
+            wikipediaUrl = wikipediaUrl,
+            status = parsedStatus,
+            fetchedAtMs = fetchedAtMs,
+        )
+    }
+
+    private fun isArtistMetadataExpired(
+        entity: ArtistMetadataEntity,
+        nowMs: Long,
+    ): Boolean {
+        val ageMs = (nowMs - entity.fetchedAtMs).coerceAtLeast(0L)
+        val ttlMs = when (entity.status) {
+            ArtistInfoStatus.FOUND.name -> ARTIST_FOUND_TTL_MS
+            else -> ARTIST_NOT_FOUND_TTL_MS
+        }
+        return ageMs >= ttlMs
+    }
+
+    companion object {
+        fun normalizeArtistKey(name: String): String = name.trim().lowercase(Locale.ROOT)
+
+        private const val RESUME_SYNC_MIN_INTERVAL_MS = 30_000L
+        private val AUTO_REFRESH_INTERVAL = 3.minutes
+        private const val ARTIST_FOUND_TTL_MS = 30L * 24L * 60L * 60L * 1000L
+        private const val ARTIST_NOT_FOUND_TTL_MS = 7L * 24L * 60L * 60L * 1000L
     }
 }

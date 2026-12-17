@@ -245,4 +245,26 @@ data class ListeningEventEntity(
     val playlistName: String? = null,
 )
 
+@Entity(tableName = "artist_metadata")
+data class ArtistMetadataEntity(
+    @PrimaryKey
+    @ColumnInfo(name = "artist_name")
+    val artistName: String,
+    val mbid: String? = null,
+    @ColumnInfo(name = "image_file_path")
+    val imageFilePath: String? = null,
+    val bio: String? = null,
+    @ColumnInfo(name = "artist_type")
+    val artistType: String? = null,
+    val origin: String? = null,
+    @ColumnInfo(name = "active_years")
+    val activeYears: String? = null,
+    val genres: String = "",
+    @ColumnInfo(name = "wikipedia_url")
+    val wikipediaUrl: String? = null,
+    val status: String,
+    @ColumnInfo(name = "fetched_at_ms")
+    val fetchedAtMs: Long,
+)
+
 

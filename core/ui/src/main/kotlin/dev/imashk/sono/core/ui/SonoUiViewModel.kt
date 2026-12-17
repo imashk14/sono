@@ -9,6 +9,7 @@ import dev.imashk.sono.core.data.backup.ListeningBackupManager
 import dev.imashk.sono.core.data.playlist.PlaylistCover
 import dev.imashk.sono.core.data.playlist.PlaylistCoverCodec
 import dev.imashk.sono.core.data.preferences.AppThemeMode
+import dev.imashk.sono.core.data.preferences.ArtistInfoPreferences
 import dev.imashk.sono.core.data.preferences.AudioPreferences
 import dev.imashk.sono.core.data.preferences.BackupPreferences
 import dev.imashk.sono.core.data.preferences.ListeningPreferences
@@ -19,6 +20,8 @@ import dev.imashk.sono.core.data.preferences.UserPreferencesRepository
 import dev.imashk.sono.core.data.repository.LibraryRepository
 import dev.imashk.sono.core.media.PlayerConnection
 import dev.imashk.sono.core.media.SonoPlayerState
+import dev.imashk.sono.core.model.ArtistInfo
+import dev.imashk.sono.core.model.ArtistInfoStatus
 import dev.imashk.sono.core.model.LibraryScanState
 import dev.imashk.sono.core.model.ListeningEvent
 import dev.imashk.sono.core.model.PlaybackQueueSource
@@ -64,6 +67,8 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import java.io.File
 import java.util.Collections
 import java.util.Locale
@@ -75,6 +80,7 @@ private data class LocalUiState(
     val lyrics: LyricsUiState = LyricsUiState(),
     val trackInfo: TrackInfoUiState = TrackInfoUiState(),
     val isRefreshingPlaylists: Boolean = false,
+    val loadingArtistNames: Set<String> = emptySet(),
 )
 
 private data class LibraryDerivedData(
@@ -96,6 +102,7 @@ private data class LibraryDerivedData(
     val listeningEvents: List<ListeningEvent> = emptyList(),
     val homeListeningSummary: HomeListeningSummary = HomeListeningSummary(),
     val autoTimePlaylists: List<AutoTimePlaylist> = emptyList(),
+    val artistMetadataByName: Map<String, ArtistInfo> = emptyMap(),
 )
 
 private data class PreferenceSnapshot(
@@ -103,6 +110,7 @@ private data class PreferenceSnapshot(
     val themePreferences: ThemePreferences = ThemePreferences(),
     val audioPreferences: AudioPreferences = AudioPreferences(),
     val lyricsPreferences: LyricsPreferences = LyricsPreferences(),
+    val artistInfoPreferences: ArtistInfoPreferences = ArtistInfoPreferences(),
     val backupPreferences: BackupPreferences = BackupPreferences(),
 )
 
@@ -125,6 +133,9 @@ class SonoUiViewModel @Inject constructor(
     private var trackInfoLoadJob: Job? = null
     private val backfilledAudioPropertyTrackIds = Collections.synchronizedSet(HashSet<Long>())
     private val inFlightAudioBackfillIds = Collections.synchronizedSet(HashSet<Long>())
+    private val inFlightArtistInfoKeys = Collections.synchronizedSet(HashSet<String>())
+    private val autoRequestedArtistKeys = Collections.synchronizedSet(HashSet<String>())
+    private val artistAutoFetchSemaphore = Semaphore(1)
 
     private val libraryDerivedState: StateFlow<LibraryDerivedData> = combine(
         userPreferencesRepository.musicTreeUri,
@@ -136,6 +147,7 @@ class SonoUiViewModel @Inject constructor(
         libraryRepository.listeningEvents,
         userPreferencesRepository.listeningPreferences,
         libraryRepository.playlistCovers,
+        libraryRepository.artistMetadataByName,
     ) { values ->
         val treeUri = values[0] as String?
         @Suppress("UNCHECKED_CAST")
@@ -152,6 +164,8 @@ class SonoUiViewModel @Inject constructor(
         val listeningPreferences = values[7] as ListeningPreferences
         @Suppress("UNCHECKED_CAST")
         val playlistCovers = values[8] as Map<String, PlaylistCover>
+        @Suppress("UNCHECKED_CAST")
+        val artistMetadataByName = values[9] as Map<String, ArtistInfo>
 
         val sortedTracks = LibraryGrouping.sortTracks(domainTracks, songSortOrder)
         val domainTracksById = sortedTracks.associateBy { it.id }
@@ -161,7 +175,14 @@ class SonoUiViewModel @Inject constructor(
         val uiTracksById = uiTracks.associateBy { it.id }
 
         val uiAlbums = LibraryGrouping.groupAlbums(sortedTracks, uiTracksById)
-        val uiArtists = LibraryGrouping.groupArtists(sortedTracks, uiTracksById)
+        val uiArtists = LibraryGrouping.groupArtists(sortedTracks, uiTracksById).map { artist ->
+            val cachedInfo = artistMetadataByName[normalizeArtistKey(artist.name)]
+            if (cachedInfo?.imageFilePath != null) {
+                artist.copy(imageFilePath = cachedInfo.imageFilePath)
+            } else {
+                artist
+            }
+        }
         val uiAlbumsByKey = uiAlbums.associateBy { it.albumKey }
         val uiArtistsByName = uiArtists.associateBy { it.name }
 
@@ -244,6 +265,7 @@ class SonoUiViewModel @Inject constructor(
             listeningEvents = listeningEvents,
             homeListeningSummary = homeListeningSummary,
             autoTimePlaylists = autoTimePlaylists,
+            artistMetadataByName = artistMetadataByName,
         )
     }.flowOn(Dispatchers.Default)
         .stateIn(
@@ -257,13 +279,22 @@ class SonoUiViewModel @Inject constructor(
         userPreferencesRepository.themePreferences,
         userPreferencesRepository.audioPreferences,
         userPreferencesRepository.lyricsPreferences,
+        userPreferencesRepository.artistInfoPreferences,
         userPreferencesRepository.backupPreferences,
-    ) { recentTrackIds, themePreferences, audioPreferences, lyricsPreferences, backupPreferences ->
+    ) { values ->
+        @Suppress("UNCHECKED_CAST")
+        val recentTrackIds = values[0] as List<Long>
+        val themePreferences = values[1] as ThemePreferences
+        val audioPreferences = values[2] as AudioPreferences
+        val lyricsPreferences = values[3] as LyricsPreferences
+        val artistInfoPreferences = values[4] as ArtistInfoPreferences
+        val backupPreferences = values[5] as BackupPreferences
         PreferenceSnapshot(
             recentTrackIds = recentTrackIds,
             themePreferences = themePreferences,
             audioPreferences = audioPreferences,
             lyricsPreferences = lyricsPreferences,
+            artistInfoPreferences = artistInfoPreferences,
             backupPreferences = backupPreferences,
         )
     }
@@ -339,8 +370,11 @@ class SonoUiViewModel @Inject constructor(
             themePreferences = prefs.themePreferences,
             audioPreferences = prefs.audioPreferences,
             lyricsPreferences = prefs.lyricsPreferences,
+            artistInfoPreferences = prefs.artistInfoPreferences,
             listeningPreferences = derived.listeningPreferences,
             backupPreferences = prefs.backupPreferences,
+            artistInfoByName = derived.artistMetadataByName,
+            loadingArtistNames = localState.loadingArtistNames,
             lyrics = localState.lyrics,
             trackInfo = localState.trackInfo,
             scanState = mergedScanState,
@@ -636,6 +670,76 @@ class SonoUiViewModel @Inject constructor(
         }
     }
 
+    fun setAutoFetchArtistInfo(enabled: Boolean) {
+        launchSafe("setAutoFetchArtistInfo") {
+            if (enabled) {
+                autoRequestedArtistKeys.clear()
+            }
+            userPreferencesRepository.setAutoFetchArtistInfo(enabled)
+        }
+    }
+
+    fun fetchArtistInfo(artistName: String, forceRefresh: Boolean = false) {
+        val key = normalizeArtistKey(artistName)
+        if (key.isEmpty() || !inFlightArtistInfoKeys.add(key)) return
+        localUiState.update { state ->
+            state.copy(loadingArtistNames = state.loadingArtistNames + key)
+        }
+        launchSafe("fetchArtistInfo") {
+            try {
+                val result = libraryRepository.fetchArtistInfo(
+                    artistName = artistName,
+                    forceRefresh = forceRefresh,
+                )
+                if (forceRefresh) {
+                    val message = when (result.status) {
+                        ArtistInfoStatus.FOUND -> "Updated artist info"
+                        ArtistInfoStatus.NOT_FOUND -> "No artist info found"
+                        ArtistInfoStatus.ERROR -> "Could not fetch artist info"
+                        else -> null
+                    }
+                    message?.let(::showStatus)
+                }
+            } finally {
+                inFlightArtistInfoKeys.remove(key)
+                localUiState.update { state ->
+                    state.copy(loadingArtistNames = state.loadingArtistNames - key)
+                }
+            }
+        }
+    }
+
+    fun requestArtistInfoIfNeeded(artistName: String) {
+        if (!uiState.value.artistInfoPreferences.autoFetchArtistInfo) return
+        val key = normalizeArtistKey(artistName)
+        if (key.isEmpty()) return
+        val cached = libraryDerivedState.value.artistMetadataByName[key]
+        if (cached != null &&
+            (cached.status == ArtistInfoStatus.FOUND || cached.status == ArtistInfoStatus.NOT_FOUND)
+        ) {
+            return
+        }
+        if (!autoRequestedArtistKeys.add(key) || !inFlightArtistInfoKeys.add(key)) return
+        localUiState.update { state ->
+            state.copy(loadingArtistNames = state.loadingArtistNames + key)
+        }
+        launchSafe("requestArtistInfoIfNeeded") {
+            try {
+                artistAutoFetchSemaphore.withPermit {
+                    libraryRepository.fetchArtistInfo(
+                        artistName = artistName,
+                        forceRefresh = false,
+                    )
+                }
+            } finally {
+                inFlightArtistInfoKeys.remove(key)
+                localUiState.update { state ->
+                    state.copy(loadingArtistNames = state.loadingArtistNames - key)
+                }
+            }
+        }
+    }
+
     fun setTrackListeningStats(enabled: Boolean) {
         launchSafe("setTrackListeningStats") {
             userPreferencesRepository.setTrackListeningStats(enabled)
@@ -709,9 +813,13 @@ class SonoUiViewModel @Inject constructor(
     fun clearCaches() {
         launchSafe("clearCaches") {
             libraryRepository.clearTransientCaches()
-            showStatus("Cleared cover & lyrics cache")
+            libraryRepository.clearArtistMetadataCache()
+            autoRequestedArtistKeys.clear()
+            showStatus("Cleared cover, lyrics & artist cache")
         }
     }
+
+    private fun normalizeArtistKey(name: String): String = name.trim().lowercase(Locale.ROOT)
 
     fun setSongSortOrder(order: SongSortOrder) {
         launchSafe("setSongSortOrder") {

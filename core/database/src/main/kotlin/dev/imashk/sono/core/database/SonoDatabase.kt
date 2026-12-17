@@ -6,6 +6,7 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import dev.imashk.sono.core.database.dao.LibraryDao
 import dev.imashk.sono.core.database.entity.ArtistEntity
+import dev.imashk.sono.core.database.entity.ArtistMetadataEntity
 import dev.imashk.sono.core.database.entity.GenreEntity
 import dev.imashk.sono.core.database.entity.ListeningEventEntity
 import dev.imashk.sono.core.database.entity.PlaylistEntity
@@ -24,8 +25,9 @@ import dev.imashk.sono.core.database.entity.TrackGenreCrossRef
         PlaylistEntity::class,
         PlaylistEntryEntity::class,
         ListeningEventEntity::class,
+        ArtistMetadataEntity::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = true,
 )
 abstract class SonoDatabase : RoomDatabase() {
@@ -64,6 +66,29 @@ abstract class SonoDatabase : RoomDatabase() {
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_listening_events_played_at_ms` ON `listening_events` (`played_at_ms`)")
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_listening_events_track_id` ON `listening_events` (`track_id`)")
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_listening_events_playlist_id` ON `listening_events` (`playlist_id`)")
+            }
+        }
+
+        val MIGRATION_3_4: Migration = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `artist_metadata` (
+                        `artist_name` TEXT NOT NULL,
+                        `mbid` TEXT,
+                        `image_file_path` TEXT,
+                        `bio` TEXT,
+                        `artist_type` TEXT,
+                        `origin` TEXT,
+                        `active_years` TEXT,
+                        `genres` TEXT NOT NULL,
+                        `wikipedia_url` TEXT,
+                        `status` TEXT NOT NULL,
+                        `fetched_at_ms` INTEGER NOT NULL,
+                        PRIMARY KEY(`artist_name`)
+                    )
+                    """.trimIndent(),
+                )
             }
         }
     }

@@ -15,3 +15,12 @@
 - By default, Sono operates **100% offline** and makes zero network requests.
 - If you explicitly opt into **Auto-Fetch Lyrics** (in Onboarding or Settings), or manually trigger a lyrics lookup, Sono sends only the track's metadata (**track title, artist name, album name, and duration**) to the public [LRCLIB](https://lrclib.net/) API (`https://lrclib.net/api/get`) to retrieve synced `.lrc` lyrics.
 - No personal data, file paths, or device identifiers are sent, and you can disable automatic lyrics lookup at any time in Settings.
+
+## 4. Optional Opt-In Artist Info & Portraits (MusicBrainz, Wikipedia, Deezer)
+- Automatic artist info fetching is **disabled by default** (`OFF`).
+- If you explicitly opt into **Auto-Fetch Artist Info** (in Onboarding or Settings), or manually tap **Fetch artist info** / refresh on an Artist page, Sono sends only the **artist name** to public, keyless APIs:
+  - [MusicBrainz](https://musicbrainz.org/) (`https://musicbrainz.org/ws/2/artist/`) for artist type, origin, active years, genres, and Wikipedia/Wikidata links.
+  - [Wikipedia REST API](https://en.wikipedia.org/api/rest_v1/) (and [Wikidata](https://www.wikidata.org/) when resolving links) for a plain-text artist biography and fallback image.
+  - [Deezer Public Search](https://api.deezer.com/search/artist) for an artist portrait image.
+- Fetched metadata and downscaled JPEG portraits are cached locally on your device so artist pages work offline.
+- No personal data, file paths, listening history, or device identifiers are sent, and you can disable automatic artist info lookup or clear cached artist metadata/images at any time in Settings.

@@ -76,6 +76,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import dev.imashk.sono.core.data.preferences.AppThemeMode
+import dev.imashk.sono.core.data.preferences.ArtistInfoPreferences
 import dev.imashk.sono.core.data.preferences.AudioPreferences
 import dev.imashk.sono.core.data.preferences.BackupPreferences
 import dev.imashk.sono.core.data.preferences.ListeningPreferences
@@ -94,6 +95,7 @@ fun SettingsBottomSheet(
     themePreferences: ThemePreferences,
     audioPreferences: AudioPreferences,
     lyricsPreferences: LyricsPreferences,
+    artistInfoPreferences: ArtistInfoPreferences = ArtistInfoPreferences(),
     listeningPreferences: ListeningPreferences = ListeningPreferences(),
     backupPreferences: BackupPreferences = BackupPreferences(),
     isScanning: Boolean,
@@ -105,6 +107,7 @@ fun SettingsBottomSheet(
     onBitPerfectUsbAudioChange: (Boolean) -> Unit,
     onAudioOffloadChange: (Boolean) -> Unit,
     onAutoFetchLyricsChange: (Boolean) -> Unit,
+    onAutoFetchArtistInfoChange: (Boolean) -> Unit = {},
     onTrackListeningStatsChange: (Boolean) -> Unit = {},
     onAutoMixesEnabledChange: (Boolean) -> Unit = {},
     onAutoBackupChange: (Boolean) -> Unit = {},
@@ -297,7 +300,7 @@ fun SettingsBottomSheet(
             Spacer(modifier = Modifier.height(22.dp))
 
             Text(
-                text = "Lyrics",
+                text = "Lyrics & artist info",
                 style = MaterialTheme.typography.labelLargeEmphasized,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.semantics { heading() },
@@ -311,7 +314,15 @@ fun SettingsBottomSheet(
                     checked = lyricsPreferences.autoFetchLyrics,
                     onCheckedChange = onAutoFetchLyricsChange,
                     index = 0,
-                    count = 1,
+                    count = 2,
+                )
+                SettingsSwitchRow(
+                    title = "Auto-fetch artist info",
+                    subtitle = "Look up artist photos, bios, and metadata via MusicBrainz, Wikipedia, and Deezer",
+                    checked = artistInfoPreferences.autoFetchArtistInfo,
+                    onCheckedChange = onAutoFetchArtistInfoChange,
+                    index = 1,
+                    count = 2,
                 )
             }
 
@@ -529,8 +540,8 @@ fun SettingsBottomSheet(
 
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 SettingsActionRow(
-                    title = "Clear cover & lyrics cache",
-                    subtitle = "Clears in-memory artwork and lyrics lookup caches",
+                    title = "Clear cover, lyrics & artist cache",
+                    subtitle = "Clears in-memory artwork, lyrics, and cached artist info/photos",
                     icon = Icons.Rounded.CleaningServices,
                     onClick = onClearCaches,
                     index = 0,

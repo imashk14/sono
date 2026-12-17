@@ -110,6 +110,7 @@ import dev.imashk.sono.core.ui.model.UiFolder
 import dev.imashk.sono.core.ui.theme.LocalSonoBottomPadding
 import dev.imashk.sono.core.ui.theme.SonoSpacing
 import dev.imashk.sono.core.ui.theme.SonoTheme
+import java.io.File
 
 @Composable
 fun SongsScreen(
@@ -124,6 +125,7 @@ fun SongsScreen(
     onTrackLongClick: (Long) -> Unit = {},
     onAlbumClick: (String) -> Unit = {},
     onArtistClick: (String) -> Unit = {},
+    onRequestArtistInfo: (String) -> Unit = {},
     onSortOrderChange: (SongSortOrder) -> Unit = {},
     onPlayFolder: (List<Long>, Boolean) -> Unit = { _, _ -> },
     onFolderTrackClick: (List<Long>, Long) -> Unit = { _, trackId -> onTrackClick(trackId) },
@@ -141,7 +143,7 @@ fun SongsScreen(
 
     val songsListState = rememberLazyListState()
     val albumsGridState = rememberLazyGridState()
-    val artistsListState = rememberLazyListState()
+    val artistsGridState = rememberLazyGridState()
     val foldersListState = rememberLazyListState()
 
     val isScrolled by remember(selectedSection) {
@@ -149,7 +151,7 @@ fun SongsScreen(
             when (selectedSection) {
                 LibrarySection.SONGS -> songsListState.canScrollBackward
                 LibrarySection.ALBUMS -> albumsGridState.canScrollBackward
-                LibrarySection.ARTISTS -> artistsListState.canScrollBackward
+                LibrarySection.ARTISTS -> artistsGridState.canScrollBackward
                 LibrarySection.FOLDERS -> foldersListState.canScrollBackward
             }
         }
@@ -535,48 +537,34 @@ fun SongsScreen(
                                 horizontalMargin = horizontalMargin,
                             )
                         } else {
-                            Box(modifier = Modifier.fillMaxSize()) {
-                                LazyColumn(
-                                    state = artistsListState,
-                                    modifier = Modifier.fillMaxSize(),
-                                    contentPadding = PaddingValues(
-                                        start = horizontalMargin,
-                                        end = horizontalMargin,
-                                        top = SonoSpacing.sm,
-                                        bottom = bottomPadding,
-                                    ),
-                                ) {
-                                    itemsIndexed(
-                                        items = filteredArtists,
-                                        key = { _, artist -> artist.name },
-                                    ) { index, artist ->
-                                        ArtistListRow(
-                                            artist = artist,
-                                            onClick = { onArtistClick(artist.name) },
-                                            containerShape = segmentedListItemShape(
-                                                index = index,
-                                                count = filteredArtists.size,
-                                            ),
-                                        )
-                                        if (index < filteredArtists.lastIndex) {
-                                            Spacer(modifier = Modifier.height(2.dp))
+                            val autoFetchArtistInfo = uiState.artistInfoPreferences.autoFetchArtistInfo
+                            LazyVerticalGrid(
+                                state = artistsGridState,
+                                columns = GridCells.Adaptive(minSize = 156.dp),
+                                modifier = Modifier.fillMaxSize(),
+                                contentPadding = PaddingValues(
+                                    start = horizontalMargin,
+                                    end = horizontalMargin,
+                                    top = SonoSpacing.sm,
+                                    bottom = bottomPadding,
+                                ),
+                                horizontalArrangement = Arrangement.spacedBy(SonoSpacing.md),
+                                verticalArrangement = Arrangement.spacedBy(SonoSpacing.md),
+                            ) {
+                                items(
+                                    items = filteredArtists,
+                                    key = { it.name },
+                                ) { artist ->
+                                    if (autoFetchArtistInfo) {
+                                        LaunchedEffect(artist.name, true) {
+                                            onRequestArtistInfo(artist.name)
                                         }
                                     }
+                                    ArtistGridCard(
+                                        artist = artist,
+                                        onClick = { onArtistClick(artist.name) },
+                                    )
                                 }
-
-                                FastScrollbar(
-                                    listState = artistsListState,
-                                    itemCount = filteredArtists.size,
-                                    headerItemCount = 0,
-                                    labelForIndex = { idx ->
-                                        filteredArtists.getOrNull(idx)?.let {
-                                            LibraryGrouping.sectionLetter(it.name)
-                                        } ?: ""
-                                    },
-                                    modifier = Modifier
-                                        .align(Alignment.CenterEnd)
-                                        .padding(bottom = bottomPadding),
-                                )
                             }
                         }
                     }
@@ -862,48 +850,72 @@ private fun AlbumGridCard(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun ArtistListRow(
+private fun ArtistGridCard(
     artist: UiArtist,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    containerShape: Shape = MaterialTheme.shapes.medium,
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val cardScale by animateFloatAsState(
+        targetValue = if (isPressed) 0.97f else 1f,
+        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+        label = "artistCardScale",
+    )
     val albumLabel = if (artist.albumCount == 1) "1 album" else "${artist.albumCount} albums"
     val songLabel = if (artist.trackIds.size == 1) "1 song" else "${artist.trackIds.size} songs"
+    val portraitModel = remember(artist.imageFilePath, artist.artworkModel) {
+        artist.imageFilePath?.let(::File) ?: artist.artworkModel
+    }
 
-    Row(
+    Surface(
+        onClick = onClick,
+        interactionSource = interactionSource,
+        shape = MaterialTheme.shapes.extraLarge,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
         modifier = modifier
             .fillMaxWidth()
-            .defaultMinSize(minHeight = 56.dp)
-            .clip(containerShape)
-            .background(MaterialTheme.colorScheme.surfaceContainerLow)
-            .clickable(onClick = onClick)
-            .padding(vertical = SonoSpacing.xs + 2.dp, horizontal = SonoSpacing.md),
-        verticalAlignment = Alignment.CenterVertically,
+            .graphicsLayer {
+                scaleX = cardScale
+                scaleY = cardScale
+            },
     ) {
-        TrackArtwork(
-            palette = artist.artworkPalette,
-            artworkModel = artist.artworkModel,
-            contentDescription = "${artist.name} artwork",
-            cornerRadius = 25.dp,
-            modifier = Modifier.size(50.dp),
-        )
-        Spacer(modifier = Modifier.width(SonoSpacing.md + 2.dp))
-        Column(modifier = Modifier.weight(1f)) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = SonoSpacing.md, vertical = SonoSpacing.md),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            TrackArtwork(
+                palette = artist.artworkPalette,
+                artworkModel = portraitModel,
+                contentDescription = "${artist.name} portrait",
+                cornerRadius = 999.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = SonoSpacing.xs)
+                    .aspectRatio(1f)
+                    .clip(CircleShape),
+            )
+            Spacer(modifier = Modifier.height(SonoSpacing.sm + 2.dp))
             Text(
                 text = artist.name,
-                style = MaterialTheme.typography.titleMedium,
+                style = MaterialTheme.typography.titleSmallEmphasized,
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
             )
+            Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = "$albumLabel · $songLabel",
-                style = MaterialTheme.typography.bodyMedium,
+                style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
             )
         }
     }

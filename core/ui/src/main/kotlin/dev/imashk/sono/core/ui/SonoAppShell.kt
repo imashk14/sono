@@ -270,9 +270,11 @@ fun SonoAppShell(
                 OnboardingScreen(
                     onPickFolderClick = { folderPickerLauncher.launch(null) },
                     lyricsPreferences = uiState.lyricsPreferences,
+                    artistInfoPreferences = uiState.artistInfoPreferences,
                     listeningPreferences = uiState.listeningPreferences,
                     backupPreferences = uiState.backupPreferences,
                     onAutoFetchLyricsChange = viewModel::setAutoFetchLyrics,
+                    onAutoFetchArtistInfoChange = viewModel::setAutoFetchArtistInfo,
                     onTrackListeningStatsChange = viewModel::setTrackListeningStats,
                     onAutoMixesEnabledChange = viewModel::setAutoMixesEnabled,
                     onAutoBackupChange = viewModel::setAutoBackupEnabled,
@@ -408,6 +410,9 @@ fun SonoAppShell(
                     onBitPerfectUsbAudioChange = viewModel::setBitPerfectUsbAudio,
                     onAudioOffloadChange = viewModel::setAudioOffloadEnabled,
                     onAutoFetchLyricsChange = viewModel::setAutoFetchLyrics,
+                    onAutoFetchArtistInfoChange = viewModel::setAutoFetchArtistInfo,
+                    onRequestArtistInfo = viewModel::requestArtistInfoIfNeeded,
+                    onFetchArtistInfo = viewModel::fetchArtistInfo,
                     onTrackListeningStatsChange = viewModel::setTrackListeningStats,
                     onAutoMixesEnabledChange = viewModel::setAutoMixesEnabled,
                     onAutoBackupChange = viewModel::setAutoBackupEnabled,
@@ -490,6 +495,9 @@ fun SonoAppContent(
     onBitPerfectUsbAudioChange: (Boolean) -> Unit = {},
     onAudioOffloadChange: (Boolean) -> Unit = {},
     onAutoFetchLyricsChange: (Boolean) -> Unit = {},
+    onAutoFetchArtistInfoChange: (Boolean) -> Unit = {},
+    onRequestArtistInfo: (String) -> Unit = {},
+    onFetchArtistInfo: (String, Boolean) -> Unit = { _, _ -> },
     onTrackListeningStatsChange: (Boolean) -> Unit = {},
     onAutoMixesEnabledChange: (Boolean) -> Unit = {},
     onAutoBackupChange: (Boolean) -> Unit = {},
@@ -738,6 +746,7 @@ fun SonoAppContent(
                                 onArtistClick = { artistName ->
                                     navState.navigate(SonoRoute.ArtistDetail(artistName))
                                 },
+                                onRequestArtistInfo = onRequestArtistInfo,
                                 onSortOrderChange = onSortOrderChange,
                                 onPlayFolder = onPlayFolder,
                                 onFolderTrackClick = onFolderTrackClick,
@@ -799,6 +808,21 @@ fun SonoAppContent(
                                         album.trackIds.any { it in artistTrackIdSet }
                                     }
                                 }
+                                val localPlayCount = remember(
+                                    uiState.listeningPreferences.trackListeningStats,
+                                    uiState.listeningEvents,
+                                    artistTrackIdSet,
+                                    artist.name,
+                                ) {
+                                    if (!uiState.listeningPreferences.trackListeningStats) {
+                                        null
+                                    } else {
+                                        uiState.listeningEvents.count { event ->
+                                            (event.trackId != null && event.trackId in artistTrackIdSet) ||
+                                                event.artistName.equals(artist.name, ignoreCase = true)
+                                        }.takeIf { it > 0 }
+                                    }
+                                }
                                 ArtistDetailScreen(
                                     artist = artist,
                                     albums = artistAlbums,
@@ -821,6 +845,14 @@ fun SonoAppContent(
                                         onPlayArtist(artist.name, false, trackId)
                                     },
                                     onTrackLongClick = { trackId -> pendingTrackActionId = trackId },
+                                    artistInfo = uiState.artistInfoFor(artist.name),
+                                    isArtistInfoLoading = uiState.isArtistInfoLoading(artist.name),
+                                    autoFetchArtistInfo = uiState.artistInfoPreferences.autoFetchArtistInfo,
+                                    localPlayCount = localPlayCount,
+                                    onRequestArtistInfoIfNeeded = { onRequestArtistInfo(artist.name) },
+                                    onFetchArtistInfo = { forceRefresh ->
+                                        onFetchArtistInfo(artist.name, forceRefresh)
+                                    },
                                 )
                             } else {
                                 DetailNotFoundFallback(
@@ -1217,6 +1249,7 @@ fun SonoAppContent(
             themePreferences = uiState.themePreferences,
             audioPreferences = uiState.audioPreferences,
             lyricsPreferences = uiState.lyricsPreferences,
+            artistInfoPreferences = uiState.artistInfoPreferences,
             listeningPreferences = uiState.listeningPreferences,
             backupPreferences = uiState.backupPreferences,
             isScanning = uiState.scanState.isScanning,
@@ -1232,6 +1265,7 @@ fun SonoAppContent(
             onBitPerfectUsbAudioChange = onBitPerfectUsbAudioChange,
             onAudioOffloadChange = onAudioOffloadChange,
             onAutoFetchLyricsChange = onAutoFetchLyricsChange,
+            onAutoFetchArtistInfoChange = onAutoFetchArtistInfoChange,
             onTrackListeningStatsChange = onTrackListeningStatsChange,
             onAutoMixesEnabledChange = onAutoMixesEnabledChange,
             onAutoBackupChange = onAutoBackupChange,

@@ -4,6 +4,16 @@ All notable changes to **Sono** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.0] - 2026-12-17
+
+### Added
+- **Opt-in artist info & photo lookup:** Added `ArtistInfoClient` (MusicBrainz + Wikipedia REST + Deezer public search) and `ArtistImageStore` (`filesDir/artist_images`) with Room v4 (`artist_metadata`) offline caching and 30-day/7-day TTLs.
+- **Opt-in controls & privacy docs:** Added **Auto-fetch artist info** toggle (off by default) in Onboarding and Settings, manual fetch/refresh on the Artist Detail screen, and updated `PRIVACY.md`.
+
+### Changed
+- **Artists grid:** Replaced the Artists list with an adaptive `LazyVerticalGrid` of M3E `ArtistGridCard` items featuring circular (`CircleShape`) artist portraits.
+- **Reworked Artist Detail page (M3E):** Redesigned `ArtistDetailScreen` with Sono's app theme, circular (`CircleShape`) hero portrait, info chips (type, origin, active years, genres, runtime, plays), expandable `About` bio card with Wikipedia attribution/link, and a two-pane landscape layout.
+
 ## [1.0.1] - 2026-12-17
 
 ### Fixed

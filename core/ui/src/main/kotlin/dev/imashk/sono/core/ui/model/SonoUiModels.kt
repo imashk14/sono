@@ -2,6 +2,7 @@ package dev.imashk.sono.core.ui.model
 
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
+import dev.imashk.sono.core.data.preferences.ArtistInfoPreferences
 import dev.imashk.sono.core.data.preferences.AudioPreferences
 import dev.imashk.sono.core.data.preferences.BackupPreferences
 import dev.imashk.sono.core.data.preferences.ListeningPreferences
@@ -10,11 +11,13 @@ import dev.imashk.sono.core.data.preferences.SongSortOrder
 import dev.imashk.sono.core.data.preferences.ThemePreferences
 import dev.imashk.sono.core.media.BitPerfectAudioStatus
 import dev.imashk.sono.core.media.SleepTimerState
+import dev.imashk.sono.core.model.ArtistInfo
 import dev.imashk.sono.core.model.LibraryScanState
 import dev.imashk.sono.core.model.ListeningEvent
 import dev.imashk.sono.core.model.PlaybackQueueSource
 import dev.imashk.sono.core.model.TrackFileDetails
 import dev.imashk.sono.core.ui.components.SonoTopLevelTab
+import java.util.Locale
 
 enum class LibrarySection(val label: String) {
     SONGS("Songs"),
@@ -148,6 +151,7 @@ data class UiArtist(
     val trackIds: List<Long>,
     val artworkPalette: OrbitalArtworkPalette,
     val artworkModel: Any? = null,
+    val imageFilePath: String? = null,
 )
 
 @Immutable
@@ -269,8 +273,11 @@ data class SonoUiState(
     val themePreferences: ThemePreferences = ThemePreferences(),
     val audioPreferences: AudioPreferences = AudioPreferences(),
     val lyricsPreferences: LyricsPreferences = LyricsPreferences(),
+    val artistInfoPreferences: ArtistInfoPreferences = ArtistInfoPreferences(),
     val listeningPreferences: ListeningPreferences = ListeningPreferences(),
     val backupPreferences: BackupPreferences = BackupPreferences(),
+    val artistInfoByName: Map<String, ArtistInfo> = emptyMap(),
+    val loadingArtistNames: Set<String> = emptySet(),
     val lyrics: LyricsUiState = LyricsUiState(),
     val trackInfo: TrackInfoUiState = TrackInfoUiState(),
     val scanState: LibraryScanState = LibraryScanState(),
@@ -297,6 +304,12 @@ data class SonoUiState(
         val byId = tracksById.ifEmpty { tracks.associateBy { it.id } }
         return artist.trackIds.mapNotNull { byId[it] }
     }
+
+    fun artistInfoFor(artistName: String): ArtistInfo? =
+        artistInfoByName[artistName.trim().lowercase(Locale.ROOT)]
+
+    fun isArtistInfoLoading(artistName: String): Boolean =
+        artistName.trim().lowercase(Locale.ROOT) in loadingArtistNames
 }
 
 fun formatDuration(durationMs: Long): String {
