@@ -6,6 +6,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -14,6 +15,7 @@ import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import dagger.hilt.android.AndroidEntryPoint
 import dev.imashk.sono.core.media.SonoIntents
 import dev.imashk.sono.core.ui.SonoAppShell
+import dev.imashk.sono.core.ui.SonoUiViewModel
 
 internal data class ParsedMainIntent(
     val openNowPlaying: Boolean = false,
@@ -56,14 +58,14 @@ internal object MainIntentParser {
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
 
-    private var isPreferencesLoaded by mutableStateOf(false)
+    private val viewModel: SonoUiViewModel by viewModels()
     private var openNowPlayingRequestId by mutableIntStateOf(0)
     private var externalAudioUri by mutableStateOf<Uri?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         val splashScreen = installSplashScreen()
-        splashScreen.setKeepOnScreenCondition { !isPreferencesLoaded }
         super.onCreate(savedInstanceState)
+        splashScreen.setKeepOnScreenCondition { !viewModel.isInitialLoadComplete.value }
         enableEdgeToEdge()
         window.isNavigationBarContrastEnforced = false
 
@@ -77,7 +79,7 @@ class MainActivity : ComponentActivity() {
                 openNowPlayingRequestId = openNowPlayingRequestId,
                 externalAudioUri = externalAudioUri,
                 onExternalAudioHandled = { externalAudioUri = null },
-                onPreferencesLoaded = { isPreferencesLoaded = true },
+                viewModel = viewModel,
             )
         }
     }

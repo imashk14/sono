@@ -144,7 +144,7 @@ fun SonoAppShell(
     val context = LocalContext.current
     val view = LocalView.current
 
-    var notifiedPreferencesLoaded by rememberSaveable { mutableStateOf(false) }
+    var notifiedPreferencesLoaded by remember { mutableStateOf(false) }
     LaunchedEffect(uiState.isPreferencesLoaded) {
         if (uiState.isPreferencesLoaded && !notifiedPreferencesLoaded) {
             notifiedPreferencesLoaded = true
@@ -500,7 +500,7 @@ fun SonoAppContent(
     onSortOrderChange: (SongSortOrder) -> Unit = {},
 ) {
     val navState = rememberSonoNavigationState(SonoRoute.Home)
-    var lastHandledOpenNowPlayingRequestId by rememberSaveable { mutableIntStateOf(0) }
+    var lastHandledOpenNowPlayingRequestId by remember { mutableIntStateOf(0) }
     LaunchedEffect(openNowPlayingRequestId) {
         if (openNowPlayingRequestId > lastHandledOpenNowPlayingRequestId) {
             lastHandledOpenNowPlayingRequestId = openNowPlayingRequestId

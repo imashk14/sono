@@ -741,7 +741,11 @@ class SonoMediaLibraryService : MediaLibraryService() {
         bitPerfectAudioOutputProvider = bitPerfectProvider
 
         val initialAudioPrefs = runCatching {
-            runBlocking(Dispatchers.IO) { userPreferencesRepository.audioPreferences.first() }
+            runBlocking(Dispatchers.IO) {
+                withTimeoutOrNull(200L) {
+                    userPreferencesRepository.audioPreferences.first()
+                }
+            }
         }.onFailure { e ->
             Log.w(TAG, "Failed to read initial audio preferences; using defaults", e)
         }.getOrNull()

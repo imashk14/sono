@@ -32,6 +32,7 @@ import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Upload
 import androidx.compose.material.icons.rounded.Usb
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ButtonGroupDefaults
@@ -81,6 +82,7 @@ import dev.imashk.sono.core.data.preferences.ListeningPreferences
 import dev.imashk.sono.core.data.preferences.LyricsPreferences
 import dev.imashk.sono.core.data.preferences.ThemePreferences
 import dev.imashk.sono.core.media.BitPerfectAudioStatus
+import dev.imashk.sono.core.ui.theme.LocalSonoThemeConfig
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -142,9 +144,16 @@ fun SettingsBottomSheet(
         }
     }
 
+    val isAmoledDark = LocalSonoThemeConfig.current.let { it.isDark && it.amoledBlack }
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
+        containerColor = if (isAmoledDark) {
+            MaterialTheme.colorScheme.surface
+        } else {
+            BottomSheetDefaults.ContainerColor
+        },
     ) {
         Box(modifier = Modifier.fillMaxWidth()) {
             Column(

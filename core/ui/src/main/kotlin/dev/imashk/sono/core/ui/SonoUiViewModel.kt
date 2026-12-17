@@ -268,6 +268,17 @@ class SonoUiViewModel @Inject constructor(
         )
     }
 
+    val isInitialLoadComplete: StateFlow<Boolean> = combine(
+        libraryDerivedState,
+        preferenceSnapshotFlow,
+    ) { derived, _ ->
+        derived.isLoaded
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.Eagerly,
+        initialValue = false,
+    )
+
     val uiState: StateFlow<SonoUiState> = combine(
         libraryDerivedState,
         libraryRepository.scanState,

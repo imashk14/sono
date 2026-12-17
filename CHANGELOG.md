@@ -4,6 +4,13 @@ All notable changes to **Sono** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.1] - 2026-12-17
+
+### Fixed
+- **Splash-screen & rotation state desync:** Drive `SplashScreen.setKeepOnScreenCondition` from `SonoUiViewModel.isInitialLoadComplete` and replace `rememberSaveable` one-shot guards in `SonoAppShell` so landscape rotation and Activity recreation no longer leave the app stuck on a black screen or logo screen.
+- **Startup service deadlock:** Add a 200ms timeout to the initial audio-preference read in `SonoMediaLibraryService.onCreate` so the main thread cannot hang on the splash screen during cold start.
+- **AMOLED black in Settings:** Apply `MaterialTheme.colorScheme.surface` (`#000000`) to `SettingsSheet`'s `ModalBottomSheet` container when AMOLED pure black is enabled in dark theme.
+
 ## [1.0.0] - 2026-12-15
 
 ### Added
