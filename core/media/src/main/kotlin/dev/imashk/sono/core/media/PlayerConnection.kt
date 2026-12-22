@@ -19,6 +19,8 @@ import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dev.imashk.sono.core.data.repository.LibraryRepository
+import dev.imashk.sono.core.media.cast.CastState
+import dev.imashk.sono.core.media.cast.SonoCastManager
 import dev.imashk.sono.core.model.PlaybackQueueSource
 import dev.imashk.sono.core.model.PlaybackQueueSourceType
 import dev.imashk.sono.core.model.Track
@@ -87,11 +89,28 @@ internal object QueueNavigationHelper {
 class PlayerConnection @Inject constructor(
     @param:ApplicationContext private val context: Context,
     private val libraryRepository: LibraryRepository,
+    private val castManager: SonoCastManager,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     private val _playerState = MutableStateFlow(SonoPlayerState())
     val playerState: StateFlow<SonoPlayerState> = _playerState.asStateFlow()
+
+    val castState: StateFlow<CastState> = castManager.castState
+
+    fun startCastDiscovery() = castManager.startCastDiscovery()
+
+    fun stopCastDiscovery() = castManager.stopCastDiscovery()
+
+    fun connectToCastDevice(routeId: String) = castManager.connectToCastDevice(routeId)
+
+    fun disconnectCast() = castManager.disconnectCast()
+
+    fun setCastVolume(volume: Float, immediate: Boolean = false) = castManager.setCastVolume(volume, immediate)
+
+    fun adjustCastVolumeByStep(delta: Float): Boolean = castManager.adjustCastVolumeByStep(delta)
+
+    fun clearCastError() = castManager.clearCastError()
 
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private var mediaController: MediaController? = null
@@ -298,6 +317,21 @@ class PlayerConnection @Inject constructor(
         queueSource: PlaybackQueueSource? = null,
     ) {
         if (tracks.isEmpty()) return
+        if (castManager.isCastingActive) {
+            val dispatched = castManager.playTracksOnCast(
+                tracks = tracks,
+                startIndex = startIndex.coerceIn(0, tracks.lastIndex),
+                startPositionMs = startPositionMs,
+                autoPlay = autoPlay,
+                playlistId = playlistId,
+                playlistName = playlistName,
+                queueSource = queueSource,
+            )
+            if (dispatched) {
+                mediaController?.let(::syncFromPlayer)
+                return
+            }
+        }
         withController { controller ->
             val folderArts = libraryRepository.folderArtUris.value
             val items = tracks.map { track ->
@@ -536,6 +570,22 @@ class PlayerConnection @Inject constructor(
         queueSource: PlaybackQueueSource? = null,
     ) {
         if (tracks.isEmpty()) return
+        if (castManager.isCastingActive) {
+            val dispatched = castManager.playTracksOnCast(
+                tracks = tracks,
+                startIndex = (0 until tracks.size).random(),
+                startPositionMs = 0L,
+                autoPlay = true,
+                shuffleEnabled = true,
+                playlistId = playlistId,
+                playlistName = playlistName,
+                queueSource = queueSource,
+            )
+            if (dispatched) {
+                mediaController?.let(::syncFromPlayer)
+                return
+            }
+        }
         withController { controller ->
             val folderArts = libraryRepository.folderArtUris.value
             val items = tracks.map { track ->
@@ -582,6 +632,7 @@ class PlayerConnection @Inject constructor(
     }
 
     fun playNext(track: Track) {
+        castManager.cacheTrackForCast(track)
         withController { controller ->
             val folderArt = libraryRepository.folderArtUris.value[track.folderPath]
             val currentSource = MediaItemMapper.queueSourceFrom(controller.currentMediaItem)
@@ -611,6 +662,7 @@ class PlayerConnection @Inject constructor(
     }
 
     fun addToQueue(track: Track) {
+        castManager.cacheTrackForCast(track)
         withController { controller ->
             val folderArt = libraryRepository.folderArtUris.value[track.folderPath]
             val currentSource = MediaItemMapper.queueSourceFrom(controller.currentMediaItem)

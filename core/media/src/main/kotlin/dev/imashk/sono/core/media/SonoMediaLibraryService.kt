@@ -38,6 +38,8 @@ import dev.imashk.sono.core.data.preferences.AudioPreferences
 import dev.imashk.sono.core.data.preferences.PersistedPlaybackState
 import dev.imashk.sono.core.data.preferences.UserPreferencesRepository
 import dev.imashk.sono.core.data.repository.LibraryRepository
+import dev.imashk.sono.core.media.cast.CastServiceBridge
+import dev.imashk.sono.core.media.cast.SonoCastManager
 import dev.imashk.sono.core.model.PlaybackQueueSource
 import dev.imashk.sono.core.model.PlaybackQueueSourceType
 import dev.imashk.sono.core.model.Track
@@ -73,8 +75,19 @@ class SonoMediaLibraryService : MediaLibraryService() {
     @Inject
     lateinit var widgetNotifier: Optional<PlaybackWidgetNotifier>
 
+    @Inject
+    lateinit var castManager: SonoCastManager
+
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var mediaLibrarySession: MediaLibrarySession? = null
+    private var localExoPlayer: ExoPlayer? = null
+    private var activeRemotePlayer: Player? = null
+    private var isUsingRemoteCastPlayer: Boolean = false
+    private var castHandoffJob: Job? = null
+    private var lastKnownCastTrackId: Long? = null
+    private var lastKnownCastPositionMs: Long = 0L
+    private var lastKnownCastRepeatMode: Int = Player.REPEAT_MODE_OFF
+    private var lastKnownCastShuffleEnabled: Boolean = false
     private var persistenceTickerJob: Job? = null
     private var bitPerfectAudioOutputProvider: BitPerfectUsbAudioOutputProvider? = null
     private var activeListeningTrackId: Long? = null
@@ -89,10 +102,31 @@ class SonoMediaLibraryService : MediaLibraryService() {
     private var lastBitPerfectStatus: BitPerfectAudioStatus = BitPerfectAudioStatus.Inactive
     private var playbackResumptionInProgress: Boolean = false
 
+    private val castServiceBridge = object : CastServiceBridge {
+        override fun onCastSessionStarted(remotePlayer: Player, deviceName: String?) {
+            handoffLocalToCast(remotePlayer, deviceName)
+        }
+
+        override fun onCastSessionEnding(remotePlayer: Player?) {
+            captureCastPosition(remotePlayer)
+            handoffCastToLocal(remotePlayer)
+        }
+
+        override fun onCastSessionEnded() {
+            if (isUsingRemoteCastPlayer) {
+                handoffCastToLocal(activeRemotePlayer)
+            }
+        }
+    }
+
     private val playerListener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
-            val currentItem = mediaLibrarySession?.player?.currentMediaItem
+            val currentPlayer = mediaLibrarySession?.player
+            val currentItem = currentPlayer?.currentMediaItem
             val currentTrackId = currentItem?.mediaId?.toLongOrNull()
+            if (isUsingRemoteCastPlayer && currentPlayer != null) {
+                captureCastPosition(currentPlayer)
+            }
             if (isPlaying) {
                 consecutiveErrorCount = 0
                 if (lastPlaybackError != null) {
@@ -123,6 +157,10 @@ class SonoMediaLibraryService : MediaLibraryService() {
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             finalizeListeningSession()
             val newTrackId = mediaItem?.mediaId?.toLongOrNull()
+            if (isUsingRemoteCastPlayer) {
+                lastKnownCastTrackId = newTrackId
+                lastKnownCastPositionMs = mediaLibrarySession?.player?.currentPosition?.coerceAtLeast(0L) ?: 0L
+            }
             activeListeningTrackId = newTrackId
             activeListeningPlaylistId = MediaItemMapper.playlistIdFrom(mediaItem)
             activeListeningPlaylistName = MediaItemMapper.playlistNameFrom(mediaItem)
@@ -176,7 +214,9 @@ class SonoMediaLibraryService : MediaLibraryService() {
         }
 
         override fun onAudioSessionIdChanged(audioSessionId: Int) {
-            updateAudioEffectSession(audioSessionId)
+            if (!isUsingRemoteCastPlayer) {
+                updateAudioEffectSession(audioSessionId)
+            }
         }
 
         override fun onTimelineChanged(timeline: Timeline, reason: Int) {
@@ -668,6 +708,7 @@ class SonoMediaLibraryService : MediaLibraryService() {
                     else -> {
                         val track = tracksById[item.mediaId]
                         if (track != null) {
+                            castManager.cacheTrackForCast(track)
                             listOf(
                                 MediaItemMapper.toMediaItem(
                                     track = track,
@@ -773,6 +814,7 @@ class SonoMediaLibraryService : MediaLibraryService() {
             .build()
 
         player.addListener(playerListener)
+        localExoPlayer = player
         updateAudioEffectSession(player.audioSessionId)
 
         val sessionBuilder = MediaLibrarySession.Builder(this, player, librarySessionCallback)
@@ -797,6 +839,7 @@ class SonoMediaLibraryService : MediaLibraryService() {
             }
         }
 
+        castManager.attachServiceBridge(castServiceBridge)
         restorePlaybackIfEmpty(player)
     }
 
@@ -806,7 +849,8 @@ class SonoMediaLibraryService : MediaLibraryService() {
     override fun onTaskRemoved(rootIntent: Intent?) {
         persistCurrentState(includeQueue = true)
         val player = mediaLibrarySession?.player
-        if (player != null &&
+        if (!isUsingRemoteCastPlayer &&
+            player != null &&
             (!player.playWhenReady ||
                 player.playbackState == Player.STATE_ENDED ||
                 player.playbackState == Player.STATE_IDLE)
@@ -817,8 +861,13 @@ class SonoMediaLibraryService : MediaLibraryService() {
     }
 
     override fun onDestroy() {
+        castHandoffJob?.cancel()
+        castHandoffJob = null
         finalizeListeningSession()
         persistenceTickerJob?.cancel()
+        if (isUsingRemoteCastPlayer) {
+            captureCastPosition(activeRemotePlayer)
+        }
         notifyWidgetFromPlayer(forceIsPlaying = false)
         closeAudioEffectSession()
         val snapshot = capturePlaybackStateSnapshot(includeQueue = true)
@@ -833,11 +882,16 @@ class SonoMediaLibraryService : MediaLibraryService() {
                 }
             }
         }
-        mediaLibrarySession?.run {
-            player.removeListener(playerListener)
-            player.release()
-            release()
-        }
+        activeRemotePlayer?.removeListener(playerListener)
+        activeRemotePlayer = null
+        val local = localExoPlayer
+        local?.removeListener(playerListener)
+        isUsingRemoteCastPlayer = false
+        castManager.detachServiceBridge(castServiceBridge)
+        castManager.onServiceDestroy()
+        mediaLibrarySession?.release()
+        local?.release()
+        localExoPlayer = null
         bitPerfectAudioOutputProvider = null
         mediaLibrarySession = null
         serviceScope.cancel()
@@ -883,7 +937,7 @@ class SonoMediaLibraryService : MediaLibraryService() {
     private fun restorePlaybackIfEmpty(player: Player) {
         serviceScope.launch {
             runCatching {
-                if (player.mediaItemCount > 0 || player.playWhenReady || player.isPlaying || playbackResumptionInProgress) {
+                if (isUsingRemoteCastPlayer || player.mediaItemCount > 0 || player.playWhenReady || player.isPlaying || playbackResumptionInProgress) {
                     return@launch
                 }
                 val saved = userPreferencesRepository.persistedPlaybackState.first()
@@ -907,7 +961,7 @@ class SonoMediaLibraryService : MediaLibraryService() {
                 } ?: 0
 
                 val audioPrefs = userPreferencesRepository.audioPreferences.first()
-                if (player.mediaItemCount > 0 || player.playWhenReady || player.isPlaying || playbackResumptionInProgress) {
+                if (isUsingRemoteCastPlayer || player.mediaItemCount > 0 || player.playWhenReady || player.isPlaying || playbackResumptionInProgress) {
                     return@launch
                 }
 
@@ -961,6 +1015,14 @@ class SonoMediaLibraryService : MediaLibraryService() {
         val positionMs = player.currentPosition.coerceAtLeast(0L)
         val shuffleEnabled = player.shuffleModeEnabled
         val repeatMode = player.repeatMode
+        if (isUsingRemoteCastPlayer) {
+            if (currentId != null) {
+                lastKnownCastTrackId = currentId
+            }
+            lastKnownCastPositionMs = positionMs
+            lastKnownCastRepeatMode = repeatMode
+            lastKnownCastShuffleEnabled = shuffleEnabled
+        }
 
         val cached = lastPersistedState
         val state = if (!includeQueue && cached != null && cached.queueTrackIds.size == count) {
@@ -1036,12 +1098,169 @@ class SonoMediaLibraryService : MediaLibraryService() {
     }
 
     private fun publishSessionExtras() {
+        val effectiveBitPerfect = if (isUsingRemoteCastPlayer) {
+            BitPerfectAudioStatus.Inactive
+        } else {
+            lastBitPerfectStatus
+        }
         mediaLibrarySession?.setSessionExtras(
             SonoSessionExtras.build(
                 playbackError = lastPlaybackError,
-                bitPerfectStatus = lastBitPerfectStatus,
+                bitPerfectStatus = effectiveBitPerfect,
             ),
         )
+    }
+
+    private fun handoffLocalToCast(remotePlayer: Player, deviceName: String?) {
+        val local = localExoPlayer ?: return
+        val session = mediaLibrarySession ?: return
+        if (isUsingRemoteCastPlayer && activeRemotePlayer === remotePlayer) return
+
+        castHandoffJob?.cancel()
+        val queueCount = local.mediaItemCount
+        val queueIds = buildList(queueCount) {
+            for (i in 0 until queueCount) {
+                local.getMediaItemAt(i).mediaId.toLongOrNull()?.let(::add)
+            }
+        }
+        val currentItem = local.currentMediaItem
+        val currentIndex = local.currentMediaItemIndex.coerceAtLeast(0)
+        val currentTrackId = currentItem?.mediaId?.toLongOrNull()
+        val positionMs = local.currentPosition.coerceAtLeast(0L)
+        val shouldAutoPlay = local.playWhenReady || local.isPlaying
+        val repeatMode = local.repeatMode
+        val shuffleEnabled = local.shuffleModeEnabled
+        val playlistId = MediaItemMapper.playlistIdFrom(currentItem)
+        val playlistName = MediaItemMapper.playlistNameFrom(currentItem)
+        val queueSource = MediaItemMapper.queueSourceFrom(currentItem)
+
+        Log.i(TAG, "Transferring playback to Cast device=${deviceName ?: "unknown"} items=${queueIds.size} index=$currentIndex posMs=$positionMs play=$shouldAutoPlay")
+
+        // Stop local audio immediately so phone speakers and USB DAC go quiet during handoff.
+        local.playWhenReady = false
+        local.pause()
+        local.removeListener(playerListener)
+
+        activeRemotePlayer?.removeListener(playerListener)
+        activeRemotePlayer = remotePlayer
+        isUsingRemoteCastPlayer = true
+        lastKnownCastTrackId = currentTrackId
+        lastKnownCastPositionMs = positionMs
+        lastKnownCastRepeatMode = repeatMode
+        lastKnownCastShuffleEnabled = shuffleEnabled
+
+        remotePlayer.addListener(playerListener)
+        session.setPlayer(remotePlayer)
+        publishSessionExtras()
+        notifyWidgetFromPlayer(forceIsPlaying = false)
+
+        if (queueIds.isEmpty()) return
+
+        castHandoffJob = serviceScope.launch {
+            val tracksById = runCatching {
+                libraryRepository.tracks.first().associateBy { it.id }
+            }.getOrNull() ?: return@launch
+
+            if (!isUsingRemoteCastPlayer || activeRemotePlayer !== remotePlayer) return@launch
+
+            val tracks = queueIds.mapNotNull { tracksById[it] }
+            if (tracks.isEmpty()) return@launch
+
+            val targetIndex = currentTrackId?.let { id ->
+                tracks.indexOfFirst { it.id == id }.takeIf { it >= 0 }
+            } ?: currentIndex.coerceIn(0, tracks.lastIndex)
+
+            castManager.playTracksOnCast(
+                tracks = tracks,
+                startIndex = targetIndex,
+                startPositionMs = positionMs,
+                autoPlay = shouldAutoPlay,
+                repeatMode = repeatMode,
+                shuffleEnabled = shuffleEnabled,
+                playlistId = playlistId,
+                playlistName = playlistName,
+                queueSource = queueSource,
+            )
+        }
+    }
+
+    private fun captureCastPosition(remotePlayer: Player?) {
+        if (remotePlayer == null) return
+        val trackId = remotePlayer.currentMediaItem?.mediaId?.toLongOrNull()
+        val positionMs = remotePlayer.currentPosition.coerceAtLeast(0L)
+        if (trackId != null) {
+            lastKnownCastTrackId = trackId
+        }
+        if (positionMs > 0L || trackId != null) {
+            lastKnownCastPositionMs = positionMs
+        }
+        lastKnownCastRepeatMode = remotePlayer.repeatMode
+        lastKnownCastShuffleEnabled = remotePlayer.shuffleModeEnabled
+    }
+
+    private fun handoffCastToLocal(remotePlayer: Player?) {
+        val local = localExoPlayer ?: return
+        val session = mediaLibrarySession ?: return
+        if (!isUsingRemoteCastPlayer) return
+
+        castHandoffJob?.cancel()
+        castHandoffJob = null
+
+        val capturedTrackId = remotePlayer?.currentMediaItem?.mediaId?.toLongOrNull() ?: lastKnownCastTrackId
+        val capturedPositionMs = remotePlayer?.currentPosition?.takeIf { it > 0L } ?: lastKnownCastPositionMs.coerceAtLeast(0L)
+        val capturedRepeatMode = remotePlayer?.repeatMode ?: lastKnownCastRepeatMode
+        val capturedShuffleEnabled = remotePlayer?.shuffleModeEnabled ?: lastKnownCastShuffleEnabled
+        val fullCastQueue = castManager.consumeActiveFullQueue()
+
+        Log.i(TAG, "Transferring playback from Cast back to local paused: trackId=$capturedTrackId posMs=$capturedPositionMs fullQueue=${fullCastQueue.size}")
+
+        isUsingRemoteCastPlayer = false
+        activeRemotePlayer?.removeListener(playerListener)
+        remotePlayer?.removeListener(playerListener)
+        activeRemotePlayer = null
+
+        castManager.stopMediaServer()
+
+        local.addListener(playerListener)
+        session.setPlayer(local)
+
+        val localQueueIds = buildList(local.mediaItemCount) {
+            for (i in 0 until local.mediaItemCount) {
+                local.getMediaItemAt(i).mediaId.toLongOrNull()?.let(::add)
+            }
+        }
+        val castQueueIds = fullCastQueue.map { it.id }
+
+        if (fullCastQueue.isNotEmpty() && castQueueIds != localQueueIds) {
+            val folderArts = libraryRepository.folderArtUris.value
+            val restoredItems = fullCastQueue.map { track ->
+                MediaItemMapper.toMediaItem(
+                    track = track,
+                    folderArtUri = folderArts[track.folderPath],
+                )
+            }
+            val targetIndex = capturedTrackId?.let { id ->
+                fullCastQueue.indexOfFirst { it.id == id }.takeIf { it >= 0 }
+            } ?: 0
+            local.setMediaItems(restoredItems, targetIndex, capturedPositionMs)
+        } else if (capturedTrackId != null) {
+            val localIndex = localQueueIds.indexOfFirst { it == capturedTrackId }
+            if (localIndex >= 0) {
+                local.seekTo(localIndex, capturedPositionMs)
+            }
+        }
+
+        local.repeatMode = capturedRepeatMode
+        local.shuffleModeEnabled = capturedShuffleEnabled
+        // Never resume over phone speakers unexpectedly after Cast disconnects.
+        local.playWhenReady = false
+        local.pause()
+        local.prepare()
+
+        updateAudioEffectSession(local.audioSessionId)
+        publishSessionExtras()
+        persistCurrentState(includeQueue = true)
+        notifyWidgetFromPlayer(forceIsPlaying = false)
     }
 
     private fun updateAudioEffectSession(audioSessionId: Int) {

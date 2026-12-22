@@ -20,6 +20,7 @@ import dev.imashk.sono.core.data.preferences.UserPreferencesRepository
 import dev.imashk.sono.core.data.repository.LibraryRepository
 import dev.imashk.sono.core.media.PlayerConnection
 import dev.imashk.sono.core.media.SonoPlayerState
+import dev.imashk.sono.core.media.cast.CastState
 import dev.imashk.sono.core.model.ArtistInfo
 import dev.imashk.sono.core.model.ArtistInfoStatus
 import dev.imashk.sono.core.model.LibraryScanState
@@ -81,6 +82,7 @@ private data class LocalUiState(
     val trackInfo: TrackInfoUiState = TrackInfoUiState(),
     val isRefreshingPlaylists: Boolean = false,
     val loadingArtistNames: Set<String> = emptySet(),
+    val showCastSheet: Boolean = false,
 )
 
 private data class LibraryDerivedData(
@@ -310,13 +312,22 @@ class SonoUiViewModel @Inject constructor(
         initialValue = false,
     )
 
+    val castState: StateFlow<CastState> = playerConnection.castState
+
+    private val playbackAndCastFlow = combine(
+        playerConnection.playerState,
+        playerConnection.castState,
+    ) { playerState, castState ->
+        playerState to castState
+    }
+
     val uiState: StateFlow<SonoUiState> = combine(
         libraryDerivedState,
         libraryRepository.scanState,
         preferenceSnapshotFlow,
-        playerConnection.playerState,
+        playbackAndCastFlow,
         localUiState,
-    ) { derived, scanState, prefs, playerState, localState ->
+    ) { derived, scanState, prefs, (playerState, castState), localState ->
         val currentTrack = playerState.currentTrackId?.let { derived.uiTracksById[it] }
         val positionMs = if (playerState.currentTrackId != null) {
             playerState.positionMs.coerceIn(0L, currentTrack?.durationMs ?: Long.MAX_VALUE)
@@ -382,6 +393,8 @@ class SonoUiViewModel @Inject constructor(
             listeningEvents = derived.listeningEvents,
             homeListeningSummary = derived.homeListeningSummary,
             autoTimePlaylists = derived.autoTimePlaylists,
+            castState = castState,
+            showCastSheet = localState.showCastSheet,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -1216,6 +1229,44 @@ class SonoUiViewModel @Inject constructor(
 
     fun clearPlaybackError() {
         playerConnection.clearPlaybackError()
+    }
+
+    fun openCastSheet() {
+        localUiState.update { it.copy(showCastSheet = true) }
+    }
+
+    fun dismissCastSheet() {
+        localUiState.update { it.copy(showCastSheet = false) }
+    }
+
+    fun startCastDiscovery() {
+        playerConnection.startCastDiscovery()
+    }
+
+    fun stopCastDiscovery() {
+        playerConnection.stopCastDiscovery()
+    }
+
+    fun connectToCastDevice(routeId: String) {
+        playerConnection.connectToCastDevice(routeId)
+    }
+
+    fun disconnectCast() {
+        playerConnection.disconnectCast()
+    }
+
+    val isCastingActive: Boolean
+        get() = castState.value.isCasting
+
+    fun setCastVolume(volume: Float, immediate: Boolean = false) {
+        playerConnection.setCastVolume(volume, immediate)
+    }
+
+    fun adjustCastVolumeByStep(delta: Float): Boolean =
+        playerConnection.adjustCastVolumeByStep(delta)
+
+    fun clearCastError() {
+        playerConnection.clearCastError()
     }
 
     fun setSleepTimer(durationMs: Long) {

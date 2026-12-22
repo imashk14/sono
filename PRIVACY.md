@@ -24,3 +24,11 @@
   - [Deezer Public Search](https://api.deezer.com/search/artist) for an artist portrait image.
 - Fetched metadata and downscaled JPEG portraits are cached locally on your device so artist pages work offline.
 - No personal data, file paths, listening history, or device identifiers are sent, and you can disable automatic artist info lookup or clear cached artist metadata/images at any time in Settings.
+
+## 5. Optional Google Cast (Local Network)
+- Google Cast discovery and streaming are **inactive by default** and only activate when you explicitly tap the Cast button to connect to a device on your local Wi-Fi network.
+- While a Cast session is active, Sono temporarily runs a lightweight local HTTP server inside the app to stream the requested local audio files and album artwork directly to your Cast receiver over your **local Wi-Fi network**.
+- Each Cast session generates a random per-session access token to authorize local requests. The server stops immediately when you disconnect or when the playback service stops.
+- Audio files, artwork, and listening history are **never** uploaded to the cloud or external servers by Sono.
+- Cast device discovery and session control rely on optional Google Cast / Google Play services components on your device; Sono remains fully functional without Google Play services.
+- On Android 17+, Sono requests the `ACCESS_LOCAL_NETWORK` permission only when you open Cast, never at startup.

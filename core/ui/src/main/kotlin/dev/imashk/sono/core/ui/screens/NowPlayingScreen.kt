@@ -31,6 +31,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -61,10 +63,13 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.Cast
+import androidx.compose.material.icons.rounded.CastConnected
+import androidx.compose.material.icons.rounded.CloseFullscreen
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.Lyrics
+import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Repeat
@@ -157,6 +162,7 @@ import androidx.compose.ui.util.lerp
 import androidx.window.core.layout.WindowSizeClass
 import dev.imashk.sono.core.media.BitPerfectAudioStatus
 import dev.imashk.sono.core.media.SleepTimerState
+import dev.imashk.sono.core.media.cast.CastState
 import dev.imashk.sono.core.model.PlaybackQueueSource
 import dev.imashk.sono.core.model.PlaybackQueueSourceType
 import dev.imashk.sono.core.ui.R
@@ -276,6 +282,8 @@ fun NowPlayingScreen(
     onArtistClick: (() -> Unit)? = null,
     onAlbumClick: (() -> Unit)? = null,
     onSourceClick: (() -> Unit)? = null,
+    castState: CastState = CastState(),
+    onOpenCastClick: () -> Unit = {},
 ) {
     val track = playback.currentTrack
     val palette = track?.artworkPalette ?: SonoArtworkPalettes.MidnightSignal
@@ -481,6 +489,7 @@ fun NowPlayingScreen(
                             onSwipeNext = handleSkipNext,
                             onSeekTo = onSeekTo,
                             onExpandLyrics = { showLyrics = true },
+                            onCollapseLyrics = { showLyrics = false },
                             onFetchLyrics = { track?.id?.let(onFetchLyrics) },
                             modifier = Modifier
                                 .weight(1f)
@@ -498,7 +507,6 @@ fun NowPlayingScreen(
                                 track = track,
                                 playback = playback,
                                 transitionDirection = transitionDirection,
-                                showLyrics = showLyrics,
                                 isScrubbing = isScrubbing,
                                 activeProgress = activeProgress,
                                 positionMsProvider = positionMsProvider,
@@ -516,13 +524,14 @@ fun NowPlayingScreen(
                                 onTogglePlayPause = onTogglePlayPause,
                                 onSkipNext = handleSkipNext,
                                 onToggleShuffle = onToggleShuffle,
-                                onToggleLyrics = { showLyrics = !showLyrics },
                                 onAddToPlaylist = onAddToPlaylist,
                                 onOpenQueue = onOpenQueue,
                                 onOpenSleepTimer = { showSleepTimerSheet = true },
                                 onCycleRepeat = onCycleRepeat,
                                 onArtistClick = onArtistClick,
                                 onAlbumClick = onAlbumClick,
+                                castState = castState,
+                                onOpenCastClick = onOpenCastClick,
                             )
                         }
                     }
@@ -551,6 +560,7 @@ fun NowPlayingScreen(
                             onSwipeNext = handleSkipNext,
                             onSeekTo = onSeekTo,
                             onExpandLyrics = { showLyrics = true },
+                            onCollapseLyrics = { showLyrics = false },
                             onFetchLyrics = { track?.id?.let(onFetchLyrics) },
                             modifier = Modifier
                                 .weight(1f)
@@ -562,7 +572,6 @@ fun NowPlayingScreen(
                             track = track,
                             playback = playback,
                             transitionDirection = transitionDirection,
-                            showLyrics = showLyrics,
                             isScrubbing = isScrubbing,
                             activeProgress = activeProgress,
                             positionMsProvider = positionMsProvider,
@@ -580,13 +589,14 @@ fun NowPlayingScreen(
                             onTogglePlayPause = onTogglePlayPause,
                             onSkipNext = handleSkipNext,
                             onToggleShuffle = onToggleShuffle,
-                            onToggleLyrics = { showLyrics = !showLyrics },
                             onAddToPlaylist = onAddToPlaylist,
                             onOpenQueue = onOpenQueue,
                             onOpenSleepTimer = { showSleepTimerSheet = true },
                             onCycleRepeat = onCycleRepeat,
                             onArtistClick = onArtistClick,
                             onAlbumClick = onAlbumClick,
+                            castState = castState,
+                            onOpenCastClick = onOpenCastClick,
                         )
                         Spacer(modifier = Modifier.height(SonoSpacing.lg))
                     }
@@ -611,6 +621,7 @@ fun NowPlayingScreen(
                         onSwipeNext = handleSkipNext,
                         onSeekTo = onSeekTo,
                         onExpandLyrics = { showLyrics = true },
+                        onCollapseLyrics = { showLyrics = false },
                         onFetchLyrics = { track?.id?.let(onFetchLyrics) },
                         modifier = Modifier
                             .weight(1f)
@@ -623,7 +634,6 @@ fun NowPlayingScreen(
                         track = track,
                         playback = playback,
                         transitionDirection = transitionDirection,
-                        showLyrics = showLyrics,
                         isScrubbing = isScrubbing,
                         activeProgress = activeProgress,
                         positionMsProvider = positionMsProvider,
@@ -641,13 +651,14 @@ fun NowPlayingScreen(
                         onTogglePlayPause = onTogglePlayPause,
                         onSkipNext = handleSkipNext,
                         onToggleShuffle = onToggleShuffle,
-                        onToggleLyrics = { showLyrics = !showLyrics },
                         onAddToPlaylist = onAddToPlaylist,
                         onOpenQueue = onOpenQueue,
                         onOpenSleepTimer = { showSleepTimerSheet = true },
                         onCycleRepeat = onCycleRepeat,
                         onArtistClick = onArtistClick,
                         onAlbumClick = onAlbumClick,
+                        castState = castState,
+                        onOpenCastClick = onOpenCastClick,
                     )
 
                     Spacer(modifier = Modifier.height(SonoSpacing.md))
@@ -1010,6 +1021,7 @@ private fun NowPlayingVisualStage(
     onSwipeNext: () -> Unit,
     onSeekTo: (Long) -> Unit,
     onExpandLyrics: () -> Unit,
+    onCollapseLyrics: () -> Unit = {},
     onFetchLyrics: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
@@ -1052,6 +1064,7 @@ private fun NowPlayingVisualStage(
                 positionMsProvider = positionMsProvider,
                 trackDurationMs = durationMs,
                 onSeekTo = onSeekTo,
+                onCollapseLyrics = onCollapseLyrics,
                 onFetchLyrics = onFetchLyrics,
                 modifier = Modifier.fillMaxSize(),
             )
@@ -1432,70 +1445,75 @@ private fun ThreeLineLyricsPreview(
                 onClick(label = "Open full lyrics", action = null)
             },
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = SonoSpacing.lg, vertical = SonoSpacing.md),
-            horizontalAlignment = Alignment.Start,
-        ) {
-            if (!lyrics.isSynced) {
-                val previewLines = lyrics.lines.take(3)
-                previewLines.forEachIndexed { index, line ->
-                    val isLead = index == 0
-                    Text(
-                    text = line.text,
-                    style = if (isLead) {
-                        MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold)
-                    } else {
-                        MaterialTheme.typography.bodyMedium
-                    },
-                    color = if (isLead) MaterialTheme.colorScheme.onSurface else mutedColor,
-                    textAlign = TextAlign.Start,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                if (index < previewLines.lastIndex) {
-                    Spacer(modifier = Modifier.height(SonoSpacing.xs))
-                }
-            }
-        } else {
-            AnimatedContent(
-                targetState = activeIndex,
-                transitionSpec = {
-                    (
-                        fadeIn(tween(220, easing = SonoMotion.EmphasizedDecelerateEasing)) +
-                            slideInVertically(
-                                tween(240, easing = SonoMotion.EmphasizedDecelerateEasing),
-                            ) { it / 4 }
-                    ) togetherWith (
-                        fadeOut(tween(140, easing = SonoMotion.EmphasizedAccelerateEasing)) +
-                            slideOutVertically(
-                                tween(160, easing = SonoMotion.EmphasizedAccelerateEasing),
-                            ) { -it / 4 }
-                    )
-                },
-                label = "threeLineLyrics",
-            ) { currentIdx ->
-                val pastLine = if (currentIdx > 0) lyrics.lines.getOrNull(currentIdx - 1) else null
-                val currentLine = if (currentIdx >= 0) lyrics.lines.getOrNull(currentIdx) else null
-                val futureLine = lyrics.lines.getOrNull(currentIdx + 1)
-                val nextTimestampMs = futureLine?.timestampMs
+        Box(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = SonoSpacing.lg, vertical = SonoSpacing.md),
+                horizontalAlignment = Alignment.Start,
+            ) {
+                if (!lyrics.isSynced) {
+                    val previewLines = lyrics.lines.take(3)
+                    previewLines.forEachIndexed { index, line ->
+                        val isLead = index == 0
+                        Text(
+                            text = line.text,
+                            style = if (isLead) {
+                                MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold)
+                            } else {
+                                MaterialTheme.typography.bodyMedium
+                            },
+                            color = if (isLead) MaterialTheme.colorScheme.onSurface else mutedColor,
+                            textAlign = TextAlign.Start,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .then(if (index == 0) Modifier.padding(end = 22.dp) else Modifier),
+                        )
+                        if (index < previewLines.lastIndex) {
+                            Spacer(modifier = Modifier.height(SonoSpacing.xs))
+                        }
+                    }
+                } else {
+                    AnimatedContent(
+                        targetState = activeIndex,
+                        transitionSpec = {
+                            (
+                                fadeIn(tween(220, easing = SonoMotion.EmphasizedDecelerateEasing)) +
+                                    slideInVertically(
+                                        tween(240, easing = SonoMotion.EmphasizedDecelerateEasing),
+                                    ) { it / 4 }
+                            ) togetherWith (
+                                fadeOut(tween(140, easing = SonoMotion.EmphasizedAccelerateEasing)) +
+                                    slideOutVertically(
+                                        tween(160, easing = SonoMotion.EmphasizedAccelerateEasing),
+                                    ) { -it / 4 }
+                            )
+                        },
+                        label = "threeLineLyrics",
+                    ) { currentIdx ->
+                        val pastLine = if (currentIdx > 0) lyrics.lines.getOrNull(currentIdx - 1) else null
+                        val currentLine = if (currentIdx >= 0) lyrics.lines.getOrNull(currentIdx) else null
+                        val futureLine = lyrics.lines.getOrNull(currentIdx + 1)
+                        val nextTimestampMs = futureLine?.timestampMs
 
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalAlignment = Alignment.Start,
-                    verticalArrangement = Arrangement.spacedBy(SonoSpacing.xs),
-                ) {
-                    Text(
-                        text = pastLine?.text ?: " ",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = mutedColor,
-                        textAlign = TextAlign.Start,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalAlignment = Alignment.Start,
+                            verticalArrangement = Arrangement.spacedBy(SonoSpacing.xs),
+                        ) {
+                            Text(
+                                text = pastLine?.text ?: " ",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = mutedColor,
+                                textAlign = TextAlign.Start,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(end = 22.dp),
+                            )
 
                     if (currentLine != null) {
                         val timedSpans = remember(currentLine, nextTimestampMs, trackDurationMs) {
@@ -1543,8 +1561,18 @@ private fun ThreeLineLyricsPreview(
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
-                }
             }
+        }
+            }
+            Icon(
+                imageVector = Icons.Rounded.OpenInFull,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = SonoSpacing.sm, end = SonoSpacing.sm)
+                    .size(16.dp),
+            )
         }
     }
 }
@@ -1598,13 +1626,68 @@ private fun SoundQualityBadge(
     }
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun CastStatusPill(
+    isCasting: Boolean,
+    isConnecting: Boolean,
+    deviceName: String?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val isActive = isCasting || isConnecting
+    val resolvedName = deviceName ?: stringResource(R.string.sono_cd_cast)
+    val label = when {
+        isCasting -> stringResource(R.string.cast_pill_casting, resolvedName)
+        isConnecting -> stringResource(R.string.cast_pill_connecting, resolvedName)
+        else -> stringResource(R.string.sono_cd_cast)
+    }
+    val containerColor = if (isActive) {
+        MaterialTheme.colorScheme.primaryContainer
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerHigh
+    }
+    val contentColor = if (isActive) {
+        MaterialTheme.colorScheme.onPrimaryContainer
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    Surface(
+        onClick = onClick,
+        shape = CircleShape,
+        color = containerColor,
+        contentColor = contentColor,
+        modifier = modifier,
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = if (isActive) {
+                    Icons.Rounded.CastConnected
+                } else {
+                    Icons.Rounded.Cast
+                },
+                contentDescription = null,
+                modifier = Modifier.size(14.dp),
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMediumEmphasized,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class)
 @Composable
 private fun NowPlayingTrackAndControls(
     track: UiTrack?,
     playback: PlaybackUiState,
     transitionDirection: TrackTransitionDirection,
-    showLyrics: Boolean,
     isScrubbing: Boolean,
     activeProgress: Float,
     positionMsProvider: () -> Long,
@@ -1616,13 +1699,14 @@ private fun NowPlayingTrackAndControls(
     onTogglePlayPause: () -> Unit,
     onSkipNext: () -> Unit,
     onToggleShuffle: () -> Unit,
-    onToggleLyrics: () -> Unit,
     onAddToPlaylist: () -> Unit,
     onOpenQueue: () -> Unit,
     onOpenSleepTimer: () -> Unit,
     onCycleRepeat: () -> Unit,
     onArtistClick: (() -> Unit)? = null,
     onAlbumClick: (() -> Unit)? = null,
+    castState: CastState = CastState(),
+    onOpenCastClick: () -> Unit = {},
 ) {
     val prevInteractionSource = remember { MutableInteractionSource() }
     val playInteractionSource = remember { MutableInteractionSource() }
@@ -1733,21 +1817,36 @@ private fun NowPlayingTrackAndControls(
 
         val audioQuality = playback.audioQuality?.takeIf { it.hasDetails }
         val bitPerfectStatus = playback.bitPerfectStatus
+        val showCastPill = castState.isCasting || castState.isConnecting
+        val activeCastPill = if (showCastPill) {
+            Triple(castState.isCasting, castState.isConnecting, castState.connectedDeviceName)
+        } else {
+            null
+        }
         AnimatedContent(
-            targetState = audioQuality to bitPerfectStatus,
+            targetState = Triple(audioQuality, bitPerfectStatus, activeCastPill),
             transitionSpec = {
                 fadeIn(metadataEffectsSpec) togetherWith fadeOut(metadataFastEffectsSpec)
             },
             label = "nowPlayingAudioQuality",
-        ) { (quality, usbStatus) ->
-            if (quality != null || usbStatus !is BitPerfectAudioStatus.Inactive) {
-                Row(
+        ) { (quality, usbStatus, activeCast) ->
+            if (quality != null || usbStatus !is BitPerfectAudioStatus.Inactive || activeCast != null) {
+                FlowRow(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(top = if (compactVertical) SonoSpacing.xs else SonoSpacing.sm),
                     horizontalArrangement = Arrangement.spacedBy(SonoSpacing.xs),
-                    verticalAlignment = Alignment.CenterVertically,
+                    verticalArrangement = Arrangement.spacedBy(SonoSpacing.xs),
+                    itemVerticalAlignment = Alignment.CenterVertically,
                 ) {
+                    if (activeCast != null) {
+                        CastStatusPill(
+                            isCasting = activeCast.first,
+                            isConnecting = activeCast.second,
+                            deviceName = activeCast.third,
+                            onClick = onOpenCastClick,
+                        )
+                    }
                     if (quality != null) {
                         SoundQualityBadge(audioQuality = quality)
                     }
@@ -1947,20 +2046,35 @@ private fun NowPlayingTrackAndControls(
                     }
                 }
 
-                ActionIconTooltip(label = if (showLyrics) "Show album art" else "Show lyrics") {
+                val isCastActive = castState.isCasting || castState.isConnecting
+                val castLabel = when {
+                    castState.isCasting -> stringResource(
+                        R.string.sono_cd_cast_connected,
+                        castState.connectedDeviceName ?: stringResource(R.string.sono_cd_cast),
+                    )
+                    castState.isConnecting -> stringResource(
+                        R.string.sono_cd_cast_connecting,
+                        castState.connectedDeviceName ?: stringResource(R.string.sono_cd_cast),
+                    )
+                    else -> stringResource(R.string.sono_cd_cast)
+                }
+                ActionIconTooltip(label = castLabel) {
                     FilledTonalIconToggleButton(
-                        checked = showLyrics,
-                        onCheckedChange = { onToggleLyrics() },
-                        enabled = track != null,
+                        checked = isCastActive,
+                        onCheckedChange = { onOpenCastClick() },
                         shapes = utilityToggleShapes,
                         colors = utilityToggleColors,
                         modifier = Modifier.semantics {
-                            stateDescription = if (showLyrics) "Lyrics shown" else "Lyrics hidden"
+                            stateDescription = castLabel
                         },
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Lyrics,
-                            contentDescription = if (showLyrics) "Show album art" else "Show lyrics",
+                            imageVector = if (isCastActive) {
+                                Icons.Rounded.CastConnected
+                            } else {
+                                Icons.Rounded.Cast
+                            },
+                            contentDescription = castLabel,
                         )
                     }
                 }
@@ -2080,6 +2194,7 @@ private fun LyricsPanel(
     positionMsProvider: () -> Long,
     trackDurationMs: Long,
     onSeekTo: (Long) -> Unit,
+    onCollapseLyrics: () -> Unit = {},
     onFetchLyrics: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
@@ -2098,7 +2213,8 @@ private fun LyricsPanel(
         color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.92f),
         modifier = modifier,
     ) {
-        when {
+        Box(modifier = Modifier.fillMaxSize()) {
+            when {
             lyrics.isLoading -> {
                 Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
                     LoadingIndicator(modifier = Modifier.size(44.dp))
@@ -2249,6 +2365,20 @@ private fun LyricsPanel(
                         }
                     }
                 }
+            }
+            }
+            IconButton(
+                onClick = onCollapseLyrics,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(SonoSpacing.xs),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.CloseFullscreen,
+                    contentDescription = "Show album art",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp),
+                )
             }
         }
     }

@@ -98,6 +98,7 @@ import dev.imashk.sono.core.data.preferences.AppThemeMode
 import dev.imashk.sono.core.data.preferences.SongSortOrder
 import dev.imashk.sono.core.model.PlaybackQueueSourceType
 import dev.imashk.sono.core.model.TrackMetadataEdit
+import dev.imashk.sono.core.ui.components.CastSheet
 import dev.imashk.sono.core.ui.components.PlaylistIconCoverArt
 import dev.imashk.sono.core.ui.components.QueueBottomSheet
 import dev.imashk.sono.core.ui.components.SettingsBottomSheet
@@ -428,6 +429,14 @@ fun SonoAppShell(
                     onClearListeningHistory = viewModel::clearListeningHistory,
                     onClearCaches = viewModel::clearCaches,
                     onSortOrderChange = viewModel::setSongSortOrder,
+                    onOpenCastSheet = viewModel::openCastSheet,
+                    onDismissCastSheet = viewModel::dismissCastSheet,
+                    onStartCastDiscovery = viewModel::startCastDiscovery,
+                    onStopCastDiscovery = viewModel::stopCastDiscovery,
+                    onConnectToCastDevice = viewModel::connectToCastDevice,
+                    onDisconnectCast = viewModel::disconnectCast,
+                    onSetCastVolume = viewModel::setCastVolume,
+                    onClearCastError = viewModel::clearCastError,
                     modifier = modifier,
                 )
             }
@@ -509,6 +518,14 @@ fun SonoAppContent(
     onClearListeningHistory: () -> Unit = {},
     onClearCaches: () -> Unit = {},
     onSortOrderChange: (SongSortOrder) -> Unit = {},
+    onOpenCastSheet: () -> Unit = {},
+    onDismissCastSheet: () -> Unit = {},
+    onStartCastDiscovery: () -> Unit = {},
+    onStopCastDiscovery: () -> Unit = {},
+    onConnectToCastDevice: (String) -> Unit = {},
+    onDisconnectCast: () -> Unit = {},
+    onSetCastVolume: (Float) -> Unit = {},
+    onClearCastError: () -> Unit = {},
 ) {
     val navState = rememberSonoNavigationState(SonoRoute.Home)
     var lastHandledOpenNowPlayingRequestId by remember { mutableIntStateOf(0) }
@@ -559,7 +576,8 @@ fun SonoAppContent(
         pendingArtistPickerNames != null ||
         showQueueSheet ||
         showSettingsSheet ||
-        trackInfoSheetTrackId != null
+        trackInfoSheetTrackId != null ||
+        uiState.showCastSheet
 
     CompositionLocalProvider(LocalSonoBottomPadding provides screenBottomPadding) {
         Row(
@@ -708,6 +726,8 @@ fun SonoAppContent(
                                 onChangeFolderClick = onChangeFolderClick,
                                 onTrackLongClick = { trackId -> pendingTrackActionId = trackId },
                                 onOpenSettingsClick = { showSettingsSheet = true },
+                                castState = uiState.castState,
+                                onOpenCastClick = onOpenCastSheet,
                             )
                         }
 
@@ -1139,6 +1159,8 @@ fun SonoAppContent(
                                     { navState.navigate(SonoRoute.AlbumDetail(key)) }
                                 },
                                 onSourceClick = sourceClick,
+                                castState = uiState.castState,
+                                onOpenCastClick = onOpenCastSheet,
                             )
                         }
                     },
@@ -1423,6 +1445,19 @@ fun SonoAppContent(
                 },
             )
         }
+    }
+
+    if (uiState.showCastSheet) {
+        CastSheet(
+            castState = uiState.castState,
+            onDismiss = onDismissCastSheet,
+            onStartDiscovery = onStartCastDiscovery,
+            onStopDiscovery = onStopCastDiscovery,
+            onConnectDevice = onConnectToCastDevice,
+            onDisconnect = onDisconnectCast,
+            onSetVolume = onSetCastVolume,
+            onClearError = onClearCastError,
+        )
     }
 }
 

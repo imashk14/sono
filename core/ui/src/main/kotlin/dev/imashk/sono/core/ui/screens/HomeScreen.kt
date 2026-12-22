@@ -37,6 +37,8 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BarChart
+import androidx.compose.material.icons.rounded.Cast
+import androidx.compose.material.icons.rounded.CastConnected
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -94,6 +96,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -101,7 +104,9 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import androidx.window.core.layout.WindowSizeClass
+import dev.imashk.sono.core.media.cast.CastState
 import dev.imashk.sono.core.model.LibraryScanState
+import dev.imashk.sono.core.ui.R
 import dev.imashk.sono.core.ui.components.SonoFloatingBottomBar
 import dev.imashk.sono.core.ui.components.SonoPinnedSearchHeader
 import dev.imashk.sono.core.ui.components.SonoSearchBarButton
@@ -157,6 +162,8 @@ fun HomeScreen(
     onTrackLongClick: (Long) -> Unit = {},
     onOpenSettingsClick: () -> Unit = {},
     onAlbumClick: (String) -> Unit = {},
+    castState: CastState = CastState(),
+    onOpenCastClick: () -> Unit = {},
 ) {
     val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val bottomClearance = LocalSonoBottomPadding.current
@@ -278,20 +285,64 @@ fun HomeScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        FilledTonalIconButton(
-                            onClick = onOpenSettingsClick,
-                            shapes = settingsActionShapes,
-                            colors = IconButtonDefaults.filledTonalIconButtonColors(
-                                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                            ),
-                            modifier = Modifier.size(48.dp),
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(SonoSpacing.xs),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Settings,
-                                contentDescription = "Settings",
-                                modifier = Modifier.size(22.dp),
-                            )
+                            val isCastActive = castState.isCasting || castState.isConnecting
+                            val castContentDescription = when {
+                                castState.isCasting -> stringResource(
+                                    R.string.sono_cd_cast_connected,
+                                    castState.connectedDeviceName ?: stringResource(R.string.sono_cd_cast),
+                                )
+                                castState.isConnecting -> stringResource(
+                                    R.string.sono_cd_cast_connecting,
+                                    castState.connectedDeviceName ?: stringResource(R.string.sono_cd_cast),
+                                )
+                                else -> stringResource(R.string.sono_cd_cast)
+                            }
+                            FilledTonalIconButton(
+                                onClick = onOpenCastClick,
+                                shapes = settingsActionShapes,
+                                colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                    containerColor = if (isCastActive) {
+                                        MaterialTheme.colorScheme.primaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.surfaceContainerLow
+                                    },
+                                    contentColor = if (isCastActive) {
+                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                ),
+                                modifier = Modifier.size(48.dp),
+                            ) {
+                                Icon(
+                                    imageVector = if (isCastActive) {
+                                        Icons.Rounded.CastConnected
+                                    } else {
+                                        Icons.Rounded.Cast
+                                    },
+                                    contentDescription = castContentDescription,
+                                    modifier = Modifier.size(22.dp),
+                                )
+                            }
+                            FilledTonalIconButton(
+                                onClick = onOpenSettingsClick,
+                                shapes = settingsActionShapes,
+                                colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                ),
+                                modifier = Modifier.size(48.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Settings,
+                                    contentDescription = stringResource(R.string.sono_cd_settings),
+                                    modifier = Modifier.size(22.dp),
+                                )
+                            }
                         }
                     }
                     Spacer(modifier = Modifier.height(SonoSpacing.lg))

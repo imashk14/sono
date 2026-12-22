@@ -31,3 +31,8 @@
 # Media3
 -keep class androidx.media3.** { *; }
 -dontwarn androidx.media3.**
+
+# Google Cast OptionsProvider instantiated via reflection from AndroidManifest meta-data
+-keep class dev.imashk.sono.core.media.cast.SonoCastOptionsProvider {
+    public <init>();
+}

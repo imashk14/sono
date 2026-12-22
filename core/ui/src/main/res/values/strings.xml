@@ -44,6 +44,31 @@
     <string name="queue_source_library">Library</string>
     <string name="queue_source_external">External</string>
 
+    <string name="sono_cd_cast">Cast</string>
+    <string name="sono_cd_cast_connected">Casting to %1$s</string>
+    <string name="sono_cd_cast_connecting">Connecting to %1$s</string>
+    <string name="cast_sheet_title">Cast to device</string>
+    <string name="cast_sheet_subtitle">Stream audio over your local Wi-Fi network</string>
+    <string name="cast_status_casting">Casting</string>
+    <string name="cast_status_connecting">Connecting…</string>
+    <string name="cast_pill_casting">Casting to %1$s</string>
+    <string name="cast_pill_connecting">Connecting to %1$s…</string>
+    <string name="cast_volume_label">Device volume</string>
+    <string name="cast_stream_volume_hint">Adjusting stream volume (TV volume controlled by remote)</string>
+    <string name="cast_action_disconnect">Disconnect</string>
+    <string name="cast_action_dismiss">Dismiss</string>
+    <string name="cast_action_retry">Retry</string>
+    <string name="cast_available_devices">Available devices</string>
+    <string name="cast_searching">Searching for Cast devices on your Wi-Fi network…</string>
+    <string name="cast_no_devices">No Cast devices found on this Wi-Fi network</string>
+    <string name="cast_not_supported_title">Google Cast unavailable</string>
+    <string name="cast_not_supported_body">Google Cast requires Google Play services on this device. Local playback continues to work normally.</string>
+    <string name="cast_permission_title">Allow local network access</string>
+    <string name="cast_permission_body">Sono needs local network access to discover Cast speakers and TVs on your Wi-Fi and stream your local audio to them.</string>
+    <string name="cast_permission_action">Allow access</string>
+    <string name="cast_permission_open_settings">Open app settings</string>
+    <string name="cast_error_title">Cast error</string>
+
     <plurals name="sono_songs_count">
         <item quantity="one">%1$d song</item>
         <item quantity="other">%1$d songs</item>

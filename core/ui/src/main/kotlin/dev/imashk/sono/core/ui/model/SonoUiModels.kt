@@ -11,6 +11,7 @@ import dev.imashk.sono.core.data.preferences.SongSortOrder
 import dev.imashk.sono.core.data.preferences.ThemePreferences
 import dev.imashk.sono.core.media.BitPerfectAudioStatus
 import dev.imashk.sono.core.media.SleepTimerState
+import dev.imashk.sono.core.media.cast.CastState
 import dev.imashk.sono.core.model.ArtistInfo
 import dev.imashk.sono.core.model.LibraryScanState
 import dev.imashk.sono.core.model.ListeningEvent
@@ -287,6 +288,8 @@ data class SonoUiState(
     val listeningEvents: List<ListeningEvent> = emptyList(),
     val homeListeningSummary: HomeListeningSummary = HomeListeningSummary(),
     val autoTimePlaylists: List<AutoTimePlaylist> = emptyList(),
+    val castState: CastState = CastState(),
+    val showCastSheet: Boolean = false,
 ) {
     val hasMusicFolder: Boolean
         get() = !musicTreeUri.isNullOrBlank()
