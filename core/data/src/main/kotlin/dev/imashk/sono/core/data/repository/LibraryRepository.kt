@@ -13,6 +13,7 @@ import dev.imashk.sono.core.data.backup.ListeningBackupManager
 import dev.imashk.sono.core.data.metadata.ArtistImageStore
 import dev.imashk.sono.core.data.metadata.ArtistInfoClient
 import dev.imashk.sono.core.data.metadata.ArtistInfoFetchResult
+import dev.imashk.sono.core.data.metadata.ArtistLookupContext
 import dev.imashk.sono.core.data.metadata.LrcParser
 import dev.imashk.sono.core.data.metadata.LrclibClient
 import dev.imashk.sono.core.data.metadata.LrclibFetchResult
@@ -175,6 +176,29 @@ class LibraryRepository @Inject constructor(
             }
         }
 
+    fun isArtistInfoCacheValid(
+        info: ArtistInfo,
+        nowMs: Long = System.currentTimeMillis(),
+    ): Boolean {
+        val ageMs = (nowMs - info.fetchedAtMs).coerceAtLeast(0L)
+        val ttlMs = when (info.status) {
+            ArtistInfoStatus.FOUND -> ARTIST_FOUND_TTL_MS
+            ArtistInfoStatus.NOT_FOUND -> ARTIST_NOT_FOUND_TTL_MS
+            else -> return false
+        }
+        if (ageMs >= ttlMs) return false
+        if (info.status == ArtistInfoStatus.FOUND &&
+            ArtistInfoClient.isLikelyInvalidCachedBio(
+                artistName = info.artistName,
+                bio = info.bio,
+                wikipediaUrl = info.wikipediaUrl,
+            )
+        ) {
+            return false
+        }
+        return true
+    }
+
     suspend fun fetchArtistInfo(
         artistName: String,
         forceRefresh: Boolean = false,
@@ -192,18 +216,38 @@ class LibraryRepository @Inject constructor(
         mutex.withLock {
             val existing = libraryDao.getArtistMetadata(key)
             val now = System.currentTimeMillis()
-            if (!forceRefresh && existing != null && !isArtistMetadataExpired(existing, now)) {
+            val existingInvalidated = existing != null && !isArtistInfoCacheValid(
+                info = existing.toDomainArtistInfo(),
+                nowMs = now,
+            )
+            if (!forceRefresh && existing != null && !existingInvalidated) {
                 return@withLock existing.toDomainArtistInfo()
             }
 
-            when (val result = artistInfoClient.fetchArtistInfo(cleanName)) {
+            val lookupContext = ArtistLookupContext(
+                localGenres = libraryDao.getGenresForArtist(cleanName),
+                localReleaseYears = libraryDao.getReleaseYearsForArtist(cleanName),
+                localAlbums = libraryDao.getAlbumTitlesForArtist(cleanName),
+                localTrackTitles = libraryDao.getTrackTitlesForArtist(cleanName),
+            )
+
+            when (val result = artistInfoClient.fetchArtistInfo(cleanName, lookupContext)) {
                 is ArtistInfoFetchResult.Found -> {
-                    val imagePath = result.imageUrl?.let { url ->
+                    val imagePath = if (result.imageUrl != null) {
                         artistImageStore.downloadAndStore(
                             normalizedArtistKey = key,
-                            imageUrl = url,
-                        )
-                    } ?: artistImageStore.existingImagePath(existing?.imageFilePath)
+                            imageUrl = result.imageUrl,
+                        ) ?: if (!forceRefresh && !existingInvalidated) {
+                            artistImageStore.existingImagePath(existing?.imageFilePath)
+                        } else {
+                            null
+                        }
+                    } else if (forceRefresh || existingInvalidated) {
+                        artistImageStore.deleteForKey(key)
+                        null
+                    } else {
+                        artistImageStore.existingImagePath(existing?.imageFilePath)
+                    }
 
                     val entity = ArtistMetadataEntity(
                         artistName = key,
@@ -223,6 +267,7 @@ class LibraryRepository @Inject constructor(
                 }
 
                 is ArtistInfoFetchResult.NotFound -> {
+                    artistImageStore.deleteForKey(key)
                     val entity = ArtistMetadataEntity(
                         artistName = key,
                         status = ArtistInfoStatus.NOT_FOUND.name,
@@ -233,7 +278,10 @@ class LibraryRepository @Inject constructor(
                 }
 
                 is ArtistInfoFetchResult.Error -> {
-                    if (existing != null && existing.status == ArtistInfoStatus.FOUND.name) {
+                    if (existing != null &&
+                        existing.status == ArtistInfoStatus.FOUND.name &&
+                        !existingInvalidated
+                    ) {
                         existing.toDomainArtistInfo()
                     } else {
                         ArtistInfo(
@@ -921,18 +969,6 @@ class LibraryRepository @Inject constructor(
             status = parsedStatus,
             fetchedAtMs = fetchedAtMs,
         )
-    }
-
-    private fun isArtistMetadataExpired(
-        entity: ArtistMetadataEntity,
-        nowMs: Long,
-    ): Boolean {
-        val ageMs = (nowMs - entity.fetchedAtMs).coerceAtLeast(0L)
-        val ttlMs = when (entity.status) {
-            ArtistInfoStatus.FOUND.name -> ARTIST_FOUND_TTL_MS
-            else -> ARTIST_NOT_FOUND_TTL_MS
-        }
-        return ageMs >= ttlMs
     }
 
     companion object {

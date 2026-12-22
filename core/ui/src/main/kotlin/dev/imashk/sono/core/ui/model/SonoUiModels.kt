@@ -120,6 +120,8 @@ data class UiTrack(
     val isLossless: Boolean = false,
     val formatLabel: String? = null,
     val genres: List<String> = emptyList(),
+    val artists: List<String> = emptyList(),
+    val albumKey: String = "",
 )
 
 @Immutable
@@ -310,6 +312,47 @@ data class SonoUiState(
 
     fun isArtistInfoLoading(artistName: String): Boolean =
         artistName.trim().lowercase(Locale.ROOT) in loadingArtistNames
+
+    fun resolveArtistName(name: String): String? {
+        val clean = name.trim()
+        if (clean.isEmpty()) return null
+        return artists.find { it.name == clean }?.name
+            ?: artists.find { it.name.equals(clean, ignoreCase = true) }?.name
+    }
+
+    fun resolveArtistNamesForTrack(track: UiTrack): List<String> {
+        val fromTrackArtists = track.artists
+            .mapNotNull(::resolveArtistName)
+            .distinct()
+        if (fromTrackArtists.isNotEmpty()) return fromTrackArtists
+
+        val fromTrackIds = artists
+            .filter { track.id in it.trackIds }
+            .map { it.name }
+            .distinct()
+        if (fromTrackIds.isNotEmpty()) return fromTrackIds
+
+        resolveArtistName(track.artist)?.let { return listOf(it) }
+
+        return track.artist
+            .split(',', ';')
+            .mapNotNull(::resolveArtistName)
+            .distinct()
+    }
+
+    fun resolveArtistNamesForAlbum(album: UiAlbum): List<String> {
+        resolveArtistName(album.artist)?.let { return listOf(it) }
+        return tracksForAlbum(album.albumKey)
+            .flatMap(::resolveArtistNamesForTrack)
+            .distinct()
+    }
+
+    fun resolveAlbumKeyForTrack(track: UiTrack): String? {
+        if (track.albumKey.isNotBlank() && albums.any { it.albumKey == track.albumKey }) {
+            return track.albumKey
+        }
+        return albums.find { track.id in it.trackIds }?.albumKey
+    }
 }
 
 fun formatDuration(durationMs: Long): String {

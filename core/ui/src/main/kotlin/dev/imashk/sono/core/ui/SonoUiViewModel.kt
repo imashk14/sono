@@ -714,9 +714,7 @@ class SonoUiViewModel @Inject constructor(
         val key = normalizeArtistKey(artistName)
         if (key.isEmpty()) return
         val cached = libraryDerivedState.value.artistMetadataByName[key]
-        if (cached != null &&
-            (cached.status == ArtistInfoStatus.FOUND || cached.status == ArtistInfoStatus.NOT_FOUND)
-        ) {
+        if (cached != null && libraryRepository.isArtistInfoCacheValid(cached)) {
             return
         }
         if (!autoRequestedArtistKeys.add(key) || !inFlightArtistInfoKeys.add(key)) return
@@ -1392,6 +1390,8 @@ class SonoUiViewModel @Inject constructor(
         isLossless = isLossless,
         formatLabel = fileExtension.takeIf { it.isNotEmpty() }?.uppercase(Locale.ROOT),
         genres = genres,
+        artists = artists,
+        albumKey = albumKey,
     )
 
     companion object {

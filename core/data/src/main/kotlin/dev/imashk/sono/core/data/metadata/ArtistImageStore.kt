@@ -64,6 +64,19 @@ class ArtistImageStore @Inject constructor(
         }
     }
 
+    suspend fun deleteForKey(normalizedArtistKey: String) {
+        if (normalizedArtistKey.isBlank()) return
+        withContext(Dispatchers.IO) {
+            val mutex = keyMutexes.getOrPut(normalizedArtistKey) { Mutex() }
+            mutex.withLock {
+                val targetFile = File(imagesDir, fileNameForKey(normalizedArtistKey))
+                if (targetFile.exists()) {
+                    runCatching { targetFile.delete() }
+                }
+            }
+        }
+    }
+
     suspend fun clearAll() {
         withContext(Dispatchers.IO) {
             if (!imagesDir.exists()) return@withContext

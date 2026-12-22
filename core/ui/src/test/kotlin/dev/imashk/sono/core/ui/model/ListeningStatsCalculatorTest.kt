@@ -717,5 +717,76 @@ class ListeningStatsCalculatorTest {
         assertEquals(2, snapshot.topTracks.first { it.trackId == 1L }.playCount)
         assertEquals(3, snapshot.topArtists.first().playCount)
     }
+
+    @Test
+    fun computeSnapshot_resolvesArtistAndAlbumAcrossCasingMultiArtistAndTrackIdFallbacks() {
+        val artist = UiArtist(
+            name = "Nova Lines",
+            albumCount = 1,
+            trackIds = listOf(10L),
+            artworkPalette = SonoArtworkPalettes.MidnightSignal,
+        )
+        val album = UiAlbum(
+            albumKey = "orbital::nova lines",
+            title = "Orbital",
+            artist = "Nova Lines",
+            releaseYear = 2025,
+            trackIds = listOf(10L),
+            artworkPalette = SonoArtworkPalettes.MidnightSignal,
+        )
+        val track = sampleUiTrack(id = 10L, title = "Midnight Signal").copy(
+            artist = "Nova Lines, Marin Vale",
+            artists = listOf("Nova Lines", "Marin Vale"),
+            albumKey = "orbital::nova lines",
+        )
+        val events = listOf(
+            ListeningEvent(
+                id = 1,
+                trackId = 10L,
+                trackTitle = "Midnight Signal",
+                artistName = "  nova lines  ",
+                albumKey = "stale::album_key",
+                albumTitle = "Orbital",
+                playedAtMs = dayMillis(0, 10),
+                durationListenedMs = 120_000L,
+                completed = true,
+            ),
+            ListeningEvent(
+                id = 2,
+                trackId = 10L,
+                trackTitle = "Midnight Signal",
+                artistName = "Unknown Feat, Guest",
+                albumKey = "stale::album_key",
+                albumTitle = "Orbital",
+                playedAtMs = dayMillis(0, 11),
+                durationListenedMs = 100_000L,
+                completed = true,
+            ),
+            ListeningEvent(
+                id = 3,
+                trackId = null,
+                trackTitle = "Old Track",
+                artistName = "Nova Lines, Marin Vale",
+                albumKey = "old::album",
+                albumTitle = "Old Album",
+                playedAtMs = dayMillis(0, 12),
+                durationListenedMs = 90_000L,
+                completed = true,
+            ),
+        )
+
+        val snapshot = ListeningStatsCalculator.computeSnapshot(
+            events = events,
+            range = StatsTimeRange.ALL_TIME,
+            tracksById = mapOf(10L to track),
+            albumsByKey = mapOf(album.albumKey to album),
+            artistsByName = mapOf(artist.name to artist),
+            nowMs = nowMs,
+            zoneId = utc,
+        )
+
+        assertTrue(snapshot.topArtists.all { it.artist?.name == "Nova Lines" })
+        assertEquals(album.albumKey, snapshot.topAlbums.first { it.album != null }.album?.albumKey)
+    }
 }
 

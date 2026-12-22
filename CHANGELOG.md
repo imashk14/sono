@@ -4,6 +4,16 @@ All notable changes to **Sono** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.1] - 2026-12-22
+
+### Added
+- **In-app UI redirects:** Tappable artist, album, and queue source links on Now Playing; tappable genre rows on Listening Stats (filtering the Songs tab by genre); clickable artist header on Album Detail; **"Go to artist"** and **"Go to album"** buttons in Track Info; long-press track actions from the Playing Queue; and a shared multi-artist picker sheet.
+
+### Fixed
+- **Artist recognition & biography matching:** Added Unicode-safe tiered exact/alias matching for MusicBrainz (`limit=15`) and Deezer, local discography (`release-groups`), genre, and lifespan verification for ambiguous homonyms, HTTP `429`/`503` retries with partial-failure cache protection, MediaWiki search fallback with strict music-artist summary validation, and automatic invalidation of stale/bogus cached bios and portraits.
+- **Homonym-safe artist portraits:** Prefer direct MusicBrainz → Deezer artist ID relations, then verified Wikipedia images, and skip name-only Deezer searches when multiple homonyms share the artist name.
+- **Listening Stats artist/album resolution & backstack:** Improved artist and album lookup across casing, whitespace, multi-artist tags, and track-ID fallbacks (showing circular fetched portraits and chevron cues), and popped `NowPlaying` cleanly when navigating back to the route directly underneath it.
+
 ## [1.1.0] - 2026-12-17
 
 ### Added

@@ -57,6 +57,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Bedtime
@@ -272,6 +273,9 @@ fun NowPlayingScreen(
     onSetSleepTimer: (Long) -> Unit = {},
     onSetSleepTimerEndOfTrack: () -> Unit = {},
     onCancelSleepTimer: () -> Unit = {},
+    onArtistClick: (() -> Unit)? = null,
+    onAlbumClick: (() -> Unit)? = null,
+    onSourceClick: (() -> Unit)? = null,
 ) {
     val track = playback.currentTrack
     val palette = track?.artworkPalette ?: SonoArtworkPalettes.MidnightSignal
@@ -447,6 +451,7 @@ fun NowPlayingScreen(
                     queueSource = playback.queueSource,
                     onBackClick = onBackClick,
                     onOpenTrackInfo = onOpenTrackInfo,
+                    onSourceClick = onSourceClick,
                 )
 
                 if (useSideBySide) {
@@ -516,6 +521,8 @@ fun NowPlayingScreen(
                                 onOpenQueue = onOpenQueue,
                                 onOpenSleepTimer = { showSleepTimerSheet = true },
                                 onCycleRepeat = onCycleRepeat,
+                                onArtistClick = onArtistClick,
+                                onAlbumClick = onAlbumClick,
                             )
                         }
                     }
@@ -578,6 +585,8 @@ fun NowPlayingScreen(
                             onOpenQueue = onOpenQueue,
                             onOpenSleepTimer = { showSleepTimerSheet = true },
                             onCycleRepeat = onCycleRepeat,
+                            onArtistClick = onArtistClick,
+                            onAlbumClick = onAlbumClick,
                         )
                         Spacer(modifier = Modifier.height(SonoSpacing.lg))
                     }
@@ -637,6 +646,8 @@ fun NowPlayingScreen(
                         onOpenQueue = onOpenQueue,
                         onOpenSleepTimer = { showSleepTimerSheet = true },
                         onCycleRepeat = onCycleRepeat,
+                        onArtistClick = onArtistClick,
+                        onAlbumClick = onAlbumClick,
                     )
 
                     Spacer(modifier = Modifier.height(SonoSpacing.md))
@@ -870,6 +881,7 @@ private fun NowPlayingTopBar(
     queueSource: PlaybackQueueSource?,
     onBackClick: () -> Unit,
     onOpenTrackInfo: () -> Unit,
+    onSourceClick: (() -> Unit)? = null,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -904,10 +916,24 @@ private fun NowPlayingTopBar(
             } else {
                 stringResource(R.string.now_playing_from_format, queueSource.type.localizedLabel())
             }
+            val sourceClickLabel = stringResource(R.string.sono_cd_open_source)
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .padding(horizontal = SonoSpacing.sm),
+                    .padding(horizontal = SonoSpacing.sm)
+                    .clip(RoundedCornerShape(12.dp))
+                    .then(
+                        if (onSourceClick != null) {
+                            Modifier.clickable(
+                                role = Role.Button,
+                                onClickLabel = sourceClickLabel,
+                                onClick = onSourceClick,
+                            )
+                        } else {
+                            Modifier
+                        },
+                    )
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Text(
@@ -1595,6 +1621,8 @@ private fun NowPlayingTrackAndControls(
     onOpenQueue: () -> Unit,
     onOpenSleepTimer: () -> Unit,
     onCycleRepeat: () -> Unit,
+    onArtistClick: (() -> Unit)? = null,
+    onAlbumClick: (() -> Unit)? = null,
 ) {
     val prevInteractionSource = remember { MutableInteractionSource() }
     val playInteractionSource = remember { MutableInteractionSource() }
@@ -1637,23 +1665,69 @@ private fun NowPlayingTrackAndControls(
             label = "nowPlayingTrackMetadata",
             modifier = Modifier.fillMaxWidth(),
         ) { animatedTrack ->
+            val goToAlbumLabel = stringResource(R.string.sono_cd_go_to_album)
+            val goToArtistLabel = stringResource(R.string.sono_cd_go_to_artist)
             Column(modifier = Modifier.fillMaxWidth()) {
+                val canOpenAlbum = animatedTrack != null && onAlbumClick != null
                 Text(
                     text = animatedTrack?.title ?: "Nothing playing",
                     style = MaterialTheme.typography.headlineMediumEmphasized,
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.basicMarquee(),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .then(
+                            if (canOpenAlbum) {
+                                Modifier.clickable(
+                                    role = Role.Button,
+                                    onClickLabel = goToAlbumLabel,
+                                    onClick = onAlbumClick,
+                                )
+                            } else {
+                                Modifier
+                            },
+                        )
+                        .basicMarquee(),
                 )
                 Spacer(modifier = Modifier.height(SonoSpacing.xs))
-                Text(
-                    text = animatedTrack?.artist ?: "Select a song to start listening",
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                if (animatedTrack != null && onArtistClick != null) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(
+                                role = Role.Button,
+                                onClickLabel = goToArtistLabel,
+                                onClick = onArtistClick,
+                            )
+                            .padding(vertical = 2.dp),
+                    ) {
+                        Text(
+                            text = animatedTrack.artist,
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        Spacer(modifier = Modifier.width(2.dp))
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                } else {
+                    Text(
+                        text = animatedTrack?.artist ?: "Select a song to start listening",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
 

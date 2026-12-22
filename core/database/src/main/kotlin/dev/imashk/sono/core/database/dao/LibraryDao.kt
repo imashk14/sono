@@ -557,6 +557,51 @@ interface LibraryDao {
     @Query("SELECT * FROM artist_metadata WHERE artist_name = :artistName LIMIT 1")
     suspend fun getArtistMetadata(artistName: String): ArtistMetadataEntity?
 
+    @Query(
+        """
+        SELECT DISTINCT g.name
+        FROM genres AS g
+        INNER JOIN track_genre_cross_ref AS tg ON tg.genre_id = g.id
+        INNER JOIN track_artist_cross_ref AS ta ON ta.track_id = tg.track_id
+        INNER JOIN artists AS a ON a.id = ta.artist_id
+        WHERE a.name COLLATE NOCASE = :artistName
+        """,
+    )
+    suspend fun getGenresForArtist(artistName: String): List<String>
+
+    @Query(
+        """
+        SELECT DISTINCT t.release_year
+        FROM tracks AS t
+        INNER JOIN track_artist_cross_ref AS ta ON ta.track_id = t.id
+        INNER JOIN artists AS a ON a.id = ta.artist_id
+        WHERE a.name COLLATE NOCASE = :artistName AND t.release_year > 0
+        """,
+    )
+    suspend fun getReleaseYearsForArtist(artistName: String): List<Int>
+
+    @Query(
+        """
+        SELECT DISTINCT t.album_title
+        FROM tracks AS t
+        INNER JOIN track_artist_cross_ref AS ta ON ta.track_id = t.id
+        INNER JOIN artists AS a ON a.id = ta.artist_id
+        WHERE a.name COLLATE NOCASE = :artistName AND t.album_title != ''
+        """,
+    )
+    suspend fun getAlbumTitlesForArtist(artistName: String): List<String>
+
+    @Query(
+        """
+        SELECT DISTINCT t.title
+        FROM tracks AS t
+        INNER JOIN track_artist_cross_ref AS ta ON ta.track_id = t.id
+        INNER JOIN artists AS a ON a.id = ta.artist_id
+        WHERE a.name COLLATE NOCASE = :artistName AND t.title != ''
+        """,
+    )
+    suspend fun getTrackTitlesForArtist(artistName: String): List<String>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertArtistMetadata(entity: ArtistMetadataEntity)
 

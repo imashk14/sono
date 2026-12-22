@@ -3,7 +3,7 @@ package dev.imashk.sono.core.ui.components
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -99,6 +99,7 @@ fun QueueBottomSheet(
     onCycleRepeat: () -> Unit,
     onClearQueue: () -> Unit = {},
     onSaveQueueAsPlaylist: (String) -> Unit = {},
+    onTrackLongClick: ((Long) -> Unit)? = null,
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -382,7 +383,12 @@ fun QueueBottomSheet(
                                             customActions = reorderActions
                                         }
                                     }
-                                    .clickable { onJumpToIndex(originalIndex) },
+                                    .combinedClickable(
+                                        onClick = { onJumpToIndex(originalIndex) },
+                                        onLongClick = onTrackLongClick?.let { callback ->
+                                            { callback(track.id) }
+                                        },
+                                    ),
                             ) {
                                 Row(
                                     modifier = Modifier

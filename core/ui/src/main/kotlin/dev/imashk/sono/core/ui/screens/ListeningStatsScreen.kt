@@ -32,6 +32,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BarChart
@@ -95,6 +96,7 @@ import dev.imashk.sono.core.ui.model.TimeOfDayPatterns
 import dev.imashk.sono.core.ui.model.formatListeningDuration
 import dev.imashk.sono.core.ui.theme.LocalSonoBottomPadding
 import dev.imashk.sono.core.ui.theme.SonoSpacing
+import java.io.File
 import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -110,6 +112,7 @@ fun ListeningStatsScreen(
     onPlaylistClick: (Long) -> Unit = {},
     onAutoPlaylistClick: (String) -> Unit = {},
     onPlayAutoPlaylist: (String) -> Unit = {},
+    onGenreClick: (String) -> Unit = {},
 ) {
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -287,6 +290,7 @@ fun ListeningStatsScreen(
                             fraction = (genreStat.totalDurationMs.toFloat() / maxGenreDuration.toFloat())
                                 .coerceIn(0.08f, 1f),
                             shape = segmentedListItemShape(index, snapshot.topGenres.size),
+                            onClick = { onGenreClick(genreStat.name) },
                         )
                         if (index < snapshot.topGenres.lastIndex) {
                             Spacer(modifier = Modifier.height(2.dp))
@@ -631,11 +635,24 @@ private fun StatsHeroBentoSection(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(
-                            text = "#1 Artist",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.8f),
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text(
+                                text = "#1 Artist",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.8f),
+                            )
+                            if (topArtist?.artist != null) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.72f),
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
+                        }
                         if (topArtist != null) {
                             Box(
                                 modifier = Modifier
@@ -645,9 +662,16 @@ private fun StatsHeroBentoSection(
                                 contentAlignment = Alignment.Center,
                             ) {
                                 if (topArtist.artist != null) {
+                                    val portraitModel = remember(
+                                        topArtist.artist.imageFilePath,
+                                        topArtist.artist.artworkModel,
+                                    ) {
+                                        topArtist.artist.imageFilePath?.let(::File)
+                                            ?: topArtist.artist.artworkModel
+                                    }
                                     TrackArtwork(
                                         palette = topArtist.artist.artworkPalette,
-                                        artworkModel = topArtist.artist.artworkModel,
+                                        artworkModel = portraitModel,
                                         contentDescription = null,
                                         cornerRadius = 0.dp,
                                         modifier = Modifier.fillMaxSize(),
@@ -793,12 +817,17 @@ private fun RankedArtistRow(
                 modifier = Modifier.width(22.dp),
                 textAlign = TextAlign.Center,
             )
+            val portraitModel = remember(stat.artist?.imageFilePath, stat.artist?.artworkModel) {
+                stat.artist?.imageFilePath?.let(::File) ?: stat.artist?.artworkModel
+            }
             TrackArtwork(
                 palette = stat.artist?.artworkPalette ?: SonoArtworkPalettes.forKey(stat.name),
-                artworkModel = stat.artist?.artworkModel,
+                artworkModel = portraitModel,
                 contentDescription = "${stat.name} artwork",
-                cornerRadius = 22.dp,
-                modifier = Modifier.size(44.dp),
+                cornerRadius = 999.dp,
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(CircleShape),
             )
             Column(
                 modifier = Modifier.weight(1f),
@@ -829,6 +858,14 @@ private fun RankedArtistRow(
                     text = if (stat.playCount == 1) "1 play" else "${stat.playCount} plays",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (stat.artist != null) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                    modifier = Modifier.size(18.dp),
                 )
             }
         }
@@ -904,6 +941,14 @@ private fun RankedAlbumRow(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (stat.album != null) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                    modifier = Modifier.size(18.dp),
                 )
             }
         }
@@ -1347,12 +1392,16 @@ private fun RankedGenreRow(
     stat: RankedGenreStat,
     fraction: Float,
     shape: androidx.compose.ui.graphics.Shape,
+    onClick: () -> Unit,
 ) {
     val emblemShape = MaterialShapes.Cookie9Sided.toShape()
     Surface(
         shape = shape,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .clickable(onClick = onClick),
     ) {
         Row(
             modifier = Modifier
@@ -1413,6 +1462,12 @@ private fun RankedGenreRow(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                modifier = Modifier.size(18.dp),
+            )
         }
     }
 }
@@ -1503,6 +1558,14 @@ private fun RankedPlaylistRow(
                     text = if (stat.playCount == 1) "1 play" else "${stat.playCount} plays",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (stat.playlist != null) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                    modifier = Modifier.size(18.dp),
                 )
             }
         }

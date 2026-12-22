@@ -32,9 +32,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -67,6 +69,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -75,6 +79,7 @@ import androidx.compose.ui.unit.dp
 import androidx.window.core.layout.WindowSizeClass
 import dev.imashk.sono.core.model.ArtistInfo
 import dev.imashk.sono.core.model.ArtistInfoStatus
+import dev.imashk.sono.core.ui.R
 import dev.imashk.sono.core.ui.components.NowPlayingEqualizerBadge
 import dev.imashk.sono.core.ui.components.TrackArtwork
 import dev.imashk.sono.core.ui.components.TrackListRow
@@ -100,6 +105,7 @@ fun AlbumDetailScreen(
     modifier: Modifier = Modifier,
     isPlaying: Boolean = false,
     onTrackLongClick: (Long) -> Unit = {},
+    onArtistClick: (() -> Unit)? = null,
 ) {
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -109,12 +115,11 @@ fun AlbumDetailScreen(
     )
     val horizontalMargin = if (isMediumOrWider) SonoSpacing.xl else SonoSpacing.lg
 
-    val subtitle = buildString {
-        append(album.artist)
+    val metaSubtitle = buildString {
         if (album.releaseYear > 0) {
-            append(" · ${album.releaseYear}")
+            append(album.releaseYear)
+            append(" · ")
         }
-        append(" · ")
         append(if (tracks.size == 1) "1 song" else "${tracks.size} songs")
     }
 
@@ -163,11 +168,15 @@ fun AlbumDetailScreen(
                             modifier = Modifier.semantics { heading() },
                         )
                         Spacer(modifier = Modifier.height(SonoSpacing.xs))
+                        AlbumArtistHeaderLink(
+                            artistName = album.artist,
+                            onArtistClick = onArtistClick,
+                        )
                         Text(
-                            text = subtitle,
+                            text = metaSubtitle,
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 2,
+                            maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                         Spacer(modifier = Modifier.height(SonoSpacing.lg))
@@ -245,11 +254,15 @@ fun AlbumDetailScreen(
                                 modifier = Modifier.semantics { heading() },
                             )
                             Spacer(modifier = Modifier.height(SonoSpacing.xs))
+                            AlbumArtistHeaderLink(
+                                artistName = album.artist,
+                                onArtistClick = onArtistClick,
+                            )
                             Text(
-                                text = subtitle,
+                                text = metaSubtitle,
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 2,
+                                maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
@@ -282,6 +295,52 @@ fun AlbumDetailScreen(
                 }
             }
         }
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun AlbumArtistHeaderLink(
+    artistName: String,
+    onArtistClick: (() -> Unit)?,
+) {
+    if (onArtistClick != null) {
+        val goToArtistLabel = stringResource(R.string.sono_cd_go_to_artist)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .clip(RoundedCornerShape(8.dp))
+                .clickable(
+                    role = Role.Button,
+                    onClickLabel = goToArtistLabel,
+                    onClick = onArtistClick,
+                )
+                .padding(vertical = 2.dp),
+        ) {
+            Text(
+                text = artistName,
+                style = MaterialTheme.typography.titleSmallEmphasized,
+                color = MaterialTheme.colorScheme.primary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            Spacer(modifier = Modifier.width(2.dp))
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+    } else {
+        Text(
+            text = artistName,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
@@ -803,15 +862,24 @@ private fun ArtistAboutCard(
                         }
                     }
                     Text(
-                        text = "Wikipedia · MusicBrainz",
+                        text = if (artistInfo.mbid != null) "Wikipedia · MusicBrainz" else "Wikipedia",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
                     )
                 }
 
                 artistInfo?.status == ArtistInfoStatus.FOUND -> {
+                    val hasMbDetails = artistInfo.mbid != null ||
+                        artistInfo.artistType != null ||
+                        artistInfo.origin != null ||
+                        artistInfo.activeYears != null ||
+                        artistInfo.genres.isNotEmpty()
                     Text(
-                        text = "Artist details loaded from MusicBrainz.",
+                        text = if (hasMbDetails) {
+                            "No biography available for $artistName. Basic details were loaded from MusicBrainz."
+                        } else {
+                            "No biography available for $artistName."
+                        },
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

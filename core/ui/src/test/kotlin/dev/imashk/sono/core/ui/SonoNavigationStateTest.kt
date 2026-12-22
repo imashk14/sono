@@ -129,4 +129,32 @@ class SonoNavigationStateTest {
         assertEquals(SonoTopLevelTab.Home, navState.currentTab)
         assertEquals(listOf(SonoRoute.Home), navState.backStack.toList())
     }
+
+    @Test
+    fun navigateFromNowPlaying_toNewArtist_pushesOnTopAndReturnsToNowPlaying() {
+        val navState = SonoNavigationState(SonoRoute.Home)
+        val artistRoute = SonoRoute.ArtistDetail("Nova Lines")
+
+        navState.navigate(SonoRoute.NowPlaying)
+        navState.navigate(artistRoute)
+
+        assertEquals(artistRoute, navState.currentRoute)
+        assertEquals(listOf(SonoRoute.Home, SonoRoute.NowPlaying, artistRoute), navState.backStack.toList())
+
+        navState.navigateBack()
+        assertEquals(SonoRoute.NowPlaying, navState.currentRoute)
+    }
+
+    @Test
+    fun navigateFromNowPlaying_toRouteUnderneath_popsNowPlayingCleanly() {
+        val navState = SonoNavigationState(SonoRoute.Home)
+        val artistRoute = SonoRoute.ArtistDetail("Nova Lines")
+
+        navState.navigate(artistRoute)
+        navState.navigate(SonoRoute.NowPlaying)
+        navState.navigate(artistRoute)
+
+        assertEquals(artistRoute, navState.currentRoute)
+        assertEquals(listOf(SonoRoute.Home, artistRoute), navState.backStack.toList())
+    }
 }

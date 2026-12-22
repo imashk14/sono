@@ -3,6 +3,7 @@ package dev.imashk.sono.core.ui.components
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -16,7 +17,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -66,6 +69,8 @@ fun TrackInfoBottomSheet(
     onSaveMetadata: (TrackMetadataEdit, () -> Unit) -> Unit,
     onClearError: () -> Unit,
     onRetryLoad: () -> Unit = {},
+    onGoToArtist: (() -> Unit)? = null,
+    onGoToAlbum: (() -> Unit)? = null,
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -168,6 +173,8 @@ fun TrackInfoBottomSheet(
                         TrackInfoReadOnlyContent(
                             track = track,
                             details = details,
+                            onGoToArtist = onGoToArtist,
+                            onGoToAlbum = onGoToAlbum,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .weight(1f, fill = false),
@@ -242,6 +249,8 @@ fun TrackInfoBottomSheet(
 private fun TrackInfoReadOnlyContent(
     track: UiTrack,
     details: TrackFileDetails,
+    onGoToArtist: (() -> Unit)? = null,
+    onGoToAlbum: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -282,6 +291,52 @@ private fun TrackInfoReadOnlyContent(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+            }
+        }
+
+        if (onGoToArtist != null || onGoToAlbum != null) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(SonoSpacing.sm),
+            ) {
+                if (onGoToArtist != null) {
+                    FilledTonalButton(
+                        onClick = onGoToArtist,
+                        shapes = ButtonDefaults.shapes(),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Person,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "Go to artist",
+                            style = MaterialTheme.typography.labelLargeEmphasized,
+                            maxLines = 1,
+                        )
+                    }
+                }
+                if (onGoToAlbum != null) {
+                    FilledTonalButton(
+                        onClick = onGoToAlbum,
+                        shapes = ButtonDefaults.shapes(),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Album,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "Go to album",
+                            style = MaterialTheme.typography.labelLargeEmphasized,
+                            maxLines = 1,
+                        )
+                    }
+                }
             }
         }
 

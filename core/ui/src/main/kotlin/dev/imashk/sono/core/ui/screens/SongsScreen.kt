@@ -202,7 +202,8 @@ fun SongsScreen(
             uiState.tracks.filter { track ->
                 track.title.contains(query, ignoreCase = true) ||
                     track.artist.contains(query, ignoreCase = true) ||
-                    track.album.contains(query, ignoreCase = true)
+                    track.album.contains(query, ignoreCase = true) ||
+                    track.genres.any { it.contains(query, ignoreCase = true) }
             }
         }
     }

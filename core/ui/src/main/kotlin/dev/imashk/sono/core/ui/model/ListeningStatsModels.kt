@@ -246,15 +246,23 @@ object ListeningStatsCalculator {
             )
             .take(MAX_TOP_STATS)
 
+        val artistsByLower = artistsByName.values.associateBy { it.name.trim().lowercase(Locale.ROOT) }
+
         val topAlbums = filtered
             .groupBy { it.albumKey }
             .values
             .map { group ->
                 val latest = group.maxBy { it.playedAtMs }
                 val resolvedAlbum = albumsByKey[latest.albumKey]
+                    ?: group.firstNotNullOfOrNull { event ->
+                        event.trackId
+                            ?.let { id -> tracksById[id]?.albumKey }
+                            ?.takeIf { key -> key.isNotBlank() }
+                            ?.let { key -> albumsByKey[key] }
+                    }
                 val plays = group.size
                 RankedAlbumStat(
-                    albumKey = latest.albumKey,
+                    albumKey = resolvedAlbum?.albumKey ?: latest.albumKey,
                     title = resolvedAlbum?.title ?: latest.albumTitle,
                     artist = resolvedAlbum?.artist ?: latest.artistName,
                     playCount = plays,
@@ -274,8 +282,13 @@ object ListeningStatsCalculator {
             .values
             .map { group ->
                 val latest = group.maxBy { it.playedAtMs }
-                val resolvedArtist = artistsByName[latest.artistName]
-                    ?: artistsByName.entries.firstOrNull { it.key.equals(latest.artistName, ignoreCase = true) }?.value
+                val resolvedArtist = resolveArtistForStatGroup(
+                    group = group,
+                    latest = latest,
+                    artistsByName = artistsByName,
+                    artistsByLower = artistsByLower,
+                    tracksById = tracksById,
+                )
                 val plays = group.size
                 RankedArtistStat(
                     name = resolvedArtist?.name ?: latest.artistName,
@@ -329,6 +342,37 @@ object ListeningStatsCalculator {
         var completedPlays: Int = 0,
         var eventCount: Int = 0,
     )
+
+    private fun resolveArtistForStatGroup(
+        group: List<ListeningEvent>,
+        latest: ListeningEvent,
+        artistsByName: Map<String, UiArtist>,
+        artistsByLower: Map<String, UiArtist>,
+        tracksById: Map<Long, UiTrack>,
+    ): UiArtist? {
+        val latestKey = latest.artistName.trim().lowercase(Locale.ROOT)
+        artistsByName[latest.artistName]?.let { return it }
+        artistsByLower[latestKey]?.let { return it }
+
+        for (event in group) {
+            val trackId = event.trackId ?: continue
+            val track = tracksById[trackId] ?: continue
+            for (artistName in track.artists) {
+                artistsByLower[artistName.trim().lowercase(Locale.ROOT)]?.let { return it }
+            }
+            artistsByLower[track.artist.trim().lowercase(Locale.ROOT)]?.let { return it }
+            artistsByName.values.firstOrNull { track.id in it.trackIds }?.let { return it }
+        }
+
+        val firstSegment = latest.artistName
+            .split(',', ';')
+            .map { it.trim().lowercase(Locale.ROOT) }
+            .firstOrNull { it.isNotEmpty() }
+        if (firstSegment != null) {
+            artistsByLower[firstSegment]?.let { return it }
+        }
+        return null
+    }
 
     private fun computeTopGenres(
         events: List<ListeningEvent>,

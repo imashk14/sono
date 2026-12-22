@@ -40,6 +40,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -95,6 +96,7 @@ import androidx.navigationevent.NavigationEvent
 import androidx.window.core.layout.WindowSizeClass
 import dev.imashk.sono.core.data.preferences.AppThemeMode
 import dev.imashk.sono.core.data.preferences.SongSortOrder
+import dev.imashk.sono.core.model.PlaybackQueueSourceType
 import dev.imashk.sono.core.model.TrackMetadataEdit
 import dev.imashk.sono.core.ui.components.PlaylistIconCoverArt
 import dev.imashk.sono.core.ui.components.QueueBottomSheet
@@ -110,6 +112,7 @@ import dev.imashk.sono.core.ui.model.LibrarySection
 import dev.imashk.sono.core.ui.model.SonoArtworkPalettes
 import dev.imashk.sono.core.ui.model.SonoSampleData
 import dev.imashk.sono.core.ui.model.SonoUiState
+import dev.imashk.sono.core.ui.model.UiArtist
 import dev.imashk.sono.core.ui.model.UiPlaylist
 import dev.imashk.sono.core.ui.model.UiPlaylistCover
 import dev.imashk.sono.core.ui.screens.AlbumDetailScreen
@@ -525,11 +528,20 @@ fun SonoAppContent(
     }
     var pendingTrackActionId by remember { mutableStateOf<Long?>(null) }
     var pendingPlaylistTrackId by remember { mutableStateOf<Long?>(null) }
+    var pendingArtistPickerNames by remember { mutableStateOf<List<String>?>(null) }
     var createPlaylistInitialTrackId by remember { mutableStateOf<Long?>(null) }
     var showCreatePlaylistForTrackDialog by remember { mutableStateOf(false) }
     var showQueueSheet by remember { mutableStateOf(false) }
     var showSettingsSheet by remember { mutableStateOf(false) }
     var trackInfoSheetTrackId by remember { mutableStateOf<Long?>(null) }
+
+    val openArtists: (List<String>) -> Unit = { artistNames ->
+        val unique = artistNames.distinct()
+        when {
+            unique.size == 1 -> navState.navigate(SonoRoute.ArtistDetail(unique.first()))
+            unique.size > 1 -> pendingArtistPickerNames = unique
+        }
+    }
 
     val adaptiveInfo = currentWindowAdaptiveInfoV2()
     val useExpandedDrawer = adaptiveInfo.windowSizeClass.isWidthAtLeastBreakpoint(
@@ -544,6 +556,7 @@ fun SonoAppContent(
 
     val anyModalSheetOpen = pendingTrackActionId != null ||
         pendingPlaylistTrackId != null ||
+        pendingArtistPickerNames != null ||
         showQueueSheet ||
         showSettingsSheet ||
         trackInfoSheetTrackId != null
@@ -721,6 +734,11 @@ fun SonoAppContent(
                                 onPlayAutoPlaylist = { slotKey ->
                                     onPlayAutoPlaylist(slotKey, false, null)
                                 },
+                                onGenreClick = { genreName ->
+                                    onSearchQueryChange(SonoTopLevelTab.Songs, genreName)
+                                    pendingSongsSection = LibrarySection.SONGS
+                                    navState.selectTab(SonoTopLevelTab.Songs, popToRoot = true)
+                                },
                             )
                         }
 
@@ -764,6 +782,9 @@ fun SonoAppContent(
                             val album = lastAlbum
                             if (album != null) {
                                 val albumTracks = uiState.tracksForAlbum(album.albumKey)
+                                val albumArtistNames = remember(album, uiState.artists, uiState.tracks) {
+                                    uiState.resolveArtistNamesForAlbum(album)
+                                }
                                 AlbumDetailScreen(
                                     album = album,
                                     tracks = albumTracks,
@@ -782,6 +803,9 @@ fun SonoAppContent(
                                         onPlayAlbum(album.albumKey, false, trackId)
                                     },
                                     onTrackLongClick = { trackId -> pendingTrackActionId = trackId },
+                                    onArtistClick = albumArtistNames.takeIf { it.isNotEmpty() }?.let { names ->
+                                        { openArtists(names) }
+                                    },
                                 )
                             } else {
                                 DetailNotFoundFallback(
@@ -795,6 +819,7 @@ fun SonoAppContent(
                             metadata = detailRouteTransitions(),
                         ) { route ->
                             val liveArtist = uiState.artists.find { it.name == route.artistName }
+                                ?: uiState.artists.find { it.name.equals(route.artistName, ignoreCase = true) }
                             var lastArtist by remember(route.artistName) { mutableStateOf(liveArtist) }
                             if (liveArtist != null) {
                                 lastArtist = liveArtist
@@ -1034,11 +1059,57 @@ fun SonoAppContent(
                                 )
                             },
                         ) {
+                            val currentTrack = uiState.playback.currentTrack
+                            val currentArtistNames = remember(currentTrack, uiState.artists) {
+                                currentTrack?.let(uiState::resolveArtistNamesForTrack).orEmpty()
+                            }
+                            val currentAlbumKey = remember(currentTrack, uiState.albums) {
+                                currentTrack?.let(uiState::resolveAlbumKeyForTrack)
+                            }
+                            val queueSource = uiState.playback.queueSource
+                            val sourceClick: (() -> Unit)? = remember(
+                                queueSource,
+                                currentAlbumKey,
+                                uiState.albums,
+                                uiState.artists,
+                                uiState.playlists,
+                                uiState.autoTimePlaylists,
+                            ) {
+                                when (queueSource?.type) {
+                                    PlaybackQueueSourceType.ALBUM -> {
+                                        val key = currentAlbumKey
+                                            ?: uiState.albums.find { it.title.equals(queueSource.name, ignoreCase = true) }?.albumKey
+                                        key?.let { targetKey -> { navState.navigate(SonoRoute.AlbumDetail(targetKey)) } }
+                                    }
+                                    PlaybackQueueSourceType.ARTIST -> {
+                                        val name = uiState.resolveArtistName(queueSource.name)
+                                        name?.let { targetName -> { navState.navigate(SonoRoute.ArtistDetail(targetName)) } }
+                                    }
+                                    PlaybackQueueSourceType.PLAYLIST -> {
+                                        val id = uiState.playlists.find { it.name.equals(queueSource.name, ignoreCase = true) }?.id
+                                        id?.let { targetId -> { navState.navigate(SonoRoute.PlaylistDetail(targetId)) } }
+                                    }
+                                    PlaybackQueueSourceType.MIX -> {
+                                        val slotKey = uiState.autoTimePlaylists.find { it.title.equals(queueSource.name, ignoreCase = true) }?.slotKey
+                                        slotKey?.let { targetSlot -> { navState.navigate(SonoRoute.AutoPlaylistDetail(targetSlot)) } }
+                                    }
+                                    PlaybackQueueSourceType.LIBRARY -> {
+                                        { navState.selectTab(SonoTopLevelTab.Songs, popToRoot = true) }
+                                    }
+                                    PlaybackQueueSourceType.FOLDER -> {
+                                        {
+                                            pendingSongsSection = LibrarySection.FOLDERS
+                                            navState.selectTab(SonoTopLevelTab.Songs, popToRoot = true)
+                                        }
+                                    }
+                                    PlaybackQueueSourceType.EXTERNAL, null -> null
+                                }
+                            }
                             NowPlayingScreen(
                                 playback = uiState.playback,
                                 onBackClick = { navState.navigateBack() },
                                 onOpenTrackInfo = {
-                                    val trackId = uiState.playback.currentTrack?.id ?: return@NowPlayingScreen
+                                    val trackId = currentTrack?.id ?: return@NowPlayingScreen
                                     onLoadTrackInfo(trackId)
                                     trackInfoSheetTrackId = trackId
                                 },
@@ -1054,13 +1125,20 @@ fun SonoAppContent(
                                 onCycleRepeat = onCycleRepeat,
                                 onOpenQueue = { showQueueSheet = true },
                                 onAddToPlaylist = {
-                                    uiState.playback.currentTrack?.id?.let { trackId ->
+                                    currentTrack?.id?.let { trackId ->
                                         pendingPlaylistTrackId = trackId
                                     }
                                 },
                                 onSetSleepTimer = onSetSleepTimer,
                                 onSetSleepTimerEndOfTrack = onSetSleepTimerEndOfTrack,
                                 onCancelSleepTimer = onCancelSleepTimer,
+                                onArtistClick = currentArtistNames.takeIf { it.isNotEmpty() }?.let { names ->
+                                    { openArtists(names) }
+                                },
+                                onAlbumClick = currentAlbumKey?.let { key ->
+                                    { navState.navigate(SonoRoute.AlbumDetail(key)) }
+                                },
+                                onSourceClick = sourceClick,
                             )
                         }
                     },
@@ -1112,8 +1190,11 @@ fun SonoAppContent(
     if (actionTrackId != null) {
         val track = uiState.tracksById[actionTrackId] ?: uiState.tracks.find { it.id == actionTrackId }
         if (track != null) {
-            val albumKey = remember(uiState.albums, actionTrackId) {
-                uiState.albums.find { actionTrackId in it.trackIds }?.albumKey
+            val albumKey = remember(track, uiState.albums) {
+                uiState.resolveAlbumKeyForTrack(track)
+            }
+            val trackArtistNames = remember(track, uiState.artists) {
+                uiState.resolveArtistNamesForTrack(track)
             }
             ModalBottomSheet(
                 onDismissRequest = { pendingTrackActionId = null },
@@ -1140,11 +1221,10 @@ fun SonoAppContent(
                                 navState.navigate(SonoRoute.AlbumDetail(key))
                             }
                         },
-                        onGoToArtist = track.artist.takeIf { it.isNotBlank() }?.let { artistName ->
-                            val primaryArtist = uiState.artists.find { actionTrackId in it.trackIds }?.name ?: artistName
+                        onGoToArtist = trackArtistNames.takeIf { it.isNotEmpty() }?.let { names ->
                             {
                                 pendingTrackActionId = null
-                                navState.navigate(SonoRoute.ArtistDetail(primaryArtist))
+                                openArtists(names)
                             }
                         },
                         onOpenTrackInfo = {
@@ -1241,6 +1321,10 @@ fun SonoAppContent(
             onSaveQueueAsPlaylist = onSaveQueueAsPlaylist,
             onToggleShuffle = onToggleShuffle,
             onCycleRepeat = onCycleRepeat,
+            onTrackLongClick = { trackId ->
+                showQueueSheet = false
+                pendingTrackActionId = trackId
+            },
         )
     }
 
@@ -1282,6 +1366,12 @@ fun SonoAppContent(
     if (infoTrackId != null) {
         val track = uiState.tracksById[infoTrackId] ?: uiState.tracks.find { it.id == infoTrackId }
         if (track != null) {
+            val infoArtistNames = remember(track, uiState.artists) {
+                uiState.resolveArtistNamesForTrack(track)
+            }
+            val infoAlbumKey = remember(track, uiState.albums) {
+                uiState.resolveAlbumKeyForTrack(track)
+            }
             TrackInfoBottomSheet(
                 track = track,
                 trackInfo = uiState.trackInfo,
@@ -1295,9 +1385,43 @@ fun SonoAppContent(
                     onSaveTrackMetadata(track.id, edit, onSaved)
                 },
                 onClearError = onClearTrackInfoError,
+                onGoToArtist = infoArtistNames.takeIf { it.isNotEmpty() }?.let { names ->
+                    {
+                        onClearTrackInfoError()
+                        trackInfoSheetTrackId = null
+                        openArtists(names)
+                    }
+                },
+                onGoToAlbum = infoAlbumKey?.let { key ->
+                    {
+                        onClearTrackInfoError()
+                        trackInfoSheetTrackId = null
+                        navState.navigate(SonoRoute.AlbumDetail(key))
+                    }
+                },
             )
         } else {
             trackInfoSheetTrackId = null
+        }
+    }
+
+    val pickerArtistNames = pendingArtistPickerNames
+    if (!pickerArtistNames.isNullOrEmpty()) {
+        val resolvedArtists = remember(pickerArtistNames, uiState.artists) {
+            pickerArtistNames.mapNotNull { name ->
+                uiState.artists.find { it.name.equals(name, ignoreCase = true) }
+            }
+        }
+        ModalBottomSheet(
+            onDismissRequest = { pendingArtistPickerNames = null },
+        ) {
+            ArtistPickerSheet(
+                artists = resolvedArtists,
+                onSelectArtist = { artistName ->
+                    pendingArtistPickerNames = null
+                    navState.navigate(SonoRoute.ArtistDetail(artistName))
+                },
+            )
         }
     }
 }
@@ -1340,6 +1464,82 @@ private fun DetailNotFoundFallback(
             Text(text = stringResource(R.string.sono_action_go_back))
         }
         Spacer(modifier = Modifier.weight(1f))
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun ArtistPickerSheet(
+    artists: List<UiArtist>,
+    onSelectArtist: (String) -> Unit,
+) {
+    val transparentListColors = ListItemDefaults.colors(containerColor = Color.Transparent)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = SonoSpacing.lg)
+            .padding(bottom = SonoSpacing.xl),
+    ) {
+        Text(
+            text = stringResource(R.string.sono_choose_artist),
+            style = MaterialTheme.typography.titleMediumEmphasized,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.padding(horizontal = SonoSpacing.sm),
+        )
+        Spacer(modifier = Modifier.height(SonoSpacing.md))
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 320.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            itemsIndexed(
+                items = artists,
+                key = { _, it -> it.name },
+            ) { index, artist ->
+                val shape = segmentedListItemShape(index = index, count = artists.size)
+                val portraitModel = remember(artist.imageFilePath, artist.artworkModel) {
+                    artist.imageFilePath?.let(::File) ?: artist.artworkModel
+                }
+                val songCount = artist.trackIds.size
+                Surface(
+                    shape = shape,
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(shape)
+                        .clickable { onSelectArtist(artist.name) },
+                ) {
+                    ListItem(
+                        headlineContent = {
+                            Text(
+                                text = artist.name,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        },
+                        supportingContent = {
+                            Text(
+                                text = if (songCount == 1) "1 song" else "$songCount songs",
+                                maxLines = 1,
+                            )
+                        },
+                        leadingContent = {
+                            TrackArtwork(
+                                palette = artist.artworkPalette,
+                                artworkModel = portraitModel,
+                                contentDescription = null,
+                                cornerRadius = 999.dp,
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(CircleShape),
+                            )
+                        },
+                        colors = transparentListColors,
+                    )
+                }
+            }
+        }
     }
 }
 

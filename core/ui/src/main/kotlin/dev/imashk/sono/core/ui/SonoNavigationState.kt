@@ -141,6 +141,14 @@ internal class SonoNavigationState(
             mutableStateListOf(currentTopLevelRoute)
         }
         if (activeStack.lastOrNull() == route) return
+        if (activeStack.size >= 2 &&
+            activeStack.last() == SonoRoute.NowPlaying &&
+            activeStack[activeStack.lastIndex - 1] == route
+        ) {
+            activeStack.removeLastOrNull()
+            updateBackStack()
+            return
+        }
         // Prevent duplicate NavKeys across all stacks
         topLevelStacks.values.forEach { stack ->
             stack.removeAll { it == route }
