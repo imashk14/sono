@@ -91,18 +91,21 @@ class MainActivity : ComponentActivity() {
         handleIntent(intent)
     }
 
-    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if ((event.keyCode == KeyEvent.KEYCODE_VOLUME_UP || event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) &&
-            viewModel.isCastingActive
-        ) {
-            if (event.action == KeyEvent.ACTION_DOWN) {
-                val delta = if (event.keyCode == KeyEvent.KEYCODE_VOLUME_UP) 0.05f else -0.05f
-                viewModel.adjustCastVolumeByStep(delta)
-            }
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        if (isCastingVolumeKey(keyCode)) {
+            val delta = if (keyCode == KeyEvent.KEYCODE_VOLUME_UP) 0.05f else -0.05f
+            viewModel.adjustCastVolumeByStep(delta)
             return true
         }
-        return super.dispatchKeyEvent(event)
+        return super.onKeyDown(keyCode, event)
     }
+
+    override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean =
+        if (isCastingVolumeKey(keyCode)) true else super.onKeyUp(keyCode, event)
+
+    private fun isCastingVolumeKey(keyCode: Int): Boolean =
+        (keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) &&
+            viewModel.isCastingActive
 
     private fun handleIntent(intent: Intent?) {
         val parsed = MainIntentParser.parse(intent)

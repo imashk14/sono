@@ -150,7 +150,17 @@ jobs:
           echo "Resolved version: tag=$VERSION_TAG versionName=$VERSION_NAME versionCode=$VERSION_CODE realRelease=$IS_REAL_RELEASE"
 
       - name: Run unit tests and release lint
-        run: ./gradlew testDebugUnitTest :app:lintRelease --stacktrace
+        run: |
+          if ./gradlew testDebugUnitTest :app:lintRelease --stacktrace; then
+            exit 0
+          else
+            status=$?
+            report="app/build/intermediates/lint_intermediate_text_report/release/lintReportRelease/lint-results-release.txt"
+            if [ -f "$report" ]; then
+              cat "$report"
+            fi
+            exit "$status"
+          fi
 
       - name: Configure release signing
         id: signing
