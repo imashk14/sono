@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@android:color/system_neutral1_900"
@@ -15,7 +16,8 @@
         android:contentDescription="@null"
         android:padding="12dp"
         android:src="@drawable/ic_widget_music_note"
-        android:tint="@android:color/system_neutral1_10" />
+        android:tint="@android:color/system_neutral1_10"
+        tools:ignore="UseAppTint" />
 
     <LinearLayout
         android:layout_width="0dp"
@@ -50,7 +52,8 @@
         android:contentDescription="@string/widget_previous_track"
         android:padding="13dp"
         android:src="@drawable/ic_widget_skip_previous"
-        android:tint="@android:color/system_neutral1_10" />
+        android:tint="@android:color/system_neutral1_10"
+        tools:ignore="UseAppTint" />
 
     <ImageView
         android:layout_width="48dp"
@@ -59,7 +62,8 @@
         android:contentDescription="@string/widget_play"
         android:padding="13dp"
         android:src="@drawable/ic_widget_play"
-        android:tint="@android:color/system_neutral1_900" />
+        android:tint="@android:color/system_neutral1_900"
+        tools:ignore="UseAppTint" />
 
     <ImageView
         android:layout_width="48dp"
@@ -67,5 +71,6 @@
         android:contentDescription="@string/widget_next_track"
         android:padding="13dp"
         android:src="@drawable/ic_widget_skip_next"
-        android:tint="@android:color/system_neutral1_10" />
+        android:tint="@android:color/system_neutral1_10"
+        tools:ignore="UseAppTint" />
 </LinearLayout>
