@@ -1,0 +1,3 @@
+* Added local-network Google Cast playback with a temporary, token-protected LAN HTTP server, Cast device sheet, active Casting status badge, and seamless local handoff.
+* Added hardware volume forwarding while casting, fixed-volume TV fallback, and on-demand Android 17 ACCESS_LOCAL_NETWORK permission.
+* Restored centered Now Playing top bar, moved Cast to the bottom toolbar, added lyrics expand/collapse icons, and prevented badge truncation with FlowRow.

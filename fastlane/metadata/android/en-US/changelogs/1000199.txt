@@ -1,0 +1,3 @@
+* Fixed splash-screen and rotation state desync so landscape rotation and Activity recreation no longer leave a blank or stuck logo screen.
+* Added a 200ms timeout to initial audio-preference loading in SonoMediaLibraryService to prevent cold-start splash hangs.
+* Fixed AMOLED pure black surface styling in the Settings bottom sheet.

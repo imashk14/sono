@@ -1,0 +1,3 @@
+* Initial stable release of Sono, an offline-first Android music player built for Syncthing-synced Music/ libraries.
+* Folder-scoped SAF scanning, TagLib metadata & cover-art extraction, in-app Tag Editor, and two-way UTF-8 .m3u/.m3u8 sync with conflict resolution.
+* Gapless playback, Android Auto, Audio Offload, Android 14+ Bit-Perfect USB DAC, Sleep Timer, Material 3 Expressive UI, Glance widget, synced .lrc/LRCLIB lyrics, Listening Stats, time-of-day mixes, and .sono-backup.json backup.

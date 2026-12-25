@@ -2543,9 +2543,10 @@ private fun SleepTimerBottomSheet(
                         .clickable { onSelectDuration(durationMs) },
                 ) {
                     ListItem(
-                        headlineContent = { Text("$minutes minutes") },
                         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                    )
+                    ) {
+                        Text("$minutes minutes")
+                    }
                 }
             }
             Surface(
@@ -2557,9 +2558,10 @@ private fun SleepTimerBottomSheet(
                     .clickable(onClick = onSelectEndOfTrack),
             ) {
                 ListItem(
-                    headlineContent = { Text("End of current track") },
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                )
+                ) {
+                    Text("End of current track")
+                }
             }
             if (sleepTimer.isActive) {
                 Spacer(modifier = Modifier.height(SonoSpacing.xs))

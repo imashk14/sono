@@ -1,0 +1,38 @@
+Sono is an offline-first, open-source Android music player designed for local and Syncthing-synced Music/ folders. It combines gapless lossless and lossy playback with live two-way UTF-8 .m3u playlist sync and a Material 3 Expressive interface.
+
+LIBRARY & METADATA
+* Folder-scoped Storage Access Framework (SAF) scanning: pick your Music/ folder once with no broad storage permissions required.
+* Fast incremental scans keep large local libraries responsive.
+* Full tag and cover-art support via TagLib for .flac, .mp3, .m4a, .aac, .ogg, .opus, .wav, .aiff, and .wv, including multi-value artists and genres, album artists, disc/track numbers, release year, bitrate, sample rate, and channel info.
+* Built-in Track Info & Tag Editor writes changes directly back to audio files while preserving lyrics and ReplayGain tags.
+
+TWO-WAY .M3U PLAYLIST SYNC
+* Automatically detects and imports UTF-8 .m3u and .m3u8 playlists in your Music/ root, even when playlists arrive before audio files.
+* Create, rename, delete, reorder, and edit playlists directly back to .m3u files on disk.
+* Spots Syncthing .sync-conflict-*.m3u files and lets you resolve conflicts in-app.
+
+PLAYBACK, CAST, USB DAC & ANDROID AUTO
+* Gapless playback across lossless and lossy formats with persistent queue and position restore, lockscreen controls, and external file playback via ACTION_VIEW.
+* Google Cast over local Wi-Fi using a temporary, per-session token-protected LAN HTTP server that runs only while casting, with volume forwarding, fixed-volume TV fallback, on-demand Android 17 ACCESS_LOCAL_NETWORK permission, and full fallback without Google Play services.
+* Built-in Sleep Timer with preset durations or end-of-track stop.
+* Optional Audio Offload and Bit-Perfect USB DAC output on Android 14+.
+* Android Auto browse tree (Songs, Albums, Artists, Playlists) plus voice and text search.
+
+MATERIAL 3 EXPRESSIVE UI
+* Dynamic wallpaper colors, System / Light / Dark modes, optional AMOLED pure black surfaces, and toggleable per-track album-art theming.
+* Adaptive navigation chrome: floating phone bar with a morphing Now Playing orb (tap, swipe to skip, press-and-hold to play/pause) and rail/drawer on larger screens.
+* Circular Artists grid and Artist Detail pages with optional opt-in biography, origin, active years, genres, and portraits cached locally for offline viewing.
+* Custom playlist covers using your own images or expressive icon and color presets.
+* Swipeable Now Playing with blurred artwork backdrop, lyrics preview card, squiggly progress slider, codec/quality and Casting badges, clickable artist/album/source links, draggable queue sheet, and a Material 3 home screen widget.
+
+LYRICS, STATS & BACKUP
+* Embedded lyrics and .lrc sidecars with tap-to-seek.
+* Optional opt-in LRCLIB auto-fetch (off by default) saves synced .lrc files directly into Music/ so Syncthing syncs them across devices.
+* Listening Stats across 7 days, 30 days, and All time with top songs, artists, albums, playlists, genres, daily listening bar chart, and day-part habits.
+* Automatic Morning, Afternoon, Evening, and Late Night mixes ready to play or save as .m3u playlists.
+* Cross-device backup to .sono-backup.json inside Music/ with Syncthing conflict handling and restore controls.
+
+PRIVACY
+* No accounts, no analytics, and no background telemetry.
+* Network access is off by default and used only if you opt in to LRCLIB lyrics lookup, artist info/portraits (MusicBrainz, Wikipedia, Deezer), or start a local-network Google Cast session.
+* Licensed under the MIT License.

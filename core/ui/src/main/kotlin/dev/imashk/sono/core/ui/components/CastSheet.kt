@@ -51,17 +51,18 @@ import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.rememberBottomSheetState
+import androidx.compose.material3.rememberSliderState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -115,7 +116,10 @@ fun CastSheet(
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberBottomSheetState(
+        initialValue = SheetValue.Hidden,
+        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
+    )
 
     var hasPermission by remember { mutableStateOf(hasLocalNetworkPermission(context)) }
     var hasRequestedPermission by rememberSaveable { mutableStateOf(false) }
@@ -334,14 +338,6 @@ internal fun CastSheetContent(
                             },
                     ) {
                         ListItem(
-                            headlineContent = {
-                                Text(
-                                    text = route.name,
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            },
                             supportingContent = route.description?.takeIf { it.isNotBlank() }?.let { desc ->
                                 {
                                     Text(
@@ -385,7 +381,14 @@ internal fun CastSheetContent(
                                 }
                             },
                             colors = transparentColors,
-                        )
+                        ) {
+                            Text(
+                                text = route.name,
+                                style = MaterialTheme.typography.bodyLarge,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                 }
             }
@@ -409,9 +412,17 @@ private fun ActiveCastDeviceCard(
     onSetVolume: (Float) -> Unit,
     onDisconnect: () -> Unit,
 ) {
+    val sliderState = rememberSliderState(
+        value = volume.coerceIn(0f, 1f),
+        trackRange = 0f..1f,
+    )
     var isDragging by remember { mutableStateOf(false) }
-    var dragVolume by remember { mutableFloatStateOf(volume.coerceIn(0f, 1f)) }
-    val displayVolume = if (isDragging) dragVolume else volume.coerceIn(0f, 1f)
+    LaunchedEffect(volume, isDragging) {
+        if (!isDragging && !sliderState.isDragging) {
+            sliderState.value = volume.coerceIn(0f, 1f)
+        }
+    }
+    val displayVolume = sliderState.value
 
     Surface(
         shape = MaterialTheme.shapes.extraLarge,
@@ -487,17 +498,17 @@ private fun ActiveCastDeviceCard(
                     modifier = Modifier.size(20.dp),
                 )
                 Slider(
-                    value = displayVolume,
+                    state = sliderState,
                     onValueChange = { next ->
                         isDragging = true
-                        dragVolume = next.coerceIn(0f, 1f)
-                        onSetVolume(dragVolume)
+                        val clamped = next.coerceIn(0f, 1f)
+                        sliderState.value = clamped
+                        onSetVolume(clamped)
                     },
                     onValueChangeFinished = {
-                        onSetVolume(dragVolume)
+                        onSetVolume(sliderState.value)
                         isDragging = false
                     },
-                    valueRange = 0f..1f,
                     enabled = !isConnecting,
                     colors = SliderDefaults.colors(
                         thumbColor = MaterialTheme.colorScheme.onPrimaryContainer,

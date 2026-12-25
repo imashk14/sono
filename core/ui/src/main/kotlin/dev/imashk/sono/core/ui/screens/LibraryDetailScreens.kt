@@ -37,8 +37,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Shuffle
@@ -814,7 +814,7 @@ private fun ArtistAboutCard(
                 }
 
                 !artistInfo?.bio.isNullOrBlank() -> {
-                    val bio = artistInfo!!.bio.orEmpty()
+                    val bio = artistInfo.bio.orEmpty()
                     Text(
                         text = bio,
                         style = MaterialTheme.typography.bodyMedium,
@@ -854,7 +854,7 @@ private fun ArtistAboutCard(
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Icon(
-                                    imageVector = Icons.Rounded.OpenInNew,
+                                    imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
                                     contentDescription = null,
                                     modifier = Modifier.size(16.dp),
                                 )
@@ -894,7 +894,7 @@ private fun ArtistAboutCard(
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Icon(
-                                imageVector = Icons.Rounded.OpenInNew,
+                                imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
                                 contentDescription = null,
                                 modifier = Modifier.size(16.dp),
                             )

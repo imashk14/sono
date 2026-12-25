@@ -1546,13 +1546,6 @@ private fun ArtistPickerSheet(
                         .clickable { onSelectArtist(artist.name) },
                 ) {
                     ListItem(
-                        headlineContent = {
-                            Text(
-                                text = artist.name,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        },
                         supportingContent = {
                             Text(
                                 text = if (songCount == 1) "1 song" else "$songCount songs",
@@ -1571,7 +1564,13 @@ private fun ArtistPickerSheet(
                             )
                         },
                         colors = transparentListColors,
-                    )
+                    ) {
+                        Text(
+                            text = artist.name,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
         }
@@ -1646,7 +1645,6 @@ private fun TrackActionsSheet(
                         .clickable(onClick = onClick),
                 ) {
                     ListItem(
-                        headlineContent = { Text(label) },
                         leadingContent = {
                             Icon(
                                 imageVector = icon,
@@ -1655,7 +1653,9 @@ private fun TrackActionsSheet(
                             )
                         },
                         colors = transparentListColors,
-                    )
+                    ) {
+                        Text(label)
+                    }
                 }
             }
         }
@@ -1696,13 +1696,6 @@ private fun AddToPlaylistPickerSheet(
                 .clickable(onClick = onCreateNewPlaylist),
         ) {
             ListItem(
-                headlineContent = {
-                    Text(
-                        text = stringResource(R.string.sono_create_new_playlist),
-                        style = MaterialTheme.typography.titleSmallEmphasized,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                    )
-                },
                 leadingContent = {
                     Icon(
                         imageVector = Icons.Rounded.Add,
@@ -1711,7 +1704,13 @@ private fun AddToPlaylistPickerSheet(
                     )
                 },
                 colors = transparentListColors,
-            )
+            ) {
+                Text(
+                    text = stringResource(R.string.sono_create_new_playlist),
+                    style = MaterialTheme.typography.titleSmallEmphasized,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                )
+            }
         }
         Spacer(modifier = Modifier.height(SonoSpacing.sm))
         LazyColumn(
@@ -1734,13 +1733,6 @@ private fun AddToPlaylistPickerSheet(
                         .clickable { onSelectPlaylist(playlist.id) },
                 ) {
                     ListItem(
-                        headlineContent = {
-                            Text(
-                                text = playlist.name,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        },
                         leadingContent = {
                             when (val customCover = playlist.customCover) {
                                 is UiPlaylistCover.Image -> {
@@ -1781,7 +1773,13 @@ private fun AddToPlaylistPickerSheet(
                             )
                         },
                         colors = transparentListColors,
-                    )
+                    ) {
+                        Text(
+                            text = playlist.name,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
         }

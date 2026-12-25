@@ -1,0 +1,3 @@
+* Added opt-in artist info and portrait lookup (MusicBrainz, Wikipedia, Deezer) with offline Room caching, disabled by default.
+* Added Auto-fetch artist info toggle in Onboarding and Settings, plus manual fetch/refresh on Artist Detail.
+* Replaced the Artists list with an adaptive circular portrait grid and redesigned Artist Detail with Material 3 Expressive cards, info chips, expandable bio, and two-pane landscape layout.

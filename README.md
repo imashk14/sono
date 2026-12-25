@@ -76,7 +76,9 @@
 
 ## 📲 Download
 
-Pre-built APKs are available on [GitHub Releases](https://github.com/imashk14/sono/releases).
+- **GitHub Releases:** Pre-built signed APKs and `SHA256SUMS.txt` are available on [GitHub Releases](https://github.com/imashk14/sono/releases).
+- **Obtainium:** Add `https://github.com/imashk14/sono` in [Obtainium](https://obtainium.imranr.dev/) to receive automatic updates directly from GitHub Releases.
+- **IzzyOnDroid / F-Droid:** Fastlane metadata is included under [`fastlane/metadata/android/en-US/`](fastlane/metadata/android/en-US/) and release APKs omit encrypted dependency metadata (`dependenciesInfo`) for F-Droid-compatible distribution.
 
 ---
 

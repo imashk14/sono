@@ -1,0 +1,3 @@
+* Added tappable artist, album, and queue source links on Now Playing, tappable genres in Listening Stats, clickable album artist headers, Go to artist/album buttons in Track Info, queue long-press actions, and a multi-artist picker.
+* Improved MusicBrainz, Wikipedia, and Deezer artist matching with Unicode-safe alias ranking, homonym checks, retry handling, and stale cache invalidation.
+* Improved Listening Stats artist/album resolution and Now Playing backstack handling.
