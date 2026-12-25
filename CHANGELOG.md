@@ -4,6 +4,20 @@ All notable changes to **Sono** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.0] - 2026-12-22
+
+### Added
+- **Google Cast (local network):** Added `LocalCastMediaServer` (embedded zero-dependency LAN HTTP server with per-session 128-bit random path tokens, constant-time validation, CORS, `206 Partial Content` / `416` byte-range seeking, and bounded 64 KB `FileChannel` streaming that runs only while casting), `LanAddressResolver`, and `CastMimeTypes`.
+- **Cast playback & queue windowing:** Added `media3-cast:1.11.1`, `mediarouter:1.9.1`, `play-services-cast-framework:23.0.0`, `SonoCastOptionsProvider` (with R8 keep rule and disabled duplicate Cast notification/MediaSession), `SonoCastManager`, `SonoCastMediaItemConverter`, and `CastQueueBuilder` (40-item / 48 KB windowing to stay under Chromecast's 64 KB `QUEUE_LOAD` limit), with seamless Local ↔ Cast handoff (paused local restore on disconnect) and graceful fallback when Google Play services is absent.
+- **Cast UI & Android 17 support:** Added M3E `CastSheet` (active device card, remote volume slider, Disconnect, segmented device picker, error/unsupported states), `HomeScreen` header Cast button, active **`Casting to …`** status pill, `MediaTransferReceiver`, hardware volume key forwarding (`±5%`) while casting, and on-demand Android 17 `ACCESS_LOCAL_NETWORK` permission prompting.
+- **Privacy & docs:** Documented optional local-network Google Cast streaming and Android 17 `ACCESS_LOCAL_NETWORK` in `PRIVACY.md` (Section 5), and refreshed `README.md` with updated features and 6 Stitch screenshots.
+
+### Changed
+- **Now Playing layout:** Restored centered `NowPlayingTopBar` symmetry (`Back` — centered title/source — `i`), moved the **Cast** button into the bottom toolbar (replacing the Lyrics toggle), added top-right expand/collapse icons on the 3-line lyrics preview card and full `LyricsPanel`, and switched the badge row to `FlowRow` so audio quality badges never truncate next to the Cast pill.
+
+### Fixed
+- **Fixed-volume TV volume control & contrast:** Detected `PLAYBACK_VOLUME_FIXED` Cast routes (such as Chromecast HD with IR/CEC remotes) and routed adjustments to `RemoteMediaClient.setStreamVolume` / `setStreamMute` with 80 ms throttling and 450 ms echo suppression, deduplicated `-member` routes, and switched active Cast icons/controls from `primary` to high-contrast `onPrimaryContainer` on `primaryContainer`.
+
 ## [1.1.1] - 2026-12-22
 
 ### Added
